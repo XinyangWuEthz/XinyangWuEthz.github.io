@@ -83,8 +83,7 @@ export const projects: Project[] = [
       "Supported concurrent serving for 30 internal users.",
       "Built deployment automation with GitLab CI and Docker."
     ],
-    tags: ["FastAPI", "Python", "Time-Series", "Indexing", "Docker", "GitLab CI"],
-    caseStudyUrl: "/notes/ai-service-red-metrics/"
+    tags: ["FastAPI", "Python", "Time-Series", "Indexing", "Docker", "GitLab CI"]
   },
   {
     title: "Distributed Dataset Versioning & CV Pipeline",
@@ -97,8 +96,7 @@ export const projects: Project[] = [
       "Optimized GPU memory utilization for 3D video reconstruction.",
       "Work productized into first-author patent US 19/402,148."
     ],
-    tags: ["Python", "PyTorch", "Linux", "Multi-GPU", "Dataset Versioning", "Computer Vision"],
-    caseStudyUrl: "/notes/ai-service-red-metrics/"
+    tags: ["Python", "PyTorch", "Linux", "Multi-GPU", "Dataset Versioning", "Computer Vision"]
   },
   {
     title: "AI Reading Partner",
