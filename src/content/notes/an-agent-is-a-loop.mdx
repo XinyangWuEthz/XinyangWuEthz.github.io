@@ -8,7 +8,7 @@ devto: "https://dev.to/xinyangwuethz/an-agent-is-a-loop-a-working-mental-model-f
 
 ## The one-sentence definition
 
-Strip away the vendor decks and an agent is exactly this: **a language model placed inside a loop that can call tools, remember things, and hand control back to a human when it gets stuck.** Everything else — orchestration frameworks, memory stores, multi-agent topologies — is engineering around that loop.
+Strip away the vendor decks and an agent is exactly this: **a language model placed inside a loop that can call tools, remember things, and hand control back to a human when it gets stuck.** Everything else is engineering around that loop: orchestration frameworks, memory stores, multi-agent topologies.
 
 The loop has a name: **ReAct** (Reasoning + Acting). Reason about the current state, take one action, observe the result, reason again, until the goal is met. In pseudocode it is embarrassingly small:
 
@@ -31,11 +31,11 @@ Every concept below is an answer to an engineering problem this loop creates.
 
 When I sketch an agentic system, I draw five layers:
 
-1. **Governance** — how much autonomy the agent gets, and when it must escalate to a human.
-2. **The orchestration loop** — reason, act, observe, repeat until done.
-3. **Capabilities** — tool calling, retrieval and grounding, integration with real workflows.
-4. **State** — short-term context plus long-term memory.
-5. **The factory** — how agents are created and configured in the first place.
+1. **Governance** sets how much autonomy the agent gets, and when it must escalate to a human.
+2. **The orchestration loop** reasons, acts, observes, and repeats until done.
+3. **Capabilities** cover tool calling, retrieval and grounding, and integration with real workflows.
+4. **State** is short-term context plus long-term memory.
+5. **The factory** is how agents are created and configured in the first place.
 
 The loop sits in the middle. Governance constrains it from above; capabilities and state feed it from below; the factory stamps out configured instances of it. The layers are worth keeping separate because they fail differently: a grounding bug produces confident nonsense, while a governance bug produces an agent that deletes something it should have asked about first.
 
@@ -43,7 +43,7 @@ The loop sits in the middle. Governance constrains it from above; capabilities a
 
 The most consequential design decision is who decides the next step.
 
-**Model-driven** control flow lets the LLM pick the next tool call. It is flexible and handles situations you never anticipated — and it is also unpredictable, hard to reproduce, and capable of wandering off or looping forever.
+**Model-driven** control flow lets the LLM pick the next tool call. It is flexible and handles situations you never anticipated. It is also unpredictable, hard to reproduce, and capable of wandering off or looping forever.
 
 **Deterministic workflows** hard-code the control flow and use the model only inside individual nodes. They are reproducible, testable, and cheap.
 
@@ -56,15 +56,15 @@ The real question is never "should we build an agent?" It is **which decisions g
 Tool calling is how the loop touches the world, and its mechanics matter:
 
 1. The model receives a list of tools, each with a name, a description, and a JSON schema for its parameters.
-2. When the model wants a tool, it emits a **structured call** — a name plus arguments. It does not execute anything.
-3. The **harness** — your program — validates and executes the call, then appends the result to the conversation.
+2. When the model wants a tool, it emits a **structured call**, a name plus arguments. It does not execute anything.
+3. Your program, the **harness**, validates and executes the call, then appends the result to the conversation.
 4. The model reads the result and continues.
 
 Step 3 is the security boundary. **The model requests; code decides.** Every permission check, rate limit, and audit log lives in the harness, which is precisely why the model must never execute anything directly.
 
-**MCP** (Model Context Protocol) standardizes the plumbing — a common way to plug tools and data sources into any model, a USB port for tools instead of a custom connector per integration.
+**MCP** (Model Context Protocol) standardizes the plumbing. It is a common way to plug tools and data sources into any model, a USB port for tools instead of a custom connector per integration.
 
-Two failure modes recur. Vague tool descriptions produce erratic tool choice: the description is the interface, so write it like documentation. And too many tools degrade selection quality — past a couple dozen, retrieve over the tool catalog and present only the relevant few.
+Two failure modes recur. Vague tool descriptions produce erratic tool choice: the description is the interface, so write it like documentation. And too many tools degrade selection quality. Past a couple dozen, retrieve over the tool catalog and present only the relevant few.
 
 ## Grounding
 
@@ -78,17 +78,17 @@ The slogan worth remembering: **retrieval is the means; grounding is the goal.**
 
 An agent has two memories with very different physics.
 
-**Short-term memory is the context window** — finite and expensive. When it fills up, the options are: **compaction** (summarize older turns), a **sliding window** (drop the oldest), **offloading** (write intermediate results to an external store), and **retrieval** (pull back only the relevant fragments on demand).
+**Short-term memory is the context window**, which is finite and expensive. When it fills up, the options are: **compaction** (summarize older turns), a **sliding window** (drop the oldest), **offloading** (write intermediate results to an external store), and **retrieval** (pull back only the relevant fragments on demand).
 
-**Long-term memory is anything that survives the session**: plain files and structured records (deterministic, human-inspectable) or vector stores (fetched back by semantic similarity). Two more terms earn their keep: **checkpointing**, so a crashed run restarts from the last saved state instead of from zero, and the **episodic versus semantic** split — a log of what happened versus distilled knowledge extracted from it.
+**Long-term memory is anything that survives the session**: plain files and structured records (deterministic, human-inspectable) or vector stores (fetched back by semantic similarity). Two more terms earn their keep: **checkpointing**, so a crashed run restarts from the last saved state instead of from zero, and the **episodic versus semantic** split, a log of what happened versus distilled knowledge extracted from it.
 
 ## One agent or many
 
 Multi-agent architectures buy exactly three things:
 
-1. **Context isolation** — the big one. A sub-agent starts with a fresh context window, so the coordinator is not bloated by every detail of every subtask.
-2. **Parallelism** — independent subtasks run concurrently.
-3. **Specialization** — each agent gets a narrow role prompt and a small tool set.
+1. **Context isolation** is the big one. A sub-agent starts with a fresh context window, so the coordinator is not bloated by every detail of every subtask.
+2. **Parallelism** lets independent subtasks run concurrently.
+3. **Specialization** gives each agent a narrow role prompt and a small tool set.
 
 The costs are real: coordination overhead, errors that amplify as they propagate between agents, higher latency, multiplied token spend, and much harder debugging.
 
@@ -105,16 +105,16 @@ Autonomy is a spectrum, not a switch:
 | Human-on-the-loop | The agent acts on its own; a human monitors and can stop it |
 | Full autonomy | No human in the process |
 
-My rule of thumb: **how strictly an action is gated should scale with its irreversibility times its blast radius.** Reads and queries can run fully automatically. Writing a local file is fine to review after the fact. Sending email, moving money, deleting data, publishing anything outward — a human approves first, every time.
+My rule of thumb: **how strictly an action is gated should scale with its irreversibility times its blast radius.** Reads and queries can run fully automatically. Writing a local file is fine to review after the fact. For sending email, moving money, deleting data, or publishing anything outward, a human approves first, every time.
 
-Escalation is the safety valve that makes autonomy tolerable. The agent stops and hands control back when it is uncertain, blocked, missing permissions, or facing a high-risk irreversible action. Mechanisms include confidence thresholds, an explicit ask-a-human tool, and review queues; in multi-agent setups, a stuck worker escalates to its orchestrator. The framing I hold onto: **escalation is not failure — it is the responsible default.** Better to ask one question too many than to act irreversibly while unsure.
+Escalation is the safety valve that makes autonomy tolerable. The agent stops and hands control back when it is uncertain, blocked, missing permissions, or facing a high-risk irreversible action. Mechanisms include confidence thresholds, an explicit ask-a-human tool, and review queues; in multi-agent setups, a stuck worker escalates to its orchestrator. The framing I hold onto: **escalation is not failure. It is the responsible default.** Better to ask one question too many than to act irreversibly while unsure.
 
 ## Agent factories
 
-Once one agent works, you want twenty, and the factory pattern applies directly. An agent is fully described by its **configuration**: a role prompt, a tool set, a model choice, and a permission set. Define those as data — declaratively — and a factory spawns instances from templates on demand.
+Once one agent works, you want twenty, and the factory pattern applies directly. An agent is fully described by its **configuration**: a role prompt, a tool set, a model choice, and a permission set. Define those declaratively, as data, and a factory spawns instances from templates on demand.
 
 The payoff is the same as everywhere the pattern shows up: consistency, versioned definitions, and cheap extension. Adding a new agent means adding configuration, not writing code.
 
 ## The whole model in one paragraph
 
-A factory turns declarative configuration into agents. Each agent runs a ReAct orchestration loop; inside the loop it acts through tool calls that the harness executes, learns what it never knew through retrieval, and remembers through short- and long-term state. Whether you run one loop or several depends on whether you need context isolation and parallelism. How much the loop may do without asking is set by its autonomy level, and when it exceeds that level — or simply gets stuck — an escalation path hands control back to a human. Workflow integration then wires the whole thing into real systems: triggers start it, hooks instrument it, and approval checkpoints keep the irreversible steps honest.
+A factory turns declarative configuration into agents. Each agent runs a ReAct orchestration loop; inside the loop it acts through tool calls that the harness executes, learns what it never knew through retrieval, and remembers through short- and long-term state. Whether you run one loop or several depends on whether you need context isolation and parallelism. How much the loop may do without asking is set by its autonomy level, and when it exceeds that level or simply gets stuck, an escalation path hands control back to a human. Workflow integration then wires the whole thing into real systems: triggers start it, hooks instrument it, and approval checkpoints keep the irreversible steps honest.
