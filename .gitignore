@@ -14,3 +14,4 @@ rendercv_output/
 *.zip
 
 !public/resume.pdf
+!public/fonts/*.txt
