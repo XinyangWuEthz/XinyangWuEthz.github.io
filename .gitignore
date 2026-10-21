@@ -13,5 +13,5 @@ rendercv_output/
 *.yaml
 *.zip
 
-!public/resume.pdf
+!public/Xinyang_Wu_CV.pdf
 !public/fonts/*.txt

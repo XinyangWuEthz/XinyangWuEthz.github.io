@@ -9,6 +9,10 @@ export const skills: SkillGroup[] = [
     body: "LLM services, RAG-style grounding, question routing, retrieval policy, source coverage, evaluation harnesses, golden sets, human-review workflows, model validation gates."
   },
   {
+    title: "LLM Training & Evaluation",
+    body: "PyTorch DDP, Slurm, LoRA / PEFT, SFT, DPO, GRPO, vLLM sampling, checkpoint recovery, exact-logprob evaluation, GPU-hour and energy accounting."
+  },
+  {
     title: "Backend Systems",
     body: "FastAPI, REST APIs, async and NDJSON streaming, session management, indexing, query optimization, SQL, data ingestion."
   },

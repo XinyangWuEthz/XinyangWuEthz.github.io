@@ -32,7 +32,7 @@ This repository includes `.github/workflows/deploy.yml` for GitHub Pages deploym
 
 ## Resume
 
-The homepage links to `public/resume.pdf`. Replace that file when the resume changes.
+The homepage links to `public/Xinyang_Wu_CV.pdf`. Replace that file when the CV changes, keeping the public filename.
 
 ## Update Projects
 

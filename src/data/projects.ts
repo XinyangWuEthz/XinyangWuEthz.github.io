@@ -13,6 +13,22 @@ export type Project = {
 
 export const projects: Project[] = [
   {
+    title: "LLM Post-Training & Evaluation",
+    status: "In progress · targeting GTC 2027",
+    subtitle:
+      "Collaborative research on hiring-bias mitigation, comparing LLM training methods at matched hire rates while measuring inference throughput and compute cost. Preparing for an NVIDIA GTC 2027 poster submission.",
+    bullets: [
+      "Post-trained Qwen3.5-9B with LoRA, comparing SFT, DPO, GRPO, and rejection-sampling SFT on a single 4×GH200 node at CSCS under Slurm.",
+      "Built resumable vLLM sampling and labeling pipelines, including four-GPU tensor-parallel inference for a 122B teacher model.",
+      "Built exact-logprob evaluation with prompt fingerprints, adapter hashes, and code versions; validated SFT scoring against Hugging Face at rank correlation 0.9997.",
+      "Diagnosed distributed reference-cache and adapter-composition failures; repaired parent-first PEFT merging and supported recovery from complete training checkpoints.",
+      "Traced overly strict reference labels to a shared sampling seed, rebuilt labels with eight-sample majority votes, and retrained SFT.",
+      "Measured prefix-cache reuse and inference throughput, with per-job GPU-hour and energy accounting."
+    ],
+    tags: ["PyTorch DDP", "Slurm", "GH200", "vLLM", "LoRA", "SFT / DPO / GRPO", "LLM Evaluation"],
+    repoUrl: "https://github.com/XinyangWuEthz/hiring_bias_mitigation_at"
+  },
+  {
     title: "Documentation & Evaluation Assistants",
     subtitle:
       "LLM assistants for product documentation and scientific evaluation workflows, combining policy-filtered retrieval, source-linked answers, and streamed React interfaces.",
@@ -30,7 +46,7 @@ export const projects: Project[] = [
   },
   {
     title: "Go/Kubernetes Service Platform",
-    status: "Current build",
+    status: "Infrastructure lab",
     subtitle:
       "A production-style microservice deployed on Kubernetes with Helm, probes, HPA, ConfigMaps, Secrets, and CI/CD.",
     bullets: [
