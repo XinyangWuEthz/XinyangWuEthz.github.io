@@ -26,6 +26,7 @@ export const projects: Project[] = [
       "Measured prefix-cache reuse and inference throughput, with per-job GPU-hour and energy accounting."
     ],
     tags: ["PyTorch DDP", "Slurm", "GH200", "vLLM", "LoRA", "SFT / DPO / GRPO", "LLM Evaluation"],
+    projectUrl: "https://xinyangwuethz.github.io/hiring-audit-results/",
     repoUrl: "https://github.com/XinyangWuEthz/hiring_bias_mitigation_at"
   },
   {
