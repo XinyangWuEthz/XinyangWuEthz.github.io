@@ -10,15 +10,8 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
 ---
 <section class="detail" id={d.id} aria-labelledby={`${d.id}-title`}>
-  <div class="caption">
-    <h2 id={`${d.id}-title`}>{d.name}</h2>
-    <ol>
-      {regions.map((r) => (
-        <li><a href={`#r-${r.id}`}><span class="n">{r.numeral}</span>{r.name}</a></li>
-      ))}
-    </ol>
-  </div>
-  <div class="plate">
+  <h2 id={`${d.id}-title`} data-slide>{d.name}</h2>
+  <div class="plate" style={`--ar:${d.w / d.h}`}>
     <figure>
       <picture><source media="(max-width: 767px)" srcset={d.terrainPhone} /><img src={d.terrain} alt="" width={d.w} height={d.h} loading="lazy" decoding="async" /></picture>
       <img class="layer" src={d.tracks} alt={`Ski days in the ${d.name}`} width={d.w} height={d.h} loading="lazy" decoding="async" />
@@ -29,6 +22,11 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     </figure>
     <div class="scale" aria-hidden="true"><i style={`--f:${10000 / d.mPerUnit / d.w}`}></i><span>10 km</span></div>
   </div>
+  <ol>
+    {regions.map((r) => (
+      <li><a href={`#r-${r.id}`}><span class="n">{r.numeral}</span>{r.name}</a></li>
+    ))}
+  </ol>
 </section>
 
 <style>
@@ -36,33 +34,36 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
-    margin-top: 120px;
-  }
-  .caption {
-    grid-column: 1 / 4;
-    align-self: start;
+    grid-template-rows: auto 1fr;
+    margin-top: clamp(84px, 9vw, 132px);
   }
   h2 {
+    grid-column: 1 / 5;
     margin: 0;
-    font-size: 15px;
-    font-weight: 500;
+    font-size: clamp(38px, 4.3vw, 62px);
+    font-weight: 400;
+    line-height: 1.03;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
   }
   ol {
+    grid-column: 1 / 5;
+    align-self: start;
     list-style: none;
-    margin: 18px 0 0;
+    margin: 32px 0 0;
     padding: 0;
     display: grid;
-    row-gap: 8px;
-    font-size: 13px;
+    row-gap: 10px;
+    font-size: 14px;
   }
   ol a {
     display: flex;
     align-items: baseline;
     gap: 10px;
-    color: #6e6f6b;
+    color: #55564f;
     text-decoration: none;
   }
-  ol a:hover {
+  ol a:is(:hover, :focus-visible, .linked) {
     color: #1237b0;
   }
   .n {
@@ -73,7 +74,10 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     color: #1b1d21;
   }
   .plate {
-    grid-column: 4 / -1;
+    grid-column: 5 / -1;
+    grid-row: 1 / 3;
+    width: min(100%, calc(max(460px, 100svh - 140px) * var(--ar)));
+    justify-self: end;
   }
   figure {
     position: relative;
@@ -112,7 +116,7 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     font-weight: 450;
     line-height: 1;
     color: #1b1d21;
-    pointer-events: none;
+    text-shadow: 0 0 3px #fbfaf7, 0 0 4px #fbfaf7;
     transition: opacity 0.12s;
   }
   .side-r b {
@@ -140,9 +144,14 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
   }
   .hover-only b {
     opacity: 0;
+    pointer-events: none;
+  }
+  .hover-only {
+    --tap-label: 1;
   }
   .dot:hover,
-  .dot:focus-visible {
+  .dot:focus-visible,
+  .dot.linked {
     z-index: 2;
     box-shadow: 0 0 0 2px #fbfaf7, 0 0 0 3px #b43521;
   }
@@ -150,14 +159,20 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
   .dot:focus b {
     opacity: 1;
     color: #1237b0;
+    pointer-events: auto;
+  }
+  .dot.preview b {
+    /* Leave the labels immediately below Lauchernalp and Glacier 3000 visible. */
+    top: -5px;
+    transform: translateY(-100%);
   }
   .scale {
     display: flex;
     align-items: center;
     gap: 10px;
     margin-top: 14px;
-    font-size: 11px;
-    color: #6e6f6b;
+    font-size: 12px;
+    color: #55564f;
   }
   .scale i {
     width: calc(100% * var(--f));
@@ -166,33 +181,34 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     border: 1px solid #1b1d21;
     border-top: 0;
   }
-  @media (max-width: 1023px) {
-    .caption {
-      grid-column: 1 / -1;
-      margin-bottom: 28px;
-    }
-    .plate {
-      grid-column: 1 / -1;
-    }
-  }
-  /* phone: too small for every name at once, so names appear on tap */
   @media (max-width: 767px) {
-    /* map first, edge to edge; the region list follows in two columns */
     .detail {
       display: flex;
       flex-direction: column;
       margin-top: 80px;
     }
-    .plate {
-      order: 1;
+    h2 {
+      font-size: clamp(32px, 9vw, 44px);
+      margin-bottom: 28px;
     }
-    .caption {
-      order: 2;
-      margin: 28px 0 0;
+    .plate {
+      width: auto;
     }
     ol {
+      align-self: stretch;
+      margin-top: 20px;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 16px;
+      gap: 0 16px;
+      font-size: 13px;
+    }
+    ol a {
+      align-items: center;
+      min-height: 44px;
+      height: 100%;
+      gap: 6px;
+    }
+    .n {
+      width: 25px;
     }
     figure {
       margin: 0 -20px;
@@ -200,6 +216,8 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     .scale i {
       width: calc((100% + 40px) * var(--f));
     }
+  }
+  @media (max-width: 1023px), (max-height: 740px) {
     /* names that fit at phone size stay; the rest appear on tap */
     .dot b {
       font-size: 12px;
@@ -209,6 +227,12 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
       right: auto;
       top: auto;
       transform: none;
+    }
+    .pside-none b {
+      pointer-events: none;
+    }
+    .pside-none {
+      --tap-label: 1;
     }
     .pside-r b,
     .pside-none b {

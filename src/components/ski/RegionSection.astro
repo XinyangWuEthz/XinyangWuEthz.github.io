@@ -3,16 +3,30 @@
 import RegionMap from "./RegionMap.astro";
 import { fmt, M_PER_UNIT, type Region } from "@data/ski/types";
 
-type Props = { region: Region; maxPanelW: number; note?: { en: string } };
-const { region, maxPanelW, note } = Astro.props;
+type Props = { region: Region; next?: Region; maxPanelW: number; note?: { en: string } };
+const { region, next, maxPanelW, note } = Astro.props;
 const s = region.stats;
 const seasons = s.seasons.length > 1 ? `${s.seasons[0]} – ${s.seasons[s.seasons.length - 1].slice(2)}` : s.seasons[0];
-const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
+// Phones: every panel at one common scale (maxPanelW = full column), wrapping as needed.
+// Desktop: this region's panels side by side in one row, at one scale chosen so the row fits a screen.
+const GAP = 0.03; // gap between panels, share of the row width
+const W = region.panels.reduce((s, p) => s + p.w, 0), H = Math.max(...region.panels.map((p) => p.h));
+const fill = 1 - (region.panels.length - 1) * GAP; // share of the row the panels themselves take
+const rowAspect = W / (H * fill);
+const deskPct = (w: number) => `${((w / W) * fill * 100).toFixed(3)}%`;
+const scaleDesk = `${(((2000 / M_PER_UNIT) / W) * fill * 100).toFixed(3)}%`;
+const scalePhone = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
 ---
-<section class="region" data-region={region.id} aria-labelledby={`r-${region.id}`}>
-  <div class="num" aria-hidden="true">{region.numeral}</div>
-  <h2 id={`r-${region.id}`}>{region.name}</h2>
-  <p class="resorts">{region.resorts.join(" · ")}&nbsp; — &nbsp;{region.area}</p>
+<section class="region" id={`r-${region.id}`} data-region={region.id} aria-labelledby={`r-${region.id}-title`}>
+  <div class="heading" data-slide>
+    <div class="num" aria-hidden="true">{region.numeral}</div>
+    <h2 id={`r-${region.id}-title`}>{region.name.replaceAll(" · ", "\u00a0· ")}</h2>
+    <p class="resorts">{region.resorts.join(" · ")}&nbsp; — &nbsp;{region.area}</p>
+  </div>
+  <nav aria-label={`Navigation for ${region.name}`}>
+    <a href="#overview">↑ Overview</a>
+    {next ? <a href={`#r-${next.id}`} aria-label={`Next region, ${next.name}`}>Next region →</a> : <a href="#atlas-index">Index →</a>}
+  </nav>
 
   <aside class="rail">
     {note && (
@@ -35,10 +49,12 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   </aside>
 
   <div class="maps">
-    <div class="panels">
-      {region.panels.map((p) => <RegionMap panel={p} maxPanelW={maxPanelW} label={`Ski tracks, ${region.name}`} />)}
+    <div class="row" style={`--ar:${rowAspect}`}>
+      <div class="panels">
+        {region.panels.map((p) => <RegionMap panel={p} maxPanelW={maxPanelW} deskWidth={deskPct(p.w)} label={`Ski tracks, ${p.resorts.map(r => r.name).join(", ")}`} />)}
+      </div>
+      <div class="scale" aria-hidden="true"><i style={`--sd:${scaleDesk};--sm:${scalePhone}`}></i><span>2 km</span></div>
     </div>
-    <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>2 km</span></div>
   </div>
 </section>
 
@@ -47,7 +63,36 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
-    margin-top: 140px;
+    align-content: start;
+    margin-top: clamp(88px, 9vw, 136px);
+  }
+  .heading {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+  nav {
+    grid-column: 10 / -1;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+    display: flex;
+    gap: clamp(16px, 2vw, 32px);
+    font-size: 13px;
+    z-index: 1;
+  }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: #55564f;
+    white-space: nowrap;
+  }
+  nav a:is(:hover, :focus-visible) {
+    color: #1237b0;
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
   .num {
     grid-column: 1 / 2;
@@ -57,26 +102,27 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
     padding-top: 14px;
   }
   h2 {
-    grid-column: 2 / 9;
+    grid-column: 2 / 10;
     margin: 0;
-    font-size: 84px;
+    font-size: clamp(60px, 5.84vw, 84px);
     line-height: 0.98;
     font-weight: 400;
     letter-spacing: -0.035em;
+    text-wrap: balance;
   }
   .resorts {
-    grid-column: 2 / 9;
+    grid-column: 2 / 10;
     margin: 18px 0 0;
     color: #6e6f6b;
     font-size: 14px;
   }
   .rail {
     grid-column: 1 / 3;
-    grid-row: 4;
-    margin-top: 56px;
+    grid-row: 2;
+    margin-top: 32px;
     display: flex;
     flex-direction: column;
-    gap: 56px;
+    gap: 24px;
   }
   .note p {
     margin: 0;
@@ -123,12 +169,12 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
     gap: 8px;
   }
   .ramp {
-    width: 52px;
+    width: clamp(32px, 3.6vw, 52px);
     height: 4px;
     background: linear-gradient(90deg, rgba(18, 55, 176, 0.28), rgba(18, 55, 176, 0.95));
   }
   .lift {
-    width: 52px;
+    width: clamp(32px, 3.6vw, 52px);
     border-top: 1.5px dotted #9a9a95;
   }
   .dot {
@@ -139,33 +185,43 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   }
   .maps {
     grid-column: 3 / -1;
-    grid-row: 4;
-    margin-top: 56px;
+    grid-row: 2;
+    margin-top: 32px;
+  }
+  /* Keep room for labels on short, landscape screens. */
+  .row {
+    width: min(100%, calc(max(320px, 100svh - 320px) * var(--ar)));
+    margin: 0 auto;
   }
   .panels {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: flex-start;
-    gap: 24px;
+    column-gap: 3%;
   }
   .scale {
     display: flex;
     align-items: center;
     gap: 8px;
     margin-top: 18px;
-    font-size: 11px;
-    color: #6e6f6b;
+    font-size: 12px;
+    font-weight: 500;
+    color: #454641;
   }
   .scale i {
+    width: var(--sd);
     display: block;
-    height: 4px;
+    height: 5px;
     border: 1px solid #1b1d21;
     background: linear-gradient(90deg, #1b1d21 50%, transparent 50%);
   }
   @media (max-width: 1023px) {
+    nav {
+      grid-column: 9 / -1;
+    }
     h2 {
-      grid-column: 2 / -1;
-      font-size: 64px;
+      grid-column: 2 / 9;
+      font-size: 6.2vw;
     }
     .resorts {
       grid-column: 2 / -1;
@@ -179,28 +235,49 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   }
   @media (max-width: 767px) {
     .region {
-      display: flex;
-      flex-direction: column;
-      margin-top: 96px;
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: 72px;
     }
-    .maps {
-      order: 4;
+    .heading {
+      display: block;
     }
-    .rail {
-      order: 5;
+    nav, .rail, .maps {
+      grid-column: 1;
+    }
+    .row {
+      width: auto;
+    }
+    .panels {
+      flex-wrap: wrap;
+      gap: 24px 3%;
+    }
+    .scale i {
+      width: var(--sm);
     }
     .num {
-      padding: 0 0 12px;
+      padding: 10px 0 16px;
     }
     h2 {
-      font-size: 48px;
+      font-size: clamp(38px, 11.6vw, 54px);
     }
     .maps,
     .rail {
       margin-top: 32px;
     }
     .rail {
-      gap: 32px;
+      grid-row: 3;
+      gap: 24px;
+    }
+    .note p {
+      max-width: 42ch;
+    }
+    .key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+    }
+    .lift, .ramp {
+      width: 34px;
     }
     .stats {
       grid-template-columns: 1fr 1fr;

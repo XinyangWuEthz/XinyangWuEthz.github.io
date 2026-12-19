@@ -41,26 +41,45 @@ function blur3(data, w, h) {
   return out;
 }
 
-export function elevationGrid(frame, dir, z = 12, { mPerUnit = M_PER_UNIT, refLat = frame.n } = {}) {
-  const n = 2 ** z;
-  const proj = makeProjection({ lat: frame.n, lon: frame.w }, mPerUnit, refLat);
-  const [W, H] = proj.toXY(frame.e, frame.s);
-  const w = Math.ceil(W), h = Math.ceil(H);
+function tileReader(dir, z, allowMissing = false) {
   const tiles = new Map();
   const tile = (tx, ty) => {
     const key = `${tx}_${ty}`;
     if (!tiles.has(key)) {
       const file = path.join(dir, `${z}_${tx}_${ty}.png`);
-      if (!fs.existsSync(file)) throw new Error(`missing terrain tile ${file}`);
-      tiles.set(key, PNG.sync.read(fs.readFileSync(file)).data);
+      if (fs.existsSync(file)) tiles.set(key, PNG.sync.read(fs.readFileSync(file)).data);
+      else if (allowMissing) tiles.set(key, null);
+      else throw new Error(`missing terrain tile ${file}`);
     }
     return tiles.get(key);
   };
-  const at = (gx, gy) => {
+  return (gx, gy) => {
     const tx = Math.floor(gx / TILE), ty = Math.floor(gy / TILE);
     const d = tile(tx, ty), k = ((gy - ty * TILE) * TILE + (gx - tx * TILE)) * 4;
+    if (!d) return NaN;
     return d[k] * 256 + d[k + 1] + d[k + 2] / 256 - 32768;
   };
+}
+
+// Native, unblurred samples for ridge illustrations. The view can extend
+// outside the panel's cached tiles, so leave gaps explicit for the renderer.
+export function summitGrid({ lat, lon }, radius, dir, z = 12) {
+  const scale = TILE * 2 ** z;
+  const mPerUnit = 40075016.69 * Math.cos(lat * Math.PI / 180) / scale;
+  const half = Math.ceil(radius / mPerUnit) + 1, w = 2 * half + 1;
+  const x0 = Math.floor(mercX(lon, scale)) - half, y0 = Math.floor(mercY(lat, scale)) - half;
+  const at = tileReader(dir, z, true);
+  const data = new Float32Array(w * w);
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) data[j * w + i] = at(x0 + i, y0 + j);
+  return { w, h: w, mPerUnit, data };
+}
+
+export function elevationGrid(frame, dir, z = 12, { mPerUnit = M_PER_UNIT, refLat = frame.n } = {}) {
+  const n = 2 ** z;
+  const proj = makeProjection({ lat: frame.n, lon: frame.w }, mPerUnit, refLat);
+  const [W, H] = proj.toXY(frame.e, frame.s);
+  const w = Math.ceil(W), h = Math.ceil(H);
+  const at = tileReader(dir, z);
   const data = new Float32Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const [lon, lat] = proj.toLonLat(i + 0.5, j + 0.5);

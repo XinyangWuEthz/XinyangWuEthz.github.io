@@ -2,26 +2,41 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { toRoman } from '../stats.mjs';
 
 const raw = fs.readFileSync('src/data/ski/atlas.json', 'utf8');
 const atlas = JSON.parse(raw);
 
-test('nine regions, ordered, numbered', () => {
-  assert.equal(atlas.regions.length, 9);
-  assert.equal(atlas.regions[0].id, 'mattertal-saastal');
-  assert.equal(atlas.regions[0].numeral, 'I');
+test('regions have stable unique ids and are numbered by days, then descent', () => {
+  assert.ok(atlas.regions.length > 0);
+  assert.equal(new Set(atlas.regions.map(r => r.id)).size, atlas.regions.length);
+  for (const [i, r] of atlas.regions.entries()) {
+    assert.equal(r.numeral, toRoman(i + 1));
+    if (!i) continue;
+    const prev = atlas.regions[i - 1].stats;
+    assert.ok(prev.days > r.stats.days || (prev.days === r.stats.days && prev.descent >= r.stats.descent), r.id);
+  }
 });
 
-test('Region I matches the approved mockup figures', () => {
-  const r = atlas.regions[0].stats;
-  assert.equal(r.days, 12);
-  assert.equal(r.descent, 74439);
+test('each visited region has complete statistics', () => {
+  for (const { id, stats: s } of atlas.regions) {
+    assert.ok(Number.isInteger(s.days) && s.days > 0, id);
+    assert.ok(Number.isInteger(s.runs) && s.runs >= 0, id);
+    assert.ok(Number.isInteger(s.descent) && s.descent >= 0, id);
+    assert.ok(Number.isFinite(s.highest) && s.highest > 0, id);
+  }
 });
 
-test('totals', () => {
-  assert.equal(atlas.totals.days, 40);
-  assert.equal(atlas.totals.descent, 211405);
-  assert.equal(atlas.totals.regions, 9);
+test('totals agree with the current regions', () => {
+  const { totals, regions } = atlas;
+  assert.equal(totals.regions, regions.length);
+  assert.equal(totals.resorts, new Set(regions.flatMap(r => r.resorts)).size);
+  assert.equal(totals.highest, Math.max(...regions.map(r => r.stats.highest)));
+  // A skier can visit multiple regions on the same day. Descent is rounded per region.
+  assert.ok(totals.days >= Math.max(...regions.map(r => r.stats.days)));
+  assert.ok(totals.days <= regions.reduce((n, r) => n + r.stats.days, 0));
+  const descent = regions.reduce((n, r) => n + r.stats.descent, 0);
+  assert.ok(Math.abs(totals.descent - descent) <= regions.length / 2);
 });
 
 test('altitude spikes removed', () => {

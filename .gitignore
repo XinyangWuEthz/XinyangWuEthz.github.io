@@ -2,6 +2,7 @@ node_modules/
 dist/
 .astro/
 assets/
+data-raw/ski/
 rendercv_output/
 .DS_Store
 *.log

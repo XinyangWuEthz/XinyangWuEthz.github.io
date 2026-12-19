@@ -5,11 +5,34 @@ import fs from 'node:fs';
 
 const html = fs.readFileSync('dist/ski/index.html', 'utf8');
 const home = fs.readFileSync('dist/index.html', 'utf8');
+const atlas = JSON.parse(fs.readFileSync('src/data/ski/atlas.json', 'utf8'));
 
-test('page renders nine regions and the index', () => {
+test('the panorama and its directory follow the same order as the chapters', () => {
   assert.match(html, /<h1[^>]*>\s*Ski Atlas\s*<\/h1>/);
-  assert.equal((html.match(/data-region="/g) || []).length, 9);
-  assert.equal((html.match(/<tbody[\s\S]*?<\/tbody>/)[0].match(/<tr/g) || []).length, 9);
+  const ids = atlas.regions.map(r => r.id);
+  assert.deepEqual([...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1]), ids);
+  const index = html.split('<section class="index"')[1].split('</section>')[0];
+  assert.match(index, /data-view="daily"[^>]*>Daily descent/);
+  assert.match(index, /data-view="highest"[^>]*>Highest point/);
+  for (const cls of ['ridge', 'readings', 'directory']) {
+    const block = index.split(`class="${cls}"`)[1];
+    assert.deepEqual([...block.matchAll(/data-id="([^"]+)"/g)].slice(0, ids.length).map(m => m[1]), ids);
+  }
+  assert.equal((index.match(/data-id="/g) || []).length, ids.length * 3);
+  assert.deepEqual([...index.matchAll(/href="#r-([^"]+)"/g)].map(m => m[1]), ids);
+  assert.ok(index.includes('href="#overview"'));
+  const fmt = n => Math.round(n).toLocaleString('en-US').replaceAll(',', '\u2009');
+  for (const { id, stats } of atlas.regions) {
+    const entry = index.split(`href="#r-${id}"`)[1].split('<h3')[0];
+    assert.ok(entry.includes(fmt(stats.descent / stats.days) + ' m / day'), id);
+    assert.ok(entry.includes(fmt(stats.highest) + ' m highest'), id);
+    assert.ok(entry.includes(fmt(stats.descent) + ' m descent'), id);
+    for (const suffix of ['.webp', '-silhouette.webp']) {
+      const file = '/ski/ridges/' + id + suffix;
+      assert.ok(index.includes(file), file);
+      assert.ok(fs.statSync('dist' + file).size > 0, file);
+    }
+  }
 });
 
 test('page weight', () => assert.ok(Buffer.byteLength(html) <= 600_000, `${Buffer.byteLength(html)} bytes`));
@@ -33,16 +56,41 @@ test('an overview map comes before the regions and links to each of them', () =>
   for (const id of [...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1])) assert.match(block, new RegExp(`href="#r-${id}"`));
 });
 
-test('every resort dot on the overview carries its name as a hover label', () => {
-  const ov = html.slice(html.indexOf('class="overview'), html.indexOf('data-region="'));
-  const dots = [...ov.matchAll(/<span class="dot[^"]*"[^>]*tabindex="0"[^>]*>\s*<b[^>]*>([^<]+)<\/b>/g)].map(m => m[1]);
-  assert.equal(dots.length, 20, dots.join(', '));
-  assert.ok(dots.includes('Zermatt') && dots.includes('Verbier · 4 Vallées'));
+test('both maps link each labelled resort to the right region', () => {
+  for (const map of ['overview', 'detail']) {
+    const section = html.split(`<section class="${map}"`)[1].split('</section>')[0];
+    const dots = [...section.matchAll(/<a class="dot[^"]*"[^>]*href="#r-([^"]+)"[^>]*>\s*<b[^>]*>([^<]+)<\/b>/g)];
+    assert.equal(dots.length, atlas[map].resorts.length);
+    for (const resort of atlas[map].resorts) {
+      const region = atlas.regions.find(r => r.resorts.includes(resort.name));
+      assert.ok(dots.some(([, id, label]) => id === region.id && label === resort.name), resort.name);
+    }
+  }
 });
 
-test('the lede names the watch and sits on its own full-width line', () => {
-  assert.match(html, /recorded on a Garmin Forerunner 935/);
-  assert.doesNotMatch(html, /recorded on a watch/);
+test('the track caption follows the region list and the colophon credits the watch', () => {
+  const legend = html.indexOf('<ol class="legend"');
+  const caption = html.indexOf('<p class="lede"');
+  const detail = html.indexOf('<section class="detail"');
+  assert.ok(legend > 0 && html.indexOf('</ol>', legend) < caption && caption < detail);
+  assert.match(html.slice(caption, detail), /My ski tracks in the Alps since [^<]+\. Darker blue marks the runs I keep coming back to\./);
+  assert.doesNotMatch(html.slice(0, legend), /My ski tracks in the Alps/);
+  assert.match(html, /<p class="colophon"[^>]*>[^<]*recorded on a Garmin Forerunner 935/);
+});
+
+test('each chapter has a stable anchor, a way back and an onward link', () => {
+  const chapters = [...html.matchAll(/<section class="region" id="r-([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)];
+  assert.equal(chapters.length, atlas.regions.length);
+  for (const [i, [, id, body]] of chapters.entries()) {
+    const next = chapters[i + 1];
+    assert.ok(body.includes(`id="r-${id}-title"`));
+    assert.ok(body.includes('href="#overview"'));
+    assert.ok(body.includes(next ? `href="#r-${next[1]}"` : 'href="#atlas-index"'));
+  }
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+  for (const [, target] of html.matchAll(/href="#([^"]+)"/g)) {
+    assert.equal(ids.filter(id => id === target).length, 1, target);
+  }
 });
 
 test('the Swiss detail map sits between the overview and Region I, every resort named', () => {
@@ -51,9 +99,10 @@ test('the Swiss detail map sits between the overview and Region I, every resort 
   const block = html.slice(det, first);
   for (const name of ['Zermatt', 'Verbier · 4 Vallées', 'Meiringen-Hasliberg', 'Gstaad']) assert.match(block, new RegExp(`>${name}<`));
   assert.match(html.slice(ov, det), /class="detail-box"/);
+  assert.match(html.slice(ov, det), /href="#swiss-west"/);
 });
 
 test('phones get the lighter terrain through <picture>', () => {
   const sources = html.match(/<source media="\(max-width: 767px\)" srcset="\/ski\/[^"]+-m\.svg"/g) || [];
-  assert.equal(sources.length, 16 + 2);
+  assert.equal(sources.length, atlas.regions.flatMap(r => r.panels).length + 2);
 });

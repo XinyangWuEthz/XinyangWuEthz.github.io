@@ -10,23 +10,15 @@ import { notes } from "@data/ski/notes";
 import { fmt, type Atlas } from "@data/ski/types";
 
 const atlas = atlasJson as Atlas;
-const [y, m] = atlas.firstMonth.split("-").map(Number);
-const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 ---
 <BaseLayout
   title="Ski Atlas | Xinyang Wu"
-  description="Two seasons of ski tracks in the Alps, drawn on the terrain."
+  description="Alpine ski tracks mapped by region, with daily descent and the highest point reached."
   bodyClass="ski-page"
 >
   <SkiDefs />
-  <main class="atlas">
-    <section class="title">
-      <h1>Ski Atlas</h1>
-      <p class="lede">
-        Every day on skis since {since}, recorded on a Garmin Forerunner 935 and drawn on the mountains it
-        happened on. Blue gets darker where I keep coming back.
-      </p>
-    </section>
+  <main class="atlas" id="overview">
+    <h1>Ski Atlas</h1>
     <dl class="totals">
       <div><dd>{atlas.totals.days}</dd><dt>Days</dt></div>
       <div><dd>{atlas.totals.regions}</dd><dt>Regions</dt></div>
@@ -36,19 +28,120 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
     <Overview atlas={atlas} />
     <Detail atlas={atlas} />
 
-    {atlas.regions.map((r) => <RegionSection region={r} maxPanelW={atlas.maxPanelW} note={notes[r.id]} />)}
+    {atlas.regions.map((r, i) => (
+      <RegionSection region={r} next={atlas.regions[i + 1]} maxPanelW={atlas.maxPanelW} note={notes[r.id]} />
+    ))}
 
-    <AtlasIndex regions={atlas.regions} totals={atlas.totals} />
+    <AtlasIndex regions={atlas.regions} />
 
     <p class="colophon">
-      Tracks from a Garmin watch, resort-skiing activities only; lifts separated from runs by climbing rate.
-      Contours every 50 m from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using Copernicus
+      Resort skiing recorded on a Garmin Forerunner 935. Lifts are separated from runs by climbing rate.
+      Contours and mountain relief from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using Copernicus
       data) and other public sources. Peak names © OpenStreetMap contributors, ODbL. Exact times and positions
-      are left out on purpose: the lines are simplified, the ends of each day are cut off, and nothing here says
-      where I was on a given day.
+      are left out on purpose. Each day's tracks are trimmed at both ends, simplified and combined by region.
     </p>
   </main>
 </BaseLayout>
+
+<script>
+  // Measure the stationary sections. Only their headings move, never the anchor targets.
+  const headings = [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+  const masthead = document.querySelectorAll<HTMLElement>(".atlas h1, .atlas .totals");
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  let pending = 0;
+  function update() {
+    pending = 0;
+    const vh = innerHeight;
+    const positions = headings.map(el => el.closest("section")!.getBoundingClientRect().top);
+    const drift = Math.min(10, Math.max(0, scrollY * 0.05)).toFixed(1) + "px";
+    for (const el of masthead) {
+      if (el.style.getPropertyValue("--drift") !== drift) el.style.setProperty("--drift", drift);
+    }
+    headings.forEach((el, i) => {
+      // Settle into the grid just above the middle of the viewport, in either scroll direction.
+      const offset = Math.min(1, Math.max(0, (positions[i] / vh - 0.42) / 0.58));
+      const distance = Math.min(20, innerWidth * 0.025) * offset;
+      const slide = distance.toFixed(1) + "px";
+      if (el.style.getPropertyValue("--slide") !== slide) el.style.setProperty("--slide", slide);
+    });
+  }
+  function queue() {
+    if (!pending) pending = requestAnimationFrame(update);
+  }
+  function syncMotion() {
+    if (motion.matches) {
+      addEventListener("scroll", queue, { passive: true });
+      addEventListener("resize", queue);
+      queue();
+    } else {
+      removeEventListener("scroll", queue);
+      removeEventListener("resize", queue);
+      cancelAnimationFrame(pending);
+      pending = 0;
+      headings.forEach(el => el.style.removeProperty("--slide"));
+      masthead.forEach(el => el.style.removeProperty("--drift"));
+    }
+  }
+  motion.addEventListener("change", syncMotion);
+  syncMotion();
+
+  // The map and its list are two ways to reach the same chapter.
+  for (const map of document.querySelectorAll(".overview, .detail")) {
+    const links = map.querySelectorAll<HTMLAnchorElement>('a[href^="#r-"]');
+    for (const link of links) {
+      const also = [...links].filter(other => other !== link && other.hash === link.hash);
+      const highlight = () => {
+        const active = link.matches(":hover, :focus-visible");
+        for (const other of also) other.classList.toggle("linked", active);
+      };
+      for (const event of ["pointerenter", "pointerleave", "focus", "blur"]) {
+        link.addEventListener(event, highlight);
+      }
+    }
+  }
+
+  // Hidden resort names need a first tap on touchscreens. Visible labels,
+  // numerals, keyboard activation and the region lists remain direct links.
+  let preview: HTMLAnchorElement | null = null;
+  function closePreview() {
+    preview?.classList.remove("preview");
+    preview?.querySelector(".nearby")?.remove();
+    preview = null;
+  }
+  document.addEventListener("pointerdown", (event) => {
+    if (!preview?.contains(event.target as Node)) closePreview();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePreview();
+  });
+  for (const dot of document.querySelectorAll<HTMLAnchorElement>(".atlas a.dot")) {
+    let touch = false;
+    dot.addEventListener("pointerdown", (event) => {
+      touch = event.pointerType === "touch";
+    });
+    dot.addEventListener("click", (event) => {
+      if (touch && event.detail > 0 && preview !== dot && getComputedStyle(dot).getPropertyValue("--tap-label").trim() === "1") {
+        event.preventDefault();
+        // Nearby dots can be just a few pixels apart. Show the other names
+        // together when they lead to the same chapter.
+        const nearby = [...dot.parentElement!.querySelectorAll<HTMLAnchorElement>("a.dot")].filter(other =>
+          other !== dot && other.hash === dot.hash &&
+          Math.hypot(dot.offsetLeft - other.offsetLeft, dot.offsetTop - other.offsetTop) < 12
+        );
+        if (nearby.length) {
+          const more = document.createElement("span");
+          more.className = "nearby";
+          more.textContent = " · " + nearby.map(other => other.textContent?.trim()).join(" · ");
+          dot.querySelector("b")!.append(more);
+        }
+        dot.classList.add("preview");
+        preview = dot;
+      } else {
+        closePreview();
+      }
+    });
+  }
+</script>
 
 <style is:global>
   @font-face {
@@ -62,6 +155,34 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
     background: #fbfaf7;
     color: #1b1d21;
   }
+  .ski-page .atlas, .ski-page .atlas :is(section, h2)[id] {
+    scroll-margin-top: 96px;
+  }
+  .ski-page [data-slide] {
+    translate: calc(-1 * var(--slide, 0px)) calc(var(--slide, 0px) * 0.6);
+  }
+  .ski-page .atlas a.dot.preview {
+    z-index: 3;
+  }
+  .ski-page .atlas a.dot.preview b {
+    background: #fbfaf7;
+    padding: 10px 6px;
+    color: #1237b0;
+    opacity: 1;
+    pointer-events: auto;
+    width: max-content;
+    max-width: min(48vw, 240px);
+    line-height: 1.3;
+    white-space: normal;
+  }
+  .ski-page .atlas a.dot.preview b::after {
+    content: " →";
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html:has(.ski-page) {
+      scroll-behavior: auto;
+    }
+  }
 </style>
 
 <style>
@@ -73,29 +194,19 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
     grid-template-columns: repeat(12, minmax(0, 1fr));
     column-gap: 24px;
   }
-  /* title row: "Ski Atlas" left, totals right; the lede runs underneath on one line */
-  .title {
-    display: contents;
+  h1, .totals {
+    translate: 0 var(--drift, 0px);
   }
   h1 {
     grid-column: 1 / 9;
     grid-row: 1;
     align-self: end;
-    padding-top: 56px;
+    padding-top: 26px;
     margin: 0;
-    font-size: 56px;
+    font-size: 48px;
     line-height: 0.95;
     font-weight: 400;
     letter-spacing: -0.035em;
-  }
-  .lede {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    margin: 18px 0 0;
-    white-space: nowrap;
-    color: #55564f;
-    font-size: 16px;
-    line-height: 1.55;
   }
   .totals {
     grid-column: 9 / -1;
@@ -130,26 +241,16 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
     line-height: 1.6;
     color: #6e6f6b;
   }
-  /* too narrow for one line: let it wrap */
-  @media (max-width: 1279px) {
-    .lede {
-      white-space: normal;
-      max-width: 62ch;
-    }
-  }
   @media (max-width: 1023px) {
     .atlas {
       padding: 0 40px;
     }
     h1 {
-      grid-column: 1 / -1;
+      grid-column: 1 / 7;
     }
     .totals {
-      grid-column: 1 / -1;
-      grid-row: 3;
-      justify-content: flex-start;
-      text-align: left;
-      margin-top: 32px;
+      grid-column: 7 / -1;
+      gap: 28px;
     }
     .colophon {
       grid-column: 1 / -1;
@@ -164,11 +265,10 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
       padding-top: 36px;
       font-size: 40px;
     }
-    .lede {
-      font-size: 15px;
-    }
     .totals {
-      gap: 28px;
+      justify-content: flex-start;
+      text-align: left;
+      margin-top: 20px;
     }
     .colophon {
       margin: 80px 0 64px;

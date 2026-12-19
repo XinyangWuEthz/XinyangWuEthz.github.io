@@ -1,51 +1,106 @@
 ---
-// The whole Alps at one glance: every day's runs as blue knots, resorts as red dots, region numerals
-// linking to their sections, a Europe locator, and the region list underneath.
+// Both resort dots and region numerals link to the chapters below.
 import type { Atlas } from "@data/ski/types";
 
 type Props = { atlas: Atlas };
 const { atlas } = Astro.props;
 const o = atlas.overview;
+const [y, m] = atlas.firstMonth.split("-").map(Number);
+const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
+const byResort = new Map(atlas.regions.flatMap(r => r.resorts.map(name => [name, r.id] as const)));
+// A generous hover area for isolated dots, capped halfway to the next resort.
+const resorts = o.resorts.map(r => {
+  const nearest = Math.min(...o.resorts.filter(p => p !== r).map(p => Math.hypot(p.x - r.x, p.y - r.y)));
+  const regionId = byResort.get(r.name);
+  if (!regionId) throw new Error(`No ski region for ${r.name}`);
+  return { ...r, regionId, radius: Math.min(nearest, o.w) * 50 / o.w };
+});
 ---
 <section class="overview" aria-label="All regions on one map">
-  <figure>
-    <picture><source media="(max-width: 767px)" srcset={o.terrainPhone} /><img src={o.terrain} alt="" width={o.w} height={o.h} decoding="async" /></picture>
-    <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} decoding="async" />
-    {o.cities.map((c) => (
-      <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
-        <i aria-hidden="true"></i><b>{c.name}</b>
-      </span>
-    ))}
-    {o.resorts.map((r) => (
-      <span class:list={["dot", { flip: r.x > o.w * 0.8 }]} tabindex="0" style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)}`}>
-        <b>{r.name}</b>
-      </span>
-    ))}
-    {o.regions.map((r) => (
-      <a class:list={["num", { flip: r.x > o.w * 0.8 }]} href={`#r-${r.id}`} aria-label={`${r.numeral}, ${byId[r.id].name}`}
-        style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}<b aria-hidden="true">{byId[r.id].name}</b></a>
-    ))}
-    <span class="detail-box" aria-hidden="true"
-      style={`left:${pct(o.detailBox.x, o.w)};top:${pct(o.detailBox.y, o.h)};width:${pct(o.detailBox.w, o.w)};height:${pct(o.detailBox.h, o.h)}`}></span>
-    <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
-  </figure>
-  <div class="scale" aria-hidden="true"><i style={`--f:${50000 / o.mPerUnit / o.w}`}></i><span>50 km</span></div>
-  <ol class="legend">
-    {atlas.regions.map((r) => (
-      <li><a href={`#r-${r.id}`}><span class="n">{r.numeral}</span>{r.name}</a></li>
-    ))}
-  </ol>
+  <div class="map-and-list">
+    <div class="plate" style={`--ar:${o.w / o.h}`}>
+      <figure>
+        <picture><source media="(max-width: 767px)" srcset={o.terrainPhone} /><img src={o.terrain} alt="" width={o.w} height={o.h} decoding="async" /></picture>
+        <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} decoding="async" />
+        {o.cities.map((c) => (
+          <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
+            <i aria-hidden="true"></i><b>{c.name}</b>
+          </span>
+        ))}
+        {resorts.map((r) => (
+          <a class:list={["dot", { flip: r.x > o.w * 0.6 }]} href={`#r-${r.regionId}`}
+            style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)};--reach:${r.radius.toFixed(3)}cqi`}>
+            <b>{r.name}</b>
+          </a>
+        ))}
+        {o.regions.map((r) => (
+          <a class:list={["num", { flip: r.x > o.w * 0.8 }]} href={`#r-${r.id}`} aria-label={`${r.numeral}, ${byId[r.id].name}`}
+            style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}<b aria-hidden="true">{byId[r.id].name}</b></a>
+        ))}
+        <span class="detail-box" aria-hidden="true"
+          style={`left:${pct(o.detailBox.x, o.w)};top:${pct(o.detailBox.y, o.h)};width:${pct(o.detailBox.w, o.w)};height:${pct(o.detailBox.h, o.h)}`}></span>
+        <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
+      </figure>
+      <div class="scale">
+        <i style={`--f:${50000 / o.mPerUnit / o.w}`}></i><span>50 km</span>
+        <a href={`#${atlas.detail.id}`}>{atlas.detail.name} ↓</a>
+      </div>
+    </div>
+    <ol class="legend" aria-label="Regions by days skied">
+      {atlas.regions.map((r) => (
+        <li><a href={`#r-${r.id}`}>
+          <span class="n">{r.numeral}</span>
+          <span>{r.name}</span>
+          <span class="days">{r.stats.days} {r.stats.days === 1 ? "day" : "days"}</span>
+        </a></li>
+      ))}
+    </ol>
+  </div>
+  <div class="intro">
+    <p class="lede">My ski tracks in the Alps since {since}. Darker blue marks the runs I keep coming back to.</p>
+    <div class="map-key">
+      <span><i class="resort"></i>Resort</span>
+      <span><i class="runs"></i>Runs</span>
+    </div>
+  </div>
 </section>
 
 <style>
   .overview {
     grid-column: 1 / -1;
-    margin-top: 28px;
+    margin-top: 6px;
+  }
+  /* On tall screens give the region links the remaining height so the
+     caption always starts on the next screen. */
+  .map-and-list {
+    --map-height: max(360px, 100svh - 156px);
+    min-height: var(--map-height);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  /* The southernmost tracks end at 90% of this plate. Let the faded terrain
+     continue below the fold, keeping the runs and locator on the first screen. */
+  @media (min-width: 768px) {
+    .plate {
+      justify-self: center;
+      width: min(100vw - 48px, 1824px, var(--map-height) * var(--ar) / 0.9);
+    }
+    .overview .locator {
+      bottom: max(5%, 100% - var(--map-height));
+      right: clamp(-3%, 50% - 50vw + 24px, 0px);
+      max-width: 160px;
+    }
+    .overview .scale {
+      margin-top: -2%;
+      position: relative;
+    }
   }
   figure {
     position: relative;
+    container-type: inline-size;
     margin: 0;
   }
   figure picture,
@@ -60,21 +115,27 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     height: 100%;
   }
   .dot {
+    --tap-label: 1;
     position: absolute;
-    width: 6px;
-    height: 6px;
-    margin: -3px 0 0 -3px;
+    --diameter: clamp(2.4px, 1.7 * var(--reach), 6px);
+    width: var(--diameter);
+    height: var(--diameter);
+    margin: calc(-0.5 * var(--diameter));
     border-radius: 50%;
     background: #b43521;
     outline: none;
-    cursor: default;
   }
   /* a larger, invisible target so the small dot is easy to hover */
   .dot::before {
     content: "";
     position: absolute;
-    inset: -7px;
+    inset: clamp(-9px, var(--diameter) / 2 - var(--reach), 0px);
     border-radius: 50%;
+  }
+  @media (pointer: coarse) {
+    .dot::before {
+      inset: -7px;
+    }
   }
   /* hover labels: hidden until the dot or numeral is hovered, focused or tapped */
   .dot b,
@@ -90,6 +151,8 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     line-height: 1;
     letter-spacing: 0;
     color: #1b1d21;
+    background: #fbfaf7;
+    padding: 4px 6px;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.12s;
@@ -105,13 +168,14 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     z-index: 2;
   }
   .dot:hover b,
-  .dot:focus b,
+  .dot:focus-visible b,
   .num:hover b,
   .num:focus-visible b {
     opacity: 1;
   }
   .dot:hover,
-  .dot:focus {
+  .dot:focus-visible,
+  .dot.linked {
     box-shadow: 0 0 0 2px #fbfaf7, 0 0 0 3px #b43521;
   }
   .num {
@@ -126,8 +190,28 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     text-decoration: none;
   }
   .num:hover,
-  .num:focus-visible {
+  .num:focus-visible,
+  .num.linked {
     color: #1237b0;
+  }
+  .num.linked {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  /* Use the compact label positions on short landscape screens as well. */
+  @container (max-width: 760px) {
+    .num {
+      left: var(--mx);
+      top: var(--my);
+      font-size: clamp(13px, 2.5cqi, 17px);
+    }
+    /* Keep the western inset's border clear of its two closest numerals. */
+    .num[href="#r-haslital"] {
+      margin-top: -12px;
+    }
+    .num[href="#r-gstaad-villars"] {
+      margin-left: -14px;
+    }
   }
   .city {
     position: absolute;
@@ -139,7 +223,7 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     font-size: 12px;
     line-height: 1;
     letter-spacing: 0.04em;
-    color: #8a8b86;
+    color: #72736e;
     pointer-events: none;
   }
   .city i {
@@ -179,8 +263,8 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     align-items: center;
     gap: 10px;
     margin-top: 14px;
-    font-size: 11px;
-    color: #6e6f6b;
+    font-size: 12px;
+    color: #55564f;
   }
   .scale i {
     width: calc(100% * var(--f));
@@ -189,24 +273,48 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     border: 1px solid #1b1d21;
     border-top: 0;
   }
+  .scale a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    min-height: 44px;
+    font-size: 13px;
+    color: #1237b0;
+    text-underline-offset: 4px;
+  }
+  .scale a::before {
+    content: "";
+    width: 10px;
+    height: 11px;
+    border: 1px solid #72736e;
+  }
+  .scale a:is(:hover, :focus-visible) {
+    text-decoration: underline;
+  }
+  .plate:has(.scale a:is(:hover, :focus-visible)) .detail-box {
+    border-color: #1237b0;
+  }
   .legend {
     list-style: none;
-    margin: 40px 0 0;
+    margin: 28px 0 0;
     padding: 0;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 24px;
-    row-gap: 10px;
+    column-gap: clamp(24px, 4vw, 64px);
     font-size: 14px;
   }
   .legend a {
     display: flex;
-    align-items: baseline;
-    gap: 12px;
+    align-items: center;
+    gap: 10px;
+    height: 100%;
+    min-height: 44px;
+    border-bottom: 1px solid #deded7;
     color: #1b1d21;
     text-decoration: none;
   }
-  .legend a:hover {
+  .legend a:is(:hover, :focus-visible, .linked) {
     color: #1237b0;
   }
   .legend .n {
@@ -215,9 +323,60 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     font-family: "Fondamento", serif;
     font-size: 15px;
   }
+  .legend .days {
+    margin-left: auto;
+    font-size: 12px;
+    color: #62635e;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .intro {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .lede {
+    margin: 0;
+    color: #55564f;
+    font-size: 16px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+  .map-key, .map-key span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .map-key {
+    gap: 22px;
+    color: #55564f;
+    font-size: 12px;
+  }
+  .resort {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #b43521;
+  }
+  .runs {
+    width: 40px;
+    height: 3px;
+    background: linear-gradient(90deg, rgb(18 55 176 / 28%), #1237b0);
+  }
+  @media (max-width: 1023px) {
+    .legend {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
   @media (max-width: 767px) {
     .overview {
       margin-top: 12px;
+    }
+    .map-and-list {
+      min-height: calc(100svh - 210px);
     }
     /* edge to edge on phones; the scale bar measures against the wider figure */
     figure {
@@ -229,22 +388,22 @@ const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
     .city b {
       font-weight: 500;
     }
-    .num {
-      left: var(--mx);
-      top: var(--my);
-      font-size: 13px;
-    }
-    .dot {
-      width: 5px;
-      height: 5px;
-      margin: -2.5px 0 0 -2.5px;
-    }
     .city {
       font-size: 11px;
     }
     .legend {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      font-size: 13px;
+      margin-top: 12px;
+    }
+    .lede {
+      font-size: 15px;
+    }
+    .scale {
+      margin-top: 4px;
+    }
+  }
+  @media (max-width: 600px) {
+    .legend {
+      grid-template-columns: 1fr;
     }
   }
 </style>

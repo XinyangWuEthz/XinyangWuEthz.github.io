@@ -1,9 +1,19 @@
 // The overview map: one frame around every day, region numerals placed so they stay legible on a phone.
 
+// A frequently revisited resort can have more samples than the argument
+// limit for Math.min(...values), even before taking the whole overview.
+export function boundsOf(points) {
+  let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity;
+  for (const { lon, lat } of points) {
+    w = Math.min(w, lon); e = Math.max(e, lon);
+    s = Math.min(s, lat); n = Math.max(n, lat);
+  }
+  return { w, e, s, n };
+}
+
 /** Bounding box of all points, padded by `pad` degrees, rounded outwards to 0.05°. */
 export function overviewFrame(points, pad = { lon: 0.6, lat: 0.35 }) {
-  let w = Infinity, e = -Infinity, south = Infinity, n = -Infinity; // a loop: too many points to spread
-  for (const p of points) { w = Math.min(w, p.lon); e = Math.max(e, p.lon); south = Math.min(south, p.lat); n = Math.max(n, p.lat); }
+  const { w, e, s: south, n } = boundsOf(points);
   const down = v => Math.floor(v * 20 + 1e-9) / 20, up = v => Math.ceil(v * 20 - 1e-9) / 20;
   return { w: down(w - pad.lon), e: up(e + pad.lon), s: down(south - pad.lat), n: up(n + pad.lat) };
 }

@@ -1,21 +1,35 @@
 ---
-// One map panel: terrain image, track image on top, HTML symbols and labels (side chosen at build).
+// One map panel: terrain, tracks, then symbols and labels.
 import type { Panel } from "@data/ski/types";
 
-type Props = { panel: Panel; maxPanelW: number; label: string };
-const { panel, maxPanelW, label } = Astro.props;
+// deskWidth: share of its region's row on desktop; phones use the common scale (w / maxPanelW).
+type Props = { panel: Panel; maxPanelW: number; deskWidth: string; label: string };
+const { panel, maxPanelW, deskWidth, label } = Astro.props;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+
+// The generator fits the type inside the panel. On these slopes, the opposite
+// side of the marker or the space above it leaves the actual runs clearer.
+const labelSide: Record<string, string> = {
+  Zermatt: "l", "Breuil-Cervinia": "tr", Matterhorn: "b",
+  "Stubai Glacier": "t", "Aperer Pfaff": "b", "Axamer Lizum": "t", Glungezer: "l", Viggarspitze: "b",
+  "Les 3 Vallées": "tl", "Mont du Borgne": "bl", Saulire: "t", Tougnète: "l",
+  Zinal: "l", "Sierre-Anniviers": "l",
+  Leukerbad: "t", Schafberg: "b", Hockenhorn: "t", Belalp: "l",
+  "Le Chamossaire": "t", "Glacier 3000": "t", "Tête aux Chamois": "t", Hornfluh: "b",
+  "Meiringen-Hasliberg": "br", Haupt: "l", Chingstuel: "t",
+  "Fideriser Heuberge": "t", "Verbier · 4 Vallées": "tr", Chassoure: "t",
+};
 ---
-<figure class="panel" style={`width:${pct(panel.w, maxPanelW)}`}>
+<figure class="panel" style={`--dw:${deskWidth};--mw:${pct(panel.w, maxPanelW)}`}>
   <picture><source media="(max-width: 767px)" srcset={panel.terrainPhone} /><img src={panel.terrain} alt="" width={panel.w} height={panel.h} loading="lazy" decoding="async" /></picture>
   <img class="tracks" src={panel.tracks} alt={label} width={panel.w} height={panel.h} loading="lazy" decoding="async" />
-  {panel.peaks.map((p) => (
-    <span class:list={["mark", "peak", `side-${p.side}`]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
+  {panel.peaks.map((p, i) => (
+    <span class:list={["mark", "peak", { secondary: i > 0 }, `side-${labelSide[p.name] ?? p.side}`]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
       <i aria-hidden="true"></i><b>{p.name}</b><small>{p.alt}</small>
     </span>
   ))}
   {panel.resorts.map((r) => (
-    <span class:list={["mark", "resort", `side-${r.side}`]} style={`left:${pct(r.x, panel.w)};top:${pct(r.y, panel.h)}`}>
+    <span class:list={["mark", "resort", { leader: r.name === "Stubai Glacier" }, `side-${labelSide[r.name] ?? r.side}`]} style={`left:${pct(r.x, panel.w)};top:${pct(r.y, panel.h)}`}>
       <i aria-hidden="true"></i><b>{r.name}</b>
     </span>
   ))}
@@ -24,8 +38,10 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 <style>
   .panel {
     position: relative;
+    container-type: inline-size;
     margin: 0;
     flex: none;
+    width: var(--dw);
   }
   .panel picture,
   .panel img {
@@ -40,38 +56,56 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
     height: 100%;
   }
   .mark {
+    --radius: 6.5px;
     position: absolute;
     display: flex;
     align-items: center;
     gap: 6px;
     white-space: nowrap;
-    transform: translate(-7px, -50%);
+    transform: translate(calc(-1 * var(--radius)), -50%);
     color: #1b1d21;
     font-size: 15px;
     line-height: 1;
     font-weight: 450;
     pointer-events: none;
   }
+  .mark b {
+    font-weight: 500;
+  }
+  .resort b {
+    font-weight: 600;
+  }
   .mark.side-l {
     flex-direction: row-reverse;
-    transform: translate(calc(-100% + 7px), -50%);
+    transform: translate(calc(-100% + var(--radius)), -50%);
   }
-  .mark.side-b {
+  .mark:is(.side-b, .side-br, .side-bl) {
     flex-direction: column;
     gap: 3px;
-    transform: translate(-50%, -6px);
+    transform: translate(var(--align, -50%), calc(-1 * var(--radius)));
   }
-  .mark.side-br {
-    flex-direction: column;
+  .mark:is(.side-t, .side-tr, .side-tl) {
+    flex-direction: column-reverse;
+    gap: 3px;
+    transform: translate(var(--align, -50%), calc(-100% + var(--radius)));
+  }
+  .mark:is(.side-br, .side-tr) {
     align-items: flex-start;
-    gap: 3px;
-    transform: translate(-6px, -6px);
+    --align: calc(-1 * var(--radius));
   }
-  .mark.side-bl {
-    flex-direction: column;
+  .mark:is(.side-bl, .side-tl) {
     align-items: flex-end;
-    gap: 3px;
-    transform: translate(calc(-100% + 6px), -6px);
+    --align: calc(-100% + var(--radius));
+  }
+  /* Stubai's marker sits in the middle of the runs. Keep its name above them. */
+  .leader::before {
+    content: "";
+    order: 1;
+    height: 22cqi;
+    border-left: 1px solid #6e6f6b;
+  }
+  .leader b {
+    order: 2;
   }
   .mark i {
     flex: none;
@@ -91,28 +125,26 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
   }
   .mark small {
     font-size: 11.5px;
-    color: #9a9a95;
+    color: #6e6f6b;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
   @media (max-width: 767px) {
+    .panel {
+      width: var(--mw);
+    }
+  }
+  /* Several desktop panels can be narrower than a phone map. */
+  @container (max-width: 440px) {
+    .peak.secondary small {
+      display: none;
+    }
+  }
+  @container (max-width: 320px) {
     .mark {
-      font-size: 12px;
-      font-weight: 400;
+      --radius: 4.5px;
+      font-size: clamp(12px, 4.8cqi, 14px);
       gap: 4px;
-      transform: translate(-5px, -50%);
-    }
-    .mark.side-l {
-      transform: translate(calc(-100% + 5px), -50%);
-    }
-    .mark.side-b {
-      transform: translate(-50%, -4px);
-    }
-    .mark.side-br {
-      transform: translate(-5px, -4px);
-    }
-    .mark.side-bl {
-      transform: translate(calc(-100% + 5px), -4px);
     }
     .peak i {
       width: 9px;
@@ -122,11 +154,23 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
       width: 9px;
       height: 9px;
     }
-    .mark small {
+    .peak.secondary,
+    .peak small {
       display: none;
     }
-    .mark b {
-      font-weight: 500;
+  }
+  @container (max-width: 235px) {
+    .peak {
+      display: none;
+    }
+  }
+  /* The full Verbier label stretches across its track at phone scale. */
+  @container (max-width: 220px) {
+    .resort.side-tr b {
+      max-width: 10ch;
+      white-space: normal;
+      line-height: 1.1;
+      text-wrap: balance;
     }
   }
 </style>

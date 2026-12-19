@@ -60,3 +60,11 @@ tags: ["Tag"]
 ```
 
 Notes are listed automatically on `/notes/` and on the homepage.
+
+## Update the Ski Atlas
+
+1. Add new FIT files to the local `data-raw/ski/garmin/fit/` folder. Keep the previous days there too. Register new resorts and regions in `scripts/ski/config.mjs` with unique names and stable region IDs.
+2. Run `npm run ski:build` to regenerate the maps, region statistics and ridge illustrations. New regions use terrain from their largest map panel. To choose a particular summit and viewing angle, add an entry keyed by region ID in `scripts/ski/ridges.mjs`.
+3. Run `npm run build` and then `npm run test:ski`. Review `/ski/#atlas-index` and commit the updated `src/data/ski/atlas.json`, `public/ski/` assets and any new public peak caches in `scripts/ski/osm-peaks/`. Keep raw tracks and terrain tiles local.
+
+The site build reads the generated files. Peak heights compare either daily descent or the highest point reached on skis. The summit illustrations are arranged by region rank and their widths are for spacing only.

@@ -1,5 +1,5 @@
 // Ski Atlas pipeline: local FIT files + terrain tiles -> src/data/ski/atlas.json and
-// public/ski/<panel>.terrain.svg. Run by hand when new ski days are added:
+// public/ski/{*.svg,ridges/*.webp}. Run by hand when new ski days are added:
 //   node scripts/ski/build.mjs [--fit DIR] [--tiles DIR] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,8 +12,9 @@ import { framePanels } from './panels.mjs';
 import { makeProjection } from './project.mjs';
 import { toPathD, tracksSvg } from './paths.mjs';
 import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid, landPath } from './terrain.mjs';
-import { overviewFrame, placeNumerals, numeralBox } from './overview.mjs';
+import { boundsOf, overviewFrame, placeNumerals, numeralBox } from './overview.mjs';
 import { fetchOsmPeaks, pickPeaks, labelSide, placeLabels } from './peaks.mjs';
+import { writeRidge } from './ridges.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const FIT_DIR = arg('--fit', 'data-raw/ski/garmin/fit');
@@ -51,7 +52,7 @@ if (CHECK) {
 // 2. per region: panels, terrain, tracks, labels
 fs.mkdirSync(OUT_TERRAIN, { recursive: true });
 fs.mkdirSync(OSM_DIR, { recursive: true });
-const bboxOf = pts => ({ w: Math.min(...pts.map(p => p.lon)), e: Math.max(...pts.map(p => p.lon)), s: Math.min(...pts.map(p => p.lat)), n: Math.max(...pts.map(p => p.lat)) });
+
 const r1 = v => Math.round(v * 10) / 10;
 // Writes <name>.terrain.svg and a phone version <name>.terrain-m.svg with wider contour spacing.
 function writeTerrain(name, grid, { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }) {
@@ -66,20 +67,28 @@ for (const region of REGIONS) {
   const ra = acts.filter(a => a.regionId === region.id);
   if (!ra.length) continue;
   const resortNames = [...new Set(ra.map(a => a.resort))];
-  const boxes = resortNames.map(name => ({ resort: name, ...bboxOf(ra.filter(a => a.resort === name).flatMap(a => a.points)) }));
+  const boxes = resortNames.map(name => ({ resort: name, ...boundsOf(ra.filter(a => a.resort === name).flatMap(a => a.points)) }));
   const frames = framePanels(boxes);
   const panels = [];
+  let largestGrid;
   for (const [k, frame] of frames.entries()) {
     const id = `${region.id}-${k + 1}`;
     const proj = makeProjection({ lat: frame.n, lon: frame.w });
     await ensureTiles(frame, TILE_DIR);
     const grid = elevationGrid(frame, TILE_DIR);
+    if (!largestGrid || grid.data.length > largestGrid.data.length) largestGrid = grid;
     const terrainFiles = writeTerrain(id, grid, { step: CONTOUR_STEP, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE });
     const xy = p => proj.toXY(p.lon, p.lat);
     const inFrame = ([x, y]) => x >= 0 && y >= 0 && x <= grid.w && y <= grid.h;
     const panelActs = ra.filter(a => frame.resorts.includes(a.resort));
     for (const a of panelActs) {
-      a.day.maxAlt = Math.round(Math.max(...a.points.map(p => sampleGrid(grid, ...xy(p))).filter(Number.isFinite)));
+      let highest = -Infinity;
+      for (const point of a.points) {
+        const alt = sampleGrid(grid, ...xy(point));
+        if (Number.isFinite(alt)) highest = Math.max(highest, alt);
+      }
+      if (!Number.isFinite(highest)) throw new Error(`No terrain samples for ${id}`);
+      a.day.maxAlt = Math.round(highest);
     }
     let peakSource = region.peaks;
     if (region.peaks === 'osm') {
@@ -101,6 +110,7 @@ for (const region of REGIONS) {
         .filter(r => inFrame([r.x, r.y])),
     });
   }
+  await writeRidge(region.id, largestGrid, TILE_DIR, path.join(OUT_TERRAIN, 'ridges'));
   out.push({
     id: region.id, name: region.name, area: region.area,
     resorts: region.resorts.map(r => r.name).filter(n => resortNames.includes(n)),

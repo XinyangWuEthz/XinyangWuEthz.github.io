@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overviewFrame, placeNumerals, numeralBox } from '../overview.mjs';
+import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../overview.mjs';
+
+test('one resort can accumulate several seasons of samples', () => {
+  const points = Array(200_000).fill({ lon: 7.92, lat: 46.11 });
+  points.push({ lon: 7.93, lat: 46.09 });
+  assert.deepEqual(boundsOf(points), { w: 7.92, e: 7.93, s: 46.09, n: 46.11 });
+});
 
 test('the overview frame wraps every point with a margin', () => {
   const f = overviewFrame([{ lon: 7, lat: 46 }, { lon: 11, lat: 47 }], { lon: 0.5, lat: 0.3 });

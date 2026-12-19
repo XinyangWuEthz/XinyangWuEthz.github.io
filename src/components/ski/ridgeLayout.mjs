@@ -1,0 +1,29 @@
+// The artist's print is keyed by region id. Everything that changes between
+// ski days (even the order of the prints) is computed from the current atlas.
+/** @param {import("../../data/ski/types").Region[]} regions */
+export function ridgeLayout(regions) {
+  const days = regions.map(r => r.stats.days);
+  const daily = regions.map(({ stats }) => stats.days ? stats.descent / stats.days : 0);
+  const heights = regions.map(r => r.stats.highest);
+  const maxDays = Math.max(1, ...days);
+  const maxDaily = Math.max(1, ...daily);
+  // The panorama shows the upper part of the terrain. Start below the
+  // lowest recorded high point so that its ridge still has a visible face.
+  const foot = regions.length ? Math.min(...heights) * 0.6 : 0;
+  const span = Math.max(1, Math.max(...heights) - foot);
+  const featured = daily.indexOf(Math.max(...daily));
+
+  // Allocate more room to tall and frequently visited mountains. Keep the
+  // same horizontal positions in both views, even when the heights change.
+  const weights = daily.map((d, i) => 1 + 1.75 * ((days[i] / maxDays) ** 2 + (d / maxDaily) ** 2));
+  return regions.map((region, i) => {
+    const descent = daily[i] / maxDaily;
+    const highest = (heights[i] - foot) / span;
+    // Each print fades at the sides. Let neighbouring foothills overlap,
+    // but keep the dark part clear of the adjacent summit labels.
+    const weight = weights[i];
+    const neighbour = Math.min(weights[i - 1] ?? weight, weights[i + 1] ?? weight);
+    const width = Math.min(2.3, 1.1 * (1 + neighbour / weight));
+    return { region, mean: Math.round(daily[i]), descent, highest, weight, width, featured: i === featured };
+  });
+}
