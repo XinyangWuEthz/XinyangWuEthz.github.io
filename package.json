@@ -8,7 +8,7 @@
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "ski:build": "node scripts/ski/build.mjs",
-    "test:ski": "node --test scripts/ski/test/"
+    "test:ski": "node --test scripts/ski/test/*.test.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.4",
