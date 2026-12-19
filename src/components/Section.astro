@@ -11,7 +11,7 @@ const { id, eyebrow, title, description, class: className = "" } = Astro.props;
 const hasHeading = Boolean(title || description);
 ---
 
-<section id={id} class={`section-pad border-b border-[#dadce0] ${className}`}>
+<section id={id} class={`section-pad scroll-mt-20 border-b border-[#dadce0] md:scroll-mt-24 ${className}`}>
   <div class="page-shell">
     <div class={`${hasHeading ? "mb-10 max-w-3xl" : "mb-8"}`}>
       {title ? <p class="eyebrow">{eyebrow}</p> : <h2 class="section-title">{eyebrow}</h2>}

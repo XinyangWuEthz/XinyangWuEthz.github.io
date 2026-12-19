@@ -2,28 +2,162 @@
 import { site } from "@data/site";
 
 const navItems = [
-  { label: "Focus", href: "/#focus" },
-  { label: "Projects", href: "/#featured" },
-  { label: "Experience", href: "/#experience" },
-  { label: "Research", href: "/#research" },
-  { label: "Notes", href: "/#notes" }
+  { id: "focus", label: "Focus" },
+  { id: "featured", label: "Projects" },
+  { id: "experience", label: "Experience" },
+  { id: "research", label: "Research" },
+  { id: "notes", label: "Notes" }
 ];
+// Phones get one extra entry: the recruiter block sits at the very bottom of a long page.
+const mobileItems = [...navItems, { id: "roles", label: "For recruiters" }];
 ---
 
-<header class="sticky top-0 z-40 border-b border-[#dadce0] bg-white/95">
-  <nav class="page-shell flex min-h-16 items-center justify-between gap-6" aria-label="Primary navigation">
-    <a href="/" class="text-base font-medium text-[#202124]" aria-label="Xinyang Wu home">
+<header class="sticky top-0 z-40 border-b border-[#dadce0] bg-white/95 backdrop-blur" data-site-header>
+  <nav class="page-shell flex min-h-14 items-center justify-between gap-4 md:min-h-16 md:gap-6" aria-label="Primary navigation">
+    <a href="/" class="shrink-0 text-base font-medium text-[#202124]" aria-label="Xinyang Wu home">
       {site.name}
     </a>
+
     <div class="hidden items-center gap-6 md:flex">
       {navItems.map((item) => (
-        <a class="border-b border-transparent py-5 text-sm font-medium text-[#5f6368] hover:border-[#202124] hover:text-[#202124]" href={item.href}>
+        <a
+          class="nav-link border-b border-transparent py-5 text-sm font-medium text-[#5f6368] hover:border-[#202124] hover:text-[#202124]"
+          href={`/#${item.id}`}
+          data-nav-id={item.id}
+        >
           {item.label}
         </a>
       ))}
     </div>
-    <a class="text-link hidden sm:inline-flex" href={site.links.resume}>
+
+    <div class="flex items-center gap-1 md:hidden">
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-[#3c4043] hover:bg-[#f1f3f4]"
+        aria-expanded="false"
+        aria-controls="mobile-sections"
+        data-menu-toggle
+      >
+        <span data-menu-label>Sections</span>
+        <svg class="h-4 w-4 transition-transform" data-menu-chevron viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <a class="inline-flex min-h-11 items-center px-3 text-sm font-medium text-slate-800 underline decoration-slate-300 underline-offset-4" href={site.links.resume}>
+        CV
+      </a>
+    </div>
+
+    <a class="text-link hidden md:inline-flex" href={site.links.resume}>
       CV
     </a>
   </nav>
+
+  <div id="mobile-sections" class="hidden border-t border-[#dadce0] bg-white md:hidden" data-menu-panel>
+    <ul class="page-shell py-2">
+      {mobileItems.map((item) => (
+        <li>
+          <a
+            class="mobile-nav-link flex min-h-12 items-center justify-between text-base text-[#3c4043]"
+            href={`/#${item.id}`}
+            data-nav-id={item.id}
+          >
+            {item.label}
+            <svg class="mobile-nav-check hidden h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 8.5l3 3 6-7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div>
 </header>
+
+<style>
+  .nav-link[aria-current="true"] {
+    border-color: #202124;
+    color: #202124;
+  }
+  .mobile-nav-link[aria-current="true"] {
+    font-weight: 500;
+    color: #202124;
+  }
+  .mobile-nav-link[aria-current="true"] .mobile-nav-check {
+    display: block;
+  }
+</style>
+
+<script>
+  const header = document.querySelector<HTMLElement>("[data-site-header]");
+  const toggle = header?.querySelector<HTMLButtonElement>("[data-menu-toggle]");
+  const panel = header?.querySelector<HTMLElement>("[data-menu-panel]");
+  const label = header?.querySelector<HTMLElement>("[data-menu-label]");
+  const chevron = header?.querySelector<SVGElement>("[data-menu-chevron]");
+
+  if (header && toggle && panel && label) {
+    const links = Array.from(header.querySelectorAll<HTMLAnchorElement>("[data-nav-id]"));
+    const labels = new Map<string, string>();
+    header.querySelectorAll<HTMLAnchorElement>(".mobile-nav-link").forEach((link) => {
+      labels.set(link.dataset.navId!, link.textContent!.trim());
+    });
+
+    const setOpen = (open: boolean) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      panel.classList.toggle("hidden", !open);
+      chevron?.classList.toggle("rotate-180", open);
+    };
+
+    toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
+    links.forEach((link) => link.addEventListener("click", () => setOpen(false)));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setOpen(false);
+    });
+    document.addEventListener("click", (event) => {
+      if (!header.contains(event.target as Node)) setOpen(false);
+    });
+
+    // Scroll spy, only where the sections exist (the homepage).
+    const sections = Array.from(labels.keys())
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => Boolean(el));
+
+    const setCurrent = (id: string | null) => {
+      links.forEach((link) => {
+        if (link.dataset.navId === id) link.setAttribute("aria-current", "true");
+        else link.removeAttribute("aria-current");
+      });
+      label.textContent = id ? labels.get(id) ?? "Sections" : "Sections";
+    };
+
+    if (sections.length) {
+      let ticking = false;
+      const update = () => {
+        ticking = false;
+        // A section is current once its top passes a line just under the sticky header.
+        // Keep this below the sections' scroll-margin (80px phone, 96px desktop) so an anchor jump lands "inside".
+        const line = header.offsetHeight + 48;
+        let current: string | null = null;
+        for (const section of sections) {
+          if (section.getBoundingClientRect().top <= line) current = section.id;
+        }
+        // At the very bottom, the last section is current even if it is short.
+        if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+          current = sections[sections.length - 1].id;
+        }
+        setCurrent(current);
+      };
+      window.addEventListener(
+        "scroll",
+        () => {
+          if (!ticking) {
+            ticking = true;
+            requestAnimationFrame(update);
+          }
+        },
+        { passive: true }
+      );
+      window.addEventListener("resize", update);
+      update();
+    }
+  }
+</script>
