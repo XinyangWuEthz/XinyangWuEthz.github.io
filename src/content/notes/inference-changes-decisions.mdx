@@ -7,6 +7,17 @@ tags: ["LLM Inference", "vLLM", "LoRA", "Evaluation", "Reproducibility"]
 
 import Bf16Demo from "@components/Bf16Demo.astro";
 
+<div class="-mx-5 sm:mx-0">
+  <img
+    src="/notes/inference-1968-sprint.webp"
+    alt="Archival photograph of women sprinting in 1968, with a red line and blue and red print treatments."
+    title="Photo: unknown photographer / Anefo, Nationaal Archief, 19 May 1968, inventory 921-3633 (CC0); cropped and color-treated."
+    width="2172"
+    height="724"
+    fetchpriority="high"
+  />
+</div>
+
 In September, every adapter we trained looked useless. Seven adapters and four training objectives all left the audit's headline metric flat. Nothing crashed, every output parsed, and the null result repeated cleanly across runs, which made it convincing.
 
 It was wrong. Read through Hugging Face Transformers and PEFT, the framework it was trained in, one SFT adapter changed 17.5% of the model's decisions. Served through vLLM's LoRA support, the audit saw 0.3%. The trained model was never the one being measured.

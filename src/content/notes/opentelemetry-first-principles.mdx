@@ -6,6 +6,17 @@ tags: ["OpenTelemetry", "Observability", "Tracing", "Python"]
 devto: "https://dev.to/xinyangwuethz/opentelemetry-from-first-principles-three-signals-one-identity-180g"
 ---
 
+<div class="-mx-5 sm:mx-0">
+  <img
+    src="/notes/otel-identity-fingerprint.webp"
+    alt="Three prints of the same archival fingerprint aligned by a red line, illustrating shared identity across telemetry signals. Source: FBI, The Science of Fingerprints, figure 208."
+    title="Archival source: FBI, The Science of Fingerprints, fig. 208 (Project Gutenberg)."
+    width="2172"
+    height="724"
+    fetchpriority="high"
+  />
+</div>
+
 ## Why OpenTelemetry exists
 
 OpenTelemetry is a vendor-neutral telemetry standard: a unified **API**, an **SDK**, and a wire protocol (**OTLP**). The point of the split is decoupling *how telemetry is produced* from *which backend consumes it*. Your business code writes against the OTel API; if you move from Datadog to Prometheus and Grafana, you change the exporter configuration at startup and touch zero lines of application logic.
