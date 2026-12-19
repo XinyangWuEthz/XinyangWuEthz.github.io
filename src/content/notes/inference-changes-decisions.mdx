@@ -5,6 +5,8 @@ summary: "Serving a fine-tuned 9B model through vLLM changed what it decided. Fo
 tags: ["LLM Inference", "vLLM", "LoRA", "Evaluation", "Reproducibility"]
 ---
 
+import Bf16Demo from "@components/Bf16Demo.astro";
+
 In September, every adapter we trained looked useless. Seven adapters and four training objectives all left the audit's headline metric flat. Nothing crashed, every output parsed, and the null result repeated cleanly across runs, which made it convincing.
 
 It was wrong. Read through Hugging Face Transformers and PEFT, the framework it was trained in, one SFT adapter changed 17.5% of the model's decisions. Served through vLLM's LoRA support, the audit saw 0.3%. The trained model was never the one being measured.
@@ -65,7 +67,9 @@ def adapter_chain(adapter: Path) -> list[Path]:
 
 The GRPO run passed every check I had and still served a model behind the one it trained.
 
-bf16 keeps 8 significant bits. For a weight near 1e-2, the gap between neighboring bf16 values is about 6e-5, so a merge that writes `W + ΔW` in bf16 rounds away any part of `ΔW` smaller than half that gap. DPO's updates were large enough to survive. GRPO's, at learning rate 1e-5, had a mean |ΔW| of 8.7e-6, mostly below the rounding step.
+bf16 keeps 8 significant bits. For a weight near 1e-2, the gap between neighboring bf16 values is about 6e-5, so a merge that writes `W + ΔW` in bf16 rounds away any part of `ΔW` smaller than half that gap. GRPO's updates, at learning rate 1e-5, had a mean |ΔW| of 8.7e-6. DPO's were about three times larger, at 2.4e-5. Which weights keep an update depends on both sizes, so try it:
+
+<Bf16Demo />
 
 To see how much survived, the merge now measures itself. For every LoRA layer it computes the exact update in fp32, merges, and projects the change it actually wrote onto the exact update:
 

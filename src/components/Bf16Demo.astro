@@ -1,0 +1,330 @@
+---
+// Interactive bf16 merge demo. All rounding is exact: values go through a Float32Array and
+// are rounded to bf16 with round-to-nearest-even, as PyTorch does when it casts to bf16.
+---
+
+<figure class="bf16-demo" data-bf16-demo aria-labelledby="bf16-title">
+  <p id="bf16-title" class="bf16-title">Try it: does this update survive a bf16 merge?</p>
+  <p class="bf16-sub">
+    Pick a weight and a LoRA update. The merge writes <code>bf16(W + ΔW)</code>; whatever falls
+    below half a bf16 step is rounded away.
+  </p>
+
+  <div class="bf16-controls">
+    <label class="bf16-slider">
+      <span>Weight |W|</span>
+      <input type="range" min="-4" max="0" step="0.01" value="-2" data-w aria-describedby="bf16-w-val" />
+      <output id="bf16-w-val" data-w-val></output>
+    </label>
+    <label class="bf16-slider">
+      <span>Update ΔW</span>
+      <input type="range" min="-7" max="-2" step="0.01" value="-5.06" data-d aria-describedby="bf16-d-val" />
+      <output id="bf16-d-val" data-d-val></output>
+    </label>
+    <div class="bf16-presets" role="group" aria-label="Preset updates">
+      <button type="button" data-preset="-5.06">GRPO mean update</button>
+      <button type="button" data-preset="-4.62">DPO mean update</button>
+      <button type="button" data-preset="-4">Update 1e-4</button>
+    </div>
+  </div>
+
+  <div class="bf16-readout" aria-live="polite">
+    <div><span class="k">bf16 step at this weight</span><span class="v" data-ulp></span></div>
+    <div><span class="k">Exact W + ΔW</span><span class="v" data-exact></span></div>
+    <div><span class="k">Written by the merge</span><span class="v" data-merged></span></div>
+    <div><span class="k">Share of ΔW kept</span><span class="v strong" data-kept></span></div>
+  </div>
+  <p class="bf16-verdict" data-verdict></p>
+
+  <div class="bf16-bits" aria-hidden="true">
+    <div><span class="lab">bf16(W)</span><span data-bits-before></span></div>
+    <div><span class="lab">merged</span><span data-bits-after></span></div>
+    <div class="legend"><span class="sg">sign</span><span class="ex">8 exponent bits</span><span class="ma">7 mantissa bits</span><span class="ch">changed</span></div>
+  </div>
+
+  <div class="bf16-map">
+    <canvas data-canvas role="img"
+      aria-label="Heatmap of the share of a LoRA update kept after a bf16 merge, by weight magnitude from 1e-4 to 1 and update size from 1e-7 to 1e-2. Updates below half a bf16 step are lost, so the kept region is the upper left. Horizontal lines mark the GRPO mean update, 8.7e-6, kept only on weights below about 0.004, and the DPO mean update, 2.4e-5, kept on weights below about 0.008."></canvas>
+    <div class="bf16-tip" data-tip hidden></div>
+  </div>
+  <div class="bf16-key" aria-hidden="true">
+    <span>0% kept</span><span class="bar"></span><span>100%+</span>
+  </div>
+  <figcaption class="bf16-cap">
+    Click the map to move the sliders. The two lines are each run's mean |ΔW| from the post-training
+    study. How much of a run survives overall depends on how many of its weights sit left of where its
+    line crosses into the white region, which is why the GRPO checkpoint kept 58% and DPO 91%.
+  </figcaption>
+</figure>
+
+<style is:global>
+  .bf16-demo { margin: 2rem 0; padding: 1.25rem; border: 1px solid #dadce0; border-radius: 8px; background: #fff; }
+  .bf16-title { margin: 0 !important; font-weight: 600; color: #202124; }
+  .bf16-sub { margin-top: .35rem !important; font-size: .9rem; color: #5f6368; line-height: 1.5 !important; }
+  .bf16-controls { display: grid; gap: .6rem; margin-top: 1rem; }
+  .bf16-slider { display: grid; grid-template-columns: 7.5rem 1fr 6rem; align-items: center; gap: .75rem; font-size: .9rem; color: #202124; }
+  .bf16-slider input { width: 100%; accent-color: #257de0; }
+  .bf16-slider output { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; text-align: right; }
+  .bf16-presets { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .bf16-presets button { font-size: .8rem; padding: .3rem .65rem; border: 1px solid #dadce0; border-radius: 999px; background: #f8f9fa; color: #202124; cursor: pointer; }
+  .bf16-presets button:hover, .bf16-presets button:focus-visible { border-color: #257de0; background: #eef5fd; }
+  .bf16-readout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem 1.5rem; margin-top: 1rem; font-size: .88rem; }
+  .bf16-readout div { display: flex; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #f1f3f4; padding: .2rem 0; }
+  .bf16-readout .k { color: #5f6368; }
+  .bf16-readout .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #202124; font-variant-numeric: tabular-nums; }
+  .bf16-readout .strong { font-weight: 700; }
+  .bf16-verdict { margin-top: .6rem !important; font-size: .9rem; color: #202124; }
+  .bf16-bits { margin-top: .75rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; overflow-x: auto; }
+  .bf16-bits > div { display: flex; gap: .75rem; align-items: center; padding: .1rem 0; white-space: nowrap; }
+  .bf16-bits .lab { width: 6.5rem; flex: none; color: #5f6368; font-family: inherit; }
+  .bf16-bits .b { display: inline-block; width: 1.05em; text-align: center; border-radius: 2px; }
+  .bf16-bits .sg { color: #5f6368; }
+  .bf16-bits .ex { color: #1757ac; }
+  .bf16-bits .ma { color: #202124; }
+  .bf16-bits .gap { display: inline-block; width: .5em; }
+  .bf16-bits .ch { background: #fde3d4; outline: 1px solid #f47230; }
+  .bf16-bits .legend { gap: 1rem; font-size: .75rem; margin-top: .2rem; }
+  .bf16-bits .legend span { padding: 0 .3rem; }
+  .bf16-map { position: relative; margin-top: 1rem; }
+  .bf16-map canvas { display: block; width: 100%; height: 320px; cursor: crosshair; }
+  .bf16-tip { position: absolute; pointer-events: none; background: #202124; color: #fff; font-size: .8rem; line-height: 1.35; padding: .35rem .5rem; border-radius: 4px; white-space: nowrap; transform: translate(-50%, calc(-100% - 10px)); }
+  .bf16-tip strong { font-weight: 700; }
+  .bf16-key { white-space: nowrap; display: flex; align-items: center; gap: .5rem; margin: .4rem 0 0 64px; font-size: .75rem; color: #5f6368; }
+  .bf16-key .bar { width: 160px; height: 10px; border-radius: 2px; background: linear-gradient(90deg, #ffffff, #cce3fd, #9dc8f7, #6aabf1, #338ced, #2370cd, #1757ac, #0e3d7e); border: 1px solid #dadce0; }
+  .bf16-cap { margin-top: .75rem; font-size: .85rem; color: #5f6368; line-height: 1.5; }
+  @media (max-width: 560px) {
+    .bf16-slider { grid-template-columns: 1fr 5.5rem; }
+    .bf16-slider span { grid-column: 1 / -1; }
+    .bf16-readout { grid-template-columns: 1fr; }
+    .bf16-demo { padding: 1rem .85rem; }
+    .bf16-bits { font-size: .72rem; }
+    .bf16-bits > div { gap: .35rem; }
+    .bf16-bits .lab { width: 4.4rem; }
+    .bf16-bits .gap { width: .3em; }
+    .bf16-bits .b { width: .8em; }
+    .bf16-bits .legend { gap: .3rem; font-size: .68rem; flex-wrap: wrap; white-space: normal; }
+    .bf16-key { margin-left: 0; }
+    .bf16-key .bar { width: 110px; }
+    .bf16-map canvas { height: 280px; }
+  }
+</style>
+
+<script>
+  const f32 = new Float32Array(1);
+  const u32 = new Uint32Array(f32.buffer);
+
+  // Round a number to bf16, round-to-nearest-even, and return it as a JS number.
+  function bf16(x: number): number {
+    f32[0] = x;
+    let b = u32[0];
+    b = (b + 0x7fff + ((b >>> 16) & 1)) >>> 0;
+    u32[0] = (b & 0xffff0000) >>> 0;
+    return f32[0];
+  }
+  function bf16Bits(x: number): string {
+    f32[0] = bf16(x);
+    return (u32[0] >>> 16).toString(2).padStart(16, "0");
+  }
+  // Gap between neighbouring bf16 values at magnitude |x| (normal range).
+  function ulp(x: number): number {
+    const e = Math.floor(Math.log2(Math.abs(x)));
+    return Math.pow(2, e - 7);
+  }
+  // Share of the update the merge writes, as merge_measured computes it: (written change) / ΔW.
+  function kept(w: number, d: number): number {
+    const base = bf16(w);
+    return (bf16(base + d) - base) / d;
+  }
+  const fmt = (x: number) => x.toExponential(2).replace("e-", "e−");
+  const pct = (k: number) => `${Math.round(k * 100)}%`;
+  const steps = (change: number, step: number) => {
+    const n = Math.round(change / step);
+    return n === 1 ? "one bf16 step" : `${n} bf16 steps`;
+  };
+
+  const RAMP = ["#ffffff", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
+  const rgb = RAMP.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+  function color(k: number): number[] {
+    const t = Math.max(0, Math.min(1, k)) * (rgb.length - 1);
+    const i = Math.min(rgb.length - 2, Math.floor(t));
+    const f = t - i;
+    return rgb[i].map((v, j) => Math.round(v + (rgb[i + 1][j] - v) * f));
+  }
+
+  const LINES = [
+    { name: "GRPO mean |ΔW| 8.7e−6", short: "GRPO 8.7e−6", d: 8.7e-6 },
+    { name: "DPO mean |ΔW| 2.4e−5", short: "DPO 2.4e−5", d: 2.4e-5 },
+  ];
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-bf16-demo]")) {
+    const $ = <T extends Element>(s: string) => root.querySelector<T>(s)!;
+    const wIn = $<HTMLInputElement>("[data-w]");
+    const dIn = $<HTMLInputElement>("[data-d]");
+    const canvas = $<HTMLCanvasElement>("[data-canvas]");
+    const tip = $<HTMLDivElement>("[data-tip]");
+    const ctx = canvas.getContext("2d")!;
+    const M = { l: 64, r: 16, t: 12, b: 40 };
+    const X = [-4, 0], Y = [-7, -2];
+    let heat: ImageData | null = null;
+    let size = { w: 0, h: 0, dpr: 1 };
+
+    const px = (lw: number) => M.l + ((lw - X[0]) / (X[1] - X[0])) * (size.w - M.l - M.r);
+    const py = (ld: number) => size.h - M.b - ((ld - Y[0]) / (Y[1] - Y[0])) * (size.h - M.t - M.b);
+    const lwAt = (x: number) => X[0] + ((x - M.l) / (size.w - M.l - M.r)) * (X[1] - X[0]);
+    const ldAt = (y: number) => Y[0] + ((size.h - M.b - y) / (size.h - M.t - M.b)) * (Y[1] - Y[0]);
+
+    function renderHeat() {
+      const { w, h, dpr } = size;
+      const pw = Math.round((w - M.l - M.r) * dpr), ph = Math.round((h - M.t - M.b) * dpr);
+      const img = ctx.createImageData(pw, ph);
+      const S = dpr >= 2 ? 1 : 2; // supersampling per device pixel axis
+      for (let j = 0; j < ph; j++) {
+        for (let i = 0; i < pw; i++) {
+          let acc = 0;
+          for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) {
+            const lw = X[0] + ((i + (a + 0.5) / S) / pw) * (X[1] - X[0]);
+            const ld = Y[1] - ((j + (b + 0.5) / S) / ph) * (Y[1] - Y[0]);
+            acc += Math.min(1, kept(Math.pow(10, lw), Math.pow(10, ld)));
+          }
+          const c = color(acc / (S * S));
+          const o = (j * pw + i) * 4;
+          img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+        }
+      }
+      heat = img;
+    }
+
+    function draw() {
+      const { w, h, dpr } = size;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (heat) ctx.putImageData(heat, Math.round(M.l * dpr), Math.round(M.t * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = "11px IBM Plex Sans, -apple-system, sans-serif";
+      ctx.strokeStyle = "#dadce0"; ctx.lineWidth = 1;
+      ctx.strokeRect(M.l + 0.5, M.t + 0.5, w - M.l - M.r - 1, h - M.t - M.b - 1);
+
+      // Half-a-step boundary: ΔW = ulp(W) / 2.
+      ctx.strokeStyle = "#202124"; ctx.lineWidth = 1.25; ctx.beginPath();
+      for (let x = M.l; x <= w - M.r; x += 1) {
+        const y = py(Math.log10(ulp(Math.pow(10, lwAt(x))) / 2));
+        x === M.l ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#202124"; ctx.textAlign = "left";
+      ctx.textAlign = "right";
+      const narrow = w < 520;
+      if (narrow) {
+        ctx.fillText("White: ΔW is lost", w - M.r - 6, py(-6.6));
+      } else {
+        ctx.fillText("White: ΔW is below half a bf16 step and is lost", w - M.r - 8, py(-6.6));
+        ctx.fillText("The staircase is that half step, doubling at each power of two", w - M.r - 8, py(-6.6) + 14);
+      }
+
+      // Run lines.
+      for (const L of LINES) {
+        const y = py(Math.log10(L.d));
+        ctx.setLineDash([]); ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(M.l, y); ctx.lineTo(w - M.r, y); ctx.stroke();
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = "#202124"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(M.l, y); ctx.lineTo(w - M.r, y); ctx.stroke();
+        ctx.fillStyle = "#202124"; ctx.textAlign = "right";
+        ctx.fillText(narrow ? L.short : L.name, w - M.r - 6, L.d > 1e-5 ? y - 6 : y + 14);
+      }
+      ctx.setLineDash([]);
+
+      // Axes.
+      ctx.fillStyle = "#5f6368"; ctx.strokeStyle = "#dadce0";
+      ctx.textAlign = "center";
+      for (let e = X[0]; e <= X[1]; e++) {
+        const x = px(e);
+        ctx.beginPath(); ctx.moveTo(x, h - M.b); ctx.lineTo(x, h - M.b + 4); ctx.stroke();
+        ctx.fillText(e === 0 ? "1" : `1e${e}`.replace("-", "−"), x, h - M.b + 16);
+      }
+      ctx.fillText("weight magnitude |W|", M.l + (w - M.l - M.r) / 2, h - 6);
+      ctx.textAlign = "right";
+      for (let e = Y[0]; e <= Y[1]; e++) {
+        const y = py(e);
+        ctx.beginPath(); ctx.moveTo(M.l - 4, y); ctx.lineTo(M.l, y); ctx.stroke();
+        ctx.fillText(`1e${e}`.replace("-", "−"), M.l - 7, y + 4);
+      }
+      ctx.save(); ctx.translate(14, M.t + (h - M.t - M.b) / 2); ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center"; ctx.fillText("update ΔW", 0, 0); ctx.restore();
+
+      // Current point.
+      const cx = px(+wIn.value), cy = py(+dIn.value);
+      ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      ctx.lineWidth = 2; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#f47230"; ctx.fill();
+    }
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (Math.round(rect.width) === size.w && dpr === size.dpr) return;
+      size = { w: Math.round(rect.width), h: Math.round(rect.height), dpr };
+      canvas.width = Math.round(size.w * dpr); canvas.height = Math.round(size.h * dpr);
+      renderHeat(); draw();
+    }
+
+    function bitsHTML(target: HTMLElement, bits: string, other: string) {
+      target.replaceChildren();
+      [...bits].forEach((ch, i) => {
+        if (i === 1 || i === 9) { const g = document.createElement("span"); g.className = "gap"; target.append(g); }
+        const s = document.createElement("span");
+        s.className = `b ${i === 0 ? "sg" : i < 9 ? "ex" : "ma"}${ch !== other[i] ? " ch" : ""}`;
+        s.textContent = ch;
+        target.append(s);
+      });
+    }
+
+    function update() {
+      const w = Math.pow(10, +wIn.value), d = Math.pow(10, +dIn.value);
+      const base = bf16(w), merged = bf16(base + d), k = kept(w, d), step = ulp(base);
+      $("[data-w-val]").textContent = fmt(w);
+      $("[data-d-val]").textContent = fmt(d);
+      $("[data-ulp]").textContent = fmt(step);
+      $("[data-exact]").textContent = (base + d).toPrecision(9);
+      $("[data-merged]").textContent = merged.toPrecision(9);
+      $("[data-kept]").textContent = pct(k);
+      const verdict =
+        k === 0 ? `Lost. ΔW is ${(d / step).toFixed(2)} of a bf16 step, below the half step, so the merge writes W unchanged.`
+        : k > 1.05 ? `Overshoot. The merge rounds up to ${steps(merged - base, step)}, writing ${fmt(merged - base)}, more than ΔW itself.`
+        : k < 0.95 ? `Partly kept. The merge rounds down to ${steps(merged - base, step)}, writing ${pct(k)} of ΔW.`
+        : `Kept. ΔW spans ${(d / step).toFixed(1)} bf16 steps, so rounding barely matters.`;
+      $("[data-verdict]").textContent = verdict;
+      const before = bf16Bits(base), after = bf16Bits(merged);
+      bitsHTML($("[data-bits-before]"), before, after);
+      bitsHTML($("[data-bits-after]"), after, before);
+      if (heat) draw();
+    }
+
+    canvas.addEventListener("pointermove", (ev) => {
+      const r = canvas.getBoundingClientRect();
+      const x = ev.clientX - r.left, y = ev.clientY - r.top;
+      if (x < M.l || x > size.w - M.r || y < M.t || y > size.h - M.b) { tip.hidden = true; return; }
+      const w = Math.pow(10, lwAt(x)), d = Math.pow(10, ldAt(y));
+      tip.replaceChildren();
+      const strong = document.createElement("strong");
+      strong.textContent = `${pct(kept(w, d))} kept`;
+      tip.append(strong, document.createTextNode(`  |W| ${fmt(w)} · ΔW ${fmt(d)}`));
+      tip.style.left = `${x}px`; tip.style.top = `${y}px`; tip.hidden = false;
+    });
+    canvas.addEventListener("pointerleave", () => { tip.hidden = true; });
+    canvas.addEventListener("click", (ev) => {
+      const r = canvas.getBoundingClientRect();
+      const x = ev.clientX - r.left, y = ev.clientY - r.top;
+      if (x < M.l || x > size.w - M.r || y < M.t || y > size.h - M.b) return;
+      wIn.value = lwAt(x).toFixed(2); dIn.value = ldAt(y).toFixed(2); update();
+    });
+    wIn.addEventListener("input", update);
+    dIn.addEventListener("input", update);
+    root.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) =>
+      b.addEventListener("click", () => { dIn.value = b.dataset.preset!; wIn.value = "-2"; update(); }));
+
+    new ResizeObserver(resize).observe(canvas);
+    resize();
+    update();
+  }
+</script>
