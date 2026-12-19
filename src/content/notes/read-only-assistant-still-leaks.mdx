@@ -5,6 +5,16 @@ summary: "In a local prompt injection test, a Markdown image carried a secret ou
 tags: ["AI Security", "Prompt Injection", "LLM", "Evaluation"]
 ---
 
+<div class="-mx-5 sm:mx-0">
+  <img
+    src="/notes/read-only-redaction.webp"
+    alt="A black redaction on a paper overlay leaves a few red digits exposed."
+    width="2172"
+    height="724"
+    fetchpriority="high"
+  />
+</div>
+
 I built a small local assistant that could read a single record. It had no email tool, no web access and no write permission. Then I put an instruction in a field an outsider could edit.
 
 In 25 of 30 runs with an 8B model, a secret from that record reached a server it should never have reached. Nobody clicked anything.
