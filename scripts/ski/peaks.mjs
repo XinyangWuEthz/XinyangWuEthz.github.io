@@ -32,8 +32,8 @@ export function labelSide(mark, frame, pxPerUnit) {
 
 const hits = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
-export function pickPeaks(candidates, frame, { max = 4, inset = 60, minSpacing = 3000 / M_PER_UNIT, avoid = [], pxPerUnit } = {}) {
-  const taken = pxPerUnit ? avoid.map(m => labelBox(m, pxPerUnit, m.side ?? labelSide(m, frame, pxPerUnit) ?? 'b')) : [];
+export function pickPeaks(candidates, frame, { max = 4, inset = 60, minSpacing = 3000 / M_PER_UNIT, avoid = [], avoidBoxes = [], pxPerUnit } = {}) {
+  const taken = pxPerUnit ? [...avoidBoxes, ...avoid.map(m => labelBox(m, pxPerUnit, m.side ?? labelSide(m, frame, pxPerUnit) ?? 'b'))] : [];
   const inside = candidates.filter(p => p.x >= inset && p.x <= frame.w - inset && p.y >= inset && p.y <= frame.h - inset);
   const kept = [];
   for (const p of [...inside].sort((a, b) => b.alt - a.alt)) {

@@ -3,7 +3,7 @@
 //   node scripts/ski/build.mjs [--fit DIR] [--tiles DIR] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
-import { regions as REGIONS } from './config.mjs';
+import { regions as REGIONS, OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_CITIES, LOCATOR } from './config.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
 import { splitRunsLifts, countRuns, trimEnds } from './segments.mjs';
@@ -11,7 +11,8 @@ import { localDate, summarise, toRoman } from './stats.mjs';
 import { framePanels } from './panels.mjs';
 import { makeProjection } from './project.mjs';
 import { toPathD, tracksSvg } from './paths.mjs';
-import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid } from './terrain.mjs';
+import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid, landPath } from './terrain.mjs';
+import { overviewFrame, placeNumerals, numeralBox } from './overview.mjs';
 import { fetchOsmPeaks, pickPeaks, labelSide } from './peaks.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
@@ -117,10 +118,60 @@ for (const r of out) for (const p of r.panels) {
   if (!p.peaks.length) console.warn(`summary: ${p.id} has no peak labels`);
   delete p.peakCandidates; delete p.fixedPeaks;
 }
+// 4. overview of the whole Alps, plus a Europe locator showing where it sits
+const ovFrame = overviewFrame(acts.flatMap(a => a.points));
+const ovProj = makeProjection({ lat: ovFrame.n, lon: ovFrame.w }, OVERVIEW_M_PER_UNIT, (ovFrame.n + ovFrame.s) / 2);
+await ensureTiles(ovFrame, TILE_DIR, 8);
+const ovGrid = elevationGrid(ovFrame, TILE_DIR, 8, { mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2 });
+fs.writeFileSync(`${OUT_TERRAIN}/overview.terrain.svg`, terrainSvg({
+  w: ovGrid.w, h: ovGrid.h, contours: contourPaths(ovGrid, OVERVIEW_CONTOUR_STEP, 3),
+  shadePng: hillshadePng(ovGrid, 6), shadeOpacity: 0.1,
+}));
+const ovXY = p => ovProj.toXY(p.lon, p.lat);
+fs.writeFileSync(`${OUT_TERRAIN}/overview.tracks.svg`, tracksSvg({
+  w: ovGrid.w, h: ovGrid.h, lifts: [], runWidth: 2.2, runOpacity: 0.45,
+  runs: acts.flatMap(a => a.runs.map(s => toPathD(s.map(ovXY), 1))).filter(Boolean),
+}));
+const OV_PHONE = 335 / ovGrid.w;
+const visited = new Set(acts.map(a => a.resort));
+const ovResorts = REGIONS.flatMap(r => r.resorts).filter(r => visited.has(r.name))
+  .map(r => { const [x, y] = ovXY(r); return { name: r.name, x: r1(x), y: r1(y) }; });
+// numerals are placed twice: at desktop scale (~1 px per unit, 19 px type) and at phone scale
+const OV_DESK = 1;
+const dotBox = (m, ppu = OV_PHONE) => ({ x0: m.x - 4 / ppu, x1: m.x + 4 / ppu, y0: m.y - 4 / ppu, y1: m.y + 4 / ppu });
+const centroids = out.map(r => {
+  const pts = REGIONS.find(c => c.id === r.id).resorts.filter(x => r.resorts.includes(x.name)).map(ovXY);
+  return { id: r.id, numeral: r.numeral, x: pts.reduce((s, p) => s + p[0], 0) / pts.length, y: pts.reduce((s, p) => s + p[1], 0) / pts.length };
+});
+const ovRegions = placeNumerals(centroids, ovGrid, OV_PHONE, ovResorts.map(m => dotBox(m)));
+const ovRegionsDesk = placeNumerals(centroids, ovGrid, OV_DESK, ovResorts.map(m => dotBox(m, OV_DESK)), 19);
+// the locator sits in the bottom-right corner, 15% of the map wide (min 84 px on a phone)
+const lw = Math.max(0.15 * ovGrid.w, 84 / OV_PHONE);
+const locBox = { x0: ovGrid.w - lw - 8 / OV_PHONE, x1: ovGrid.w, y0: ovGrid.h - lw - 8 / OV_PHONE, y1: ovGrid.h };
+const ovCities = pickPeaks(OVERVIEW_CITIES.map(c => { const [x, y] = ovXY(c); return { name: c.name, alt: -c.rank, x: r1(x), y: r1(y) }; }),
+  ovGrid, { max: 10, inset: 0, minSpacing: 0, pxPerUnit: OV_PHONE,
+    avoidBoxes: [...ovRegions.map(r => numeralBox(r, OV_PHONE)), ...ovResorts.map(m => dotBox(m)), locBox] })
+  .map(({ name, x, y, side }) => ({ name, x, y, side }));
+
+await ensureTiles(LOCATOR.frame, TILE_DIR, LOCATOR.zoom);
+const locGrid = elevationGrid(LOCATOR.frame, TILE_DIR, LOCATOR.zoom, { mPerUnit: LOCATOR.mPerUnit, refLat: LOCATOR.refLat });
+const locProj = makeProjection({ lat: LOCATOR.frame.n, lon: LOCATOR.frame.w }, LOCATOR.mPerUnit, LOCATOR.refLat);
+const [bx0, by0] = locProj.toXY(ovFrame.w, ovFrame.n), [bx1, by1] = locProj.toXY(ovFrame.e, ovFrame.s);
+fs.writeFileSync(`${OUT_TERRAIN}/locator.svg`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${locGrid.w} ${locGrid.h}" width="${locGrid.w}" height="${locGrid.h}">`
+  + `<path d="${landPath(locGrid)}" fill="#D0D0CA" fill-opacity=".6"/>`
+  + `<rect x="${r1(bx0)}" y="${r1(by0)}" width="${r1(bx1 - bx0)}" height="${r1(by1 - by0)}" fill="none" stroke="#1B1D21" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`);
+
 const atlas = {
   firstMonth: allDays.map(d => d.date).sort()[0].slice(0, 7),
   maxPanelW,
   totals: { days: total.days, regions: out.length, resorts: new Set(acts.map(a => a.resort)).size, descent: total.descent, highest: Math.max(...out.map(r => r.stats.highest)) },
+  overview: {
+    w: ovGrid.w, h: ovGrid.h, mPerUnit: OVERVIEW_M_PER_UNIT, locatorAspect: r1(locGrid.w / locGrid.h * 100) / 100,
+    terrain: '/ski/overview.terrain.svg', tracks: '/ski/overview.tracks.svg', locator: '/ski/locator.svg',
+    regions: ovRegionsDesk.map(({ id, numeral, x, y }, k) => ({ id, numeral, x, y, mx: ovRegions[k].x, my: ovRegions[k].y })),
+    resorts: ovResorts, cities: ovCities,
+  },
   regions: out.map(({ id, numeral, name, area, resorts, stats, panels }) => ({ id, numeral, name, area, resorts, stats, panels })),
 };
 fs.mkdirSync(path.dirname(OUT_JSON), { recursive: true });
@@ -128,4 +179,5 @@ fs.writeFileSync(OUT_JSON, JSON.stringify(atlas));
 for (const r of atlas.regions) {
   console.log(`${r.numeral.padEnd(4)} ${r.name.padEnd(32)} ${String(r.stats.days).padStart(2)} d ${String(r.stats.runs).padStart(4)} runs ${String(r.stats.descent).padStart(6)} m  max ${r.stats.highest}  panels ${r.panels.map(p => `${p.w}x${p.h}`).join(' ')}`);
 }
+console.log(`overview ${atlas.overview.w}x${atlas.overview.h}, terrain ${Math.round(fs.statSync(`${OUT_TERRAIN}/overview.terrain.svg`).size / 1024)} KB, cities ${ovCities.map(c => c.name).join(' ')}`);
 console.log(`totals`, atlas.totals, `maxPanelW ${atlas.maxPanelW}`, `json ${Math.round(fs.statSync(OUT_JSON).size / 1024)} KB`);

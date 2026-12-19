@@ -23,3 +23,12 @@ test('credits OpenStreetMap and the terrain sources', () => {
   assert.match(html, /ODbL/);
   assert.match(html, /Copernicus/);
 });
+
+test('no Chinese text on the page', () => assert.doesNotMatch(html, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/));
+
+test('an overview map comes before the regions and links to each of them', () => {
+  const ov = html.indexOf('class="overview'), first = html.indexOf('data-region="');
+  assert.ok(ov > 0 && ov < first, 'overview before the first region');
+  const block = html.slice(ov, first);
+  for (const id of [...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1])) assert.match(block, new RegExp(`href="#r-${id}"`));
+});

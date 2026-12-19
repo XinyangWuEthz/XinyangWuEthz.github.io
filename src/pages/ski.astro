@@ -3,6 +3,7 @@ import BaseLayout from "@layouts/BaseLayout.astro";
 import SkiDefs from "@components/ski/SkiDefs.astro";
 import RegionSection from "@components/ski/RegionSection.astro";
 import AtlasIndex from "@components/ski/AtlasIndex.astro";
+import Overview from "@components/ski/Overview.astro";
 import atlasJson from "@data/ski/atlas.json";
 import { notes } from "@data/ski/notes";
 import { fmt, type Atlas } from "@data/ski/types";
@@ -30,6 +31,8 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
       <div><dd>{atlas.totals.regions}</dd><dt>Regions</dt></div>
       <div><dd>{fmt(atlas.totals.descent)}</dd><dt>m descent</dt></div>
     </dl>
+
+    <Overview atlas={atlas} />
 
     {atlas.regions.map((r) => <RegionSection region={r} maxPanelW={atlas.maxPanelW} note={notes[r.id]} />)}
 

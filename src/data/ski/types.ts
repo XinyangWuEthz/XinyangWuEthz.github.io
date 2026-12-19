@@ -22,9 +22,24 @@ export type Region = {
   panels: Panel[];
 };
 
+export type Overview = {
+  w: number;
+  h: number;
+  mPerUnit: number;
+  locatorAspect: number;
+  terrain: string;
+  tracks: string;
+  locator: string;
+  /** x, y: desktop position; mx, my: phone position. */
+  regions: { id: string; numeral: string; x: number; y: number; mx: number; my: number }[];
+  resorts: { name: string; x: number; y: number }[];
+  cities: { name: string; x: number; y: number; side: Side }[];
+};
+
 export type Atlas = {
   firstMonth: string;
   maxPanelW: number;
+  overview: Overview;
   totals: { days: number; regions: number; resorts: number; descent: number; highest: number };
   regions: Region[];
 };

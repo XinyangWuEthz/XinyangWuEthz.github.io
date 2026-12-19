@@ -92,3 +92,18 @@ export const regions = [
     peaks: 'osm',
   },
 ];
+
+// Overview map: ground metres per unit, contour interval, and towns named for orientation
+// (rank: lower is kept first when labels compete).
+export const OVERVIEW_M_PER_UNIT = 500;
+export const OVERVIEW_CONTOUR_STEP = 250;
+export const OVERVIEW_CITIES = [
+  { name: 'Zürich', lat: 47.3769, lon: 8.5417, rank: 1 },
+  { name: 'Genève', lat: 46.2044, lon: 6.1432, rank: 2 },
+  { name: 'Milano', lat: 45.4642, lon: 9.1900, rank: 3 },
+  { name: 'Torino', lat: 45.0703, lon: 7.6869, rank: 4 },
+  { name: 'Bern', lat: 46.9480, lon: 7.4474, rank: 5 },
+  { name: 'Bolzano', lat: 46.4983, lon: 11.3548, rank: 6 },
+];
+// Europe locator: the area drawn, its scale, and the terrain zoom it is read from.
+export const LOCATOR = { frame: { w: -11, e: 31, s: 35, n: 60 }, mPerUnit: 20000, refLat: 47.5, zoom: 4 };

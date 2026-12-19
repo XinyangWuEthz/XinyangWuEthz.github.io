@@ -1,0 +1,182 @@
+---
+// The whole Alps at one glance: every day's runs as blue knots, resorts as red dots, region numerals
+// linking to their sections, a Europe locator, and the region list underneath.
+import type { Atlas } from "@data/ski/types";
+
+type Props = { atlas: Atlas };
+const { atlas } = Astro.props;
+const o = atlas.overview;
+const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
+const scalePct = pct(50000 / o.mPerUnit, o.w);
+---
+<section class="overview" aria-label="All regions on one map">
+  <figure>
+    <img src={o.terrain} alt="" width={o.w} height={o.h} decoding="async" />
+    <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} decoding="async" />
+    {o.cities.map((c) => (
+      <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
+        <i aria-hidden="true"></i><b>{c.name}</b>
+      </span>
+    ))}
+    {o.resorts.map((r) => (
+      <span class="dot" title={r.name} style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)}`}></span>
+    ))}
+    {o.regions.map((r) => (
+      <a class="num" href={`#r-${r.id}`} title={byId[r.id].name} aria-label={`${r.numeral}, ${byId[r.id].name}`}
+        style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}</a>
+    ))}
+    <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
+  </figure>
+  <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>50 km</span></div>
+  <ol class="legend">
+    {atlas.regions.map((r) => (
+      <li><a href={`#r-${r.id}`}><span class="n">{r.numeral}</span>{r.name}</a></li>
+    ))}
+  </ol>
+</section>
+
+<style>
+  .overview {
+    grid-column: 1 / -1;
+    margin-top: 72px;
+  }
+  figure {
+    position: relative;
+    margin: 0;
+  }
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+  .dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: #b43521;
+  }
+  .num {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    transform: translate(-50%, -50%);
+    font-family: "Fondamento", serif;
+    font-size: 19px;
+    line-height: 1;
+    color: #1b1d21;
+    text-decoration: none;
+  }
+  .num:hover,
+  .num:focus-visible {
+    color: #1237b0;
+  }
+  .city {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transform: translate(-4px, -50%);
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    color: #8a8b86;
+    pointer-events: none;
+  }
+  .city i {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: 1px solid #8a8b86;
+    border-radius: 50%;
+  }
+  .city.side-l {
+    flex-direction: row-reverse;
+    transform: translate(calc(-100% + 4px), -50%);
+  }
+  .city.side-b,
+  .city.side-br,
+  .city.side-bl {
+    flex-direction: column;
+    gap: 3px;
+    transform: translate(-50%, -4px);
+  }
+  .locator {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 15% !important;
+    min-width: 84px;
+    height: auto;
+  }
+  .scale {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    font-size: 11px;
+    color: #6e6f6b;
+  }
+  .scale i {
+    display: block;
+    height: 5px;
+    border: 1px solid #1b1d21;
+    border-top: 0;
+  }
+  .legend {
+    list-style: none;
+    margin: 40px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 24px;
+    row-gap: 10px;
+    font-size: 14px;
+  }
+  .legend a {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    color: #1b1d21;
+    text-decoration: none;
+  }
+  .legend a:hover {
+    color: #1237b0;
+  }
+  .legend .n {
+    width: 34px;
+    flex: none;
+    font-family: "Fondamento", serif;
+    font-size: 15px;
+  }
+  @media (max-width: 767px) {
+    .overview {
+      margin-top: 48px;
+    }
+    .num {
+      left: var(--mx);
+      top: var(--my);
+      font-size: 13px;
+    }
+    .dot {
+      width: 5px;
+      height: 5px;
+      margin: -2.5px 0 0 -2.5px;
+    }
+    .city {
+      font-size: 11px;
+    }
+    .legend {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      font-size: 13px;
+    }
+  }
+</style>

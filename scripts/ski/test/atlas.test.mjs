@@ -61,3 +61,24 @@ test('track paths are in sorted order, not in the order they were skied', () => 
     for (const g of groups) assert.deepEqual(g, [...g].sort(), p.id);
   }
 });
+
+test('overview: terrain, tracks and locator files, one numeral per region, every resort marked', () => {
+  const o = atlas.overview;
+  assert.ok(o.w > 500 && o.h > 300, `${o.w}x${o.h}`);
+  for (const f of [o.terrain, o.tracks, o.locator]) assert.ok(fs.statSync(`public${f}`).size > 0, f);
+  assert.ok(fs.statSync(`public${o.terrain}`).size < 1.5e6, 'terrain size');
+  assert.deepEqual(o.regions.map(r => r.id).sort(), atlas.regions.map(r => r.id).sort());
+  assert.equal(o.resorts.length, atlas.totals.resorts);
+  for (const m of [...o.regions, ...o.resorts]) assert.ok(m.x >= 0 && m.x <= o.w && m.y >= 0 && m.y <= o.h, m.id ?? m.name);
+});
+
+test('overview numerals have a desktop and a phone position, each near its region', () => {
+  for (const r of atlas.overview.regions) {
+    for (const k of ['x', 'y', 'mx', 'my']) assert.equal(typeof r[k], 'number', `${r.id}.${k}`);
+    assert.ok(Math.hypot(r.x - r.mx, r.y - r.my) < 120, r.id);
+  }
+});
+
+test('overview names at least three towns for orientation', () => {
+  assert.ok(atlas.overview.cities.length >= 3, atlas.overview.cities.map(c => c.name).join(' '));
+});

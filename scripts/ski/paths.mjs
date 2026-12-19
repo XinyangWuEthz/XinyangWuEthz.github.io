@@ -14,7 +14,7 @@ export function toPathD(points, minStep = 0.8) {
 
 // Standalone SVG of one panel's tracks. Paths are sorted so their order says nothing about when
 // they were skied; strokes stay a constant screen width whatever size the image is drawn at.
-export function tracksSvg({ w, h, runs, lifts }) {
+export function tracksSvg({ w, h, runs, lifts, runWidth = 2.8, runOpacity = 0.3 }) {
   const paths = ds => [...ds].sort().map(d => `<path d="${d}"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
     + `<defs><filter id="ink" x="-2%" y="-2%" width="104%" height="104%">`
@@ -26,7 +26,7 @@ export function tracksSvg({ w, h, runs, lifts }) {
     + `<feComposite in="b" in2="va" operator="in"/></filter>`
     + `<style>path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round}`
     + `.lifts path{stroke:#9A9A95;stroke-width:1.25px;stroke-dasharray:.1 5;stroke-opacity:.75}`
-    + `.runs path{stroke:#1237B0;stroke-width:2.8px;stroke-opacity:.3;stroke-linejoin:round}</style></defs>`
+    + `.runs path{stroke:#1237B0;stroke-width:${runWidth}px;stroke-opacity:${runOpacity};stroke-linejoin:round}</style></defs>`
     + `<g class="lifts">${paths(lifts)}</g>`
     + `<g filter="url(#ink)"><g class="runs">${paths(runs)}</g></g></svg>`;
 }

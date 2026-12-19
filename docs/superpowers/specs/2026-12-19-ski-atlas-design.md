@@ -196,3 +196,18 @@ in `data-raw/`.
   same as the mockup at 1440 px.
 - Component boundaries and file names beyond those listed.
 - How the label positions are stored (map units vs lon/lat).
+
+## Addendum, 2026-12-19: overview map, English only
+
+At the author's request the page is English only (the Chinese note line is gone), and an overview map
+now opens the page, above the regions:
+
+- One frame around every ski day, padded ~0.6° east–west and ~0.35° north–south, at 500 m per unit
+  (z8 terrain, 250 m contours, stronger hillshade so the Alpine arc reads at this scale).
+- Every day's runs drawn as blue knots, every visited resort as a red dot (name on hover), region
+  numerals in Fondamento linking to their sections, and a few grey towns for orientation (Zürich, Milano,
+  Torino, Bolzano; others drop out when they would collide).
+- Numerals are placed twice, at desktop and phone scale, so neither size has overlaps or drift.
+- A Europe locator in the bottom-right corner: land from the z4 terrain (above sea level), with the
+  overview's frame outlined in ink.
+- A 50 km scale bar, then the region list (numeral + name) as links.

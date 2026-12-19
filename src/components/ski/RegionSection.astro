@@ -3,7 +3,7 @@
 import RegionMap from "./RegionMap.astro";
 import { fmt, M_PER_UNIT, type Region } from "@data/ski/types";
 
-type Props = { region: Region; maxPanelW: number; note?: { en: string; zh?: string } };
+type Props = { region: Region; maxPanelW: number; note?: { en: string } };
 const { region, maxPanelW, note } = Astro.props;
 const s = region.stats;
 const seasons = s.seasons.length > 1 ? `${s.seasons[0]} – ${s.seasons[s.seasons.length - 1].slice(2)}` : s.seasons[0];
@@ -17,8 +17,7 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   <aside class="rail">
     {note && (
       <div class="note">
-        <p lang="en">{note.en}</p>
-        {note.zh && <p class="zh" lang="zh">{note.zh}</p>}
+        <p>{note.en}</p>
       </div>
     )}
     <dl class="stats">
@@ -84,11 +83,6 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
     font-size: 15px;
     line-height: 1.5;
     max-width: 22ch;
-  }
-  .note .zh {
-    margin-top: 10px;
-    font-size: 12.5px;
-    color: #6e6f6b;
   }
   .stats {
     margin: 0;
