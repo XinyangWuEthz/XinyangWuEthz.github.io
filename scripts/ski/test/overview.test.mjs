@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../overview.mjs';
+import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../../../src/lib/atlas/overview.mjs';
 
 test('one resort can accumulate several seasons of samples', () => {
   const points = Array(200_000).fill({ lon: 7.92, lat: 46.11 });

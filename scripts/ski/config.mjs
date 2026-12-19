@@ -2,16 +2,6 @@
 // approved design; other coordinates are village/base stations, checked in the build against
 // the prototype's per-activity resort map (build.mjs --check).
 
-export const M_PER_UNIT = 28;          // metres of ground per map unit, every panel
-export const CONTOUR_STEP = 50;        // m
-export const PANEL_MARGIN_M = 2000;
-export const MIN_PANEL_M = 8000;
-export const LIFT_CLIMB_MPS = 0.6;
-export const LIFT_WINDOW = 8;          // points either side
-export const MIN_RUN_DROP_M = 30;
-export const GAP_M = 200;
-export const GAP_S = 60;
-export const TRIM_M = 300;          // trimmed from both ends of every day before drawing
 // A day belongs to its nearest resort only if 80% of its track lies within that resort's radius
 // (radiusKm, default 5 km; set from the measured spread of the real days plus ~1.5 km).
 export const DEFAULT_RESORT_KM = 5;
@@ -95,14 +85,7 @@ export const regions = [
 
 // Overview map: ground metres per unit, contour interval, and towns named for orientation
 // (rank: lower is kept first when labels compete).
-export const OVERVIEW_M_PER_UNIT = 500;
-export const OVERVIEW_CONTOUR_STEP = 250;
-export const OVERVIEW_PAD = { lon: 0.35, lat: 0.2 };   // degrees around all the days
-export const OVERVIEW_FADE = { inset: 36, blur: 22 };  // map units
 // Phones draw maps at a third of desktop size: their terrain uses wider contour intervals.
-export const PHONE_CONTOUR = { panel: 200, overview: 1500, detail: 600 };
-export const PHONE_LINE = { width: 0.6, opacity: 0.75 }; // contour stroke on phones (px, opacity)
-export const PANEL_FADE = { inset: 40, blur: 22 };        // map units; was 70 / 38
 export const OVERVIEW_CITIES = [
   { name: 'Zürich', lat: 47.3769, lon: 8.5417, rank: 1 },
   { name: 'Genève', lat: 46.2044, lon: 6.1432, rank: 2 },

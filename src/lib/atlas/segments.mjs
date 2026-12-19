@@ -1,5 +1,5 @@
 // Run/lift split by climb rate, path breaks on GPS gaps, run count.
-import { LIFT_CLIMB_MPS, LIFT_WINDOW, GAP_M, GAP_S, MIN_RUN_DROP_M, TRIM_M } from './config.mjs';
+import { LIFT_CLIMB_MPS, LIFT_WINDOW, GAP_M, GAP_S, MIN_RUN_DROP_M, TRIM_M } from './style.mjs';
 
 export function haversineM(a, b) {
   const R = 6371000, rad = Math.PI / 180;

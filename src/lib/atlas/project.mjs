@@ -1,5 +1,5 @@
 // Local equirectangular projection: lon/lat <-> map units (x east, y south).
-import { M_PER_UNIT } from './config.mjs';
+import { M_PER_UNIT } from './style.mjs';
 
 const M_PER_DEG_LAT = 110574;
 

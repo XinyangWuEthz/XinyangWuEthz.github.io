@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitRunsLifts, countRuns, trimEnds } from '../segments.mjs';
+import { splitRunsLifts, countRuns, trimEnds } from '../../../src/lib/atlas/segments.mjs';
 
 const line = (n, f) => Array.from({ length: n }, (_, k) => f(k));
 

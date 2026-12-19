@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { framePanels } from '../panels.mjs';
+import { framePanels, mergeOverlapping } from '../../../src/lib/atlas/panels.mjs';
 
 const box = (resort, lon, lat, km) => {
   const dLon = km * 500 / (111320 * Math.cos(lat * Math.PI / 180)), dLat = km * 500 / 110574;
@@ -20,4 +20,15 @@ test('areas 3 km apart merge', () => {
 test('areas 40 km apart stay separate, west first', () => {
   const ps = framePanels([box('E', 8.2, 46.4, 3), box('W', 7.6, 46.4, 3)]);
   assert.deepEqual(ps.map(p => p.resorts), [['W'], ['E']]);
+});
+
+test('mergeOverlapping joins overlapping boxes and leaves the rest in place', () => {
+  const out = mergeOverlapping([
+    { resorts: ['a'], w: 0, e: 2, s: 0, n: 2 },
+    { resorts: ['b'], w: 10, e: 12, s: 0, n: 2 },
+    { resorts: ['c'], w: 1, e: 3, s: 1, n: 3 },
+  ]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0], { resorts: ['a', 'c'], w: 0, e: 3, s: 0, n: 3 });
+  assert.deepEqual(out[1].resorts, ['b']);
 });

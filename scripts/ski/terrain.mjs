@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { contours as d3contours } from 'd3-contour';
-import { makeProjection } from './project.mjs';
-import { M_PER_UNIT, CONTOUR_STEP } from './config.mjs';
+import { makeProjection } from '../../src/lib/atlas/project.mjs';
+import { M_PER_UNIT, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
 
 const TILE = 256;
 const tileUrl = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;

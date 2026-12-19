@@ -3,17 +3,19 @@
 //   node scripts/ski/build.mjs [--fit DIR] [--tiles DIR] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
-import { regions as REGIONS, OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_CITIES, LOCATOR, DETAIL, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PHONE_LINE, PANEL_FADE, CONTOUR_STEP } from './config.mjs';
+import { regions as REGIONS, OVERVIEW_CITIES, LOCATOR, DETAIL } from './config.mjs';
+import { OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PHONE_LINE, PANEL_FADE, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
-import { splitRunsLifts, countRuns, trimEnds } from './segments.mjs';
+import { splitRunsLifts, countRuns, trimEnds } from '../../src/lib/atlas/segments.mjs';
 import { localDate, summarise, toRoman } from './stats.mjs';
-import { framePanels } from './panels.mjs';
-import { makeProjection } from './project.mjs';
-import { toPathD, tracksSvg } from './paths.mjs';
+import { framePanels } from '../../src/lib/atlas/panels.mjs';
+import { makeProjection } from '../../src/lib/atlas/project.mjs';
+import { toPathD, tracksSvg } from '../../src/lib/atlas/paths.mjs';
 import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid, landPath } from './terrain.mjs';
-import { boundsOf, overviewFrame, placeNumerals, numeralBox } from './overview.mjs';
-import { fetchOsmPeaks, pickPeaks, labelSide, placeLabels } from './peaks.mjs';
+import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../../src/lib/atlas/overview.mjs';
+import { fetchOsmPeaks } from './peaks.mjs';
+import { pickPeaks, labelSide, placeLabels } from '../../src/lib/atlas/labels.mjs';
 import { writeRidge } from './ridges.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };

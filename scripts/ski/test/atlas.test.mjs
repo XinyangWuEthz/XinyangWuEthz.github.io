@@ -113,7 +113,7 @@ test('overview names at least three towns for orientation', () => {
 });
 
 test('detail map of the western Swiss cluster: files, every resort of its regions, labels that do not collide', async () => {
-  const { labelBox } = await import('../peaks.mjs');
+  const { labelBox } = await import('../../../src/lib/atlas/labels.mjs');
   const d = atlas.detail;
   assert.ok(d && d.w > 400 && d.h > 400, d && `${d.w}x${d.h}`);
   for (const f of [d.terrain, d.tracks]) assert.ok(fs.statSync(`public${f}`).size > 0, f);
@@ -143,7 +143,7 @@ test('every map has a lighter phone terrain with fewer contours', () => {
 });
 
 test('detail map names some resorts on phones too, without collisions', async () => {
-  const { labelBox } = await import('../peaks.mjs');
+  const { labelBox } = await import('../../../src/lib/atlas/labels.mjs');
   const d = atlas.detail;
   const shown = d.resorts.filter(r => r.phoneSide);
   assert.ok(shown.length >= 5, `${shown.length}`);
