@@ -52,3 +52,8 @@ test('the Swiss detail map sits between the overview and Region I, every resort 
   for (const name of ['Zermatt', 'Verbier · 4 Vallées', 'Meiringen-Hasliberg', 'Gstaad']) assert.match(block, new RegExp(`>${name}<`));
   assert.match(html.slice(ov, det), /class="detail-box"/);
 });
+
+test('phones get the lighter terrain through <picture>', () => {
+  const sources = html.match(/<source media="\(max-width: 767px\)" srcset="\/ski\/[^"]+-m\.svg"/g) || [];
+  assert.equal(sources.length, 16 + 2);
+});

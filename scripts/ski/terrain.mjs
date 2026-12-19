@@ -132,13 +132,14 @@ export function hillshadePng(grid, exaggerate = 1.4) {
   return PNG.sync.write(png);
 }
 
-export function terrainSvg({ w, h, contours, shadePng, shadeOpacity = 0.06 }) {
+// fade: the feathered edge, in map units (inset of the clear area, blur radius).
+export function terrainSvg({ w, h, contours, shadePng, shadeOpacity = 0.06, fade = { inset: 70, blur: 38 }, line = { width: 0.75, opacity: 0.85 } }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
-    + `<defs><filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="38"/></filter>`
+    + `<defs><filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${fade.blur}"/></filter>`
     + `<mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">`
-    + `<rect x="70" y="70" width="${w - 140}" height="${h - 140}" fill="#fff" filter="url(#feather)"/></mask></defs>`
+    + `<rect x="${fade.inset}" y="${fade.inset}" width="${w - 2 * fade.inset}" height="${h - 2 * fade.inset}" fill="#fff" filter="url(#feather)"/></mask></defs>`
     + `<g mask="url(#fade)">`
     + `<image href="data:image/png;base64,${shadePng.toString('base64')}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="${shadeOpacity}"/>`
-    + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="0.75" stroke-opacity="0.85" vector-effect="non-scaling-stroke"/>`
+    + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="${line.width}" stroke-opacity="${line.opacity}" vector-effect="non-scaling-stroke"/>`
     + `</g></svg>`;
 }

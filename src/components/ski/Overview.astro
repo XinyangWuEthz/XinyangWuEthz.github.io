@@ -8,11 +8,10 @@ const { atlas } = Astro.props;
 const o = atlas.overview;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 const byId = Object.fromEntries(atlas.regions.map((r) => [r.id, r]));
-const scalePct = pct(50000 / o.mPerUnit, o.w);
 ---
 <section class="overview" aria-label="All regions on one map">
   <figure>
-    <img src={o.terrain} alt="" width={o.w} height={o.h} decoding="async" />
+    <picture><source media="(max-width: 767px)" srcset={o.terrainPhone} /><img src={o.terrain} alt="" width={o.w} height={o.h} decoding="async" /></picture>
     <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} decoding="async" />
     {o.cities.map((c) => (
       <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
@@ -32,7 +31,7 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
       style={`left:${pct(o.detailBox.x, o.w)};top:${pct(o.detailBox.y, o.h)};width:${pct(o.detailBox.w, o.w)};height:${pct(o.detailBox.h, o.h)}`}></span>
     <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
   </figure>
-  <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>50 km</span></div>
+  <div class="scale" aria-hidden="true"><i style={`--f:${50000 / o.mPerUnit / o.w}`}></i><span>50 km</span></div>
   <ol class="legend">
     {atlas.regions.map((r) => (
       <li><a href={`#r-${r.id}`}><span class="n">{r.numeral}</span>{r.name}</a></li>
@@ -43,13 +42,13 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
 <style>
   .overview {
     grid-column: 1 / -1;
-    /* the terrain fades out over its top ~12%, so the map tucks up under the title row */
-    margin-top: -24px;
+    margin-top: 28px;
   }
   figure {
     position: relative;
     margin: 0;
   }
+  figure picture,
   figure img {
     display: block;
     width: 100%;
@@ -184,6 +183,7 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
     color: #6e6f6b;
   }
   .scale i {
+    width: calc(100% * var(--f));
     display: block;
     height: 5px;
     border: 1px solid #1b1d21;
@@ -218,6 +218,16 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
   @media (max-width: 767px) {
     .overview {
       margin-top: 12px;
+    }
+    /* edge to edge on phones; the scale bar measures against the wider figure */
+    figure {
+      margin: 0 -20px;
+    }
+    .scale i {
+      width: calc((100% + 40px) * var(--f));
+    }
+    .city b {
+      font-weight: 500;
     }
     .num {
       left: var(--mx);

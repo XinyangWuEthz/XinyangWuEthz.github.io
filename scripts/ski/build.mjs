@@ -3,7 +3,7 @@
 //   node scripts/ski/build.mjs [--fit DIR] [--tiles DIR] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
-import { regions as REGIONS, OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_CITIES, LOCATOR, DETAIL } from './config.mjs';
+import { regions as REGIONS, OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_CITIES, LOCATOR, DETAIL, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PHONE_LINE, PANEL_FADE, CONTOUR_STEP } from './config.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
 import { splitRunsLifts, countRuns, trimEnds } from './segments.mjs';
@@ -53,6 +53,14 @@ fs.mkdirSync(OUT_TERRAIN, { recursive: true });
 fs.mkdirSync(OSM_DIR, { recursive: true });
 const bboxOf = pts => ({ w: Math.min(...pts.map(p => p.lon)), e: Math.max(...pts.map(p => p.lon)), s: Math.min(...pts.map(p => p.lat)), n: Math.max(...pts.map(p => p.lat)) });
 const r1 = v => Math.round(v * 10) / 10;
+// Writes <name>.terrain.svg and a phone version <name>.terrain-m.svg with wider contour spacing.
+function writeTerrain(name, grid, { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }) {
+  const shadePng = hillshadePng(grid, exaggerate);
+  for (const [file, s, line] of [[`${name}.terrain.svg`, step, undefined], [`${name}.terrain-m.svg`, phoneStep, PHONE_LINE]]) {
+    fs.writeFileSync(`${OUT_TERRAIN}/${file}`, terrainSvg({ w: grid.w, h: grid.h, contours: contourPaths(grid, s, minStep), shadePng, shadeOpacity, fade, line }));
+  }
+  return { terrain: `/ski/${name}.terrain.svg`, terrainPhone: `/ski/${name}.terrain-m.svg` };
+}
 const out = [];
 for (const region of REGIONS) {
   const ra = acts.filter(a => a.regionId === region.id);
@@ -66,7 +74,7 @@ for (const region of REGIONS) {
     const proj = makeProjection({ lat: frame.n, lon: frame.w });
     await ensureTiles(frame, TILE_DIR);
     const grid = elevationGrid(frame, TILE_DIR);
-    fs.writeFileSync(`${OUT_TERRAIN}/${id}.terrain.svg`, terrainSvg({ w: grid.w, h: grid.h, contours: contourPaths(grid), shadePng: hillshadePng(grid) }));
+    const terrainFiles = writeTerrain(id, grid, { step: CONTOUR_STEP, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE });
     const xy = p => proj.toXY(p.lon, p.lat);
     const inFrame = ([x, y]) => x >= 0 && y >= 0 && x <= grid.w && y <= grid.h;
     const panelActs = ra.filter(a => frame.resorts.includes(a.resort));
@@ -85,7 +93,7 @@ for (const region of REGIONS) {
       lifts: panelActs.flatMap(a => a.lifts.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
     }));
     panels.push({
-      id, w: grid.w, h: grid.h, terrain: `/ski/${id}.terrain.svg`,
+      id, w: grid.w, h: grid.h, ...terrainFiles,
       tracks: `/ski/${id}.tracks.svg`,
       peakCandidates: peakXY, fixedPeaks: region.peaks !== 'osm', // picked in step 3, once the scale is known
       resorts: region.resorts.filter(r => resortNames.includes(r.name))
@@ -119,14 +127,11 @@ for (const r of out) for (const p of r.panels) {
   delete p.peakCandidates; delete p.fixedPeaks;
 }
 // 4. overview of the whole Alps, plus a Europe locator showing where it sits
-const ovFrame = overviewFrame(acts.flatMap(a => a.points));
+const ovFrame = overviewFrame(acts.flatMap(a => a.points), OVERVIEW_PAD);
 const ovProj = makeProjection({ lat: ovFrame.n, lon: ovFrame.w }, OVERVIEW_M_PER_UNIT, (ovFrame.n + ovFrame.s) / 2);
 await ensureTiles(ovFrame, TILE_DIR, 8);
 const ovGrid = elevationGrid(ovFrame, TILE_DIR, 8, { mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2 });
-fs.writeFileSync(`${OUT_TERRAIN}/overview.terrain.svg`, terrainSvg({
-  w: ovGrid.w, h: ovGrid.h, contours: contourPaths(ovGrid, OVERVIEW_CONTOUR_STEP, 3),
-  shadePng: hillshadePng(ovGrid, 6), shadeOpacity: 0.1,
-}));
+const ovTerrain = writeTerrain('overview', ovGrid, { step: OVERVIEW_CONTOUR_STEP, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE });
 const ovXY = p => ovProj.toXY(p.lon, p.lat);
 fs.writeFileSync(`${OUT_TERRAIN}/overview.tracks.svg`, tracksSvg({
   w: ovGrid.w, h: ovGrid.h, lifts: [], runWidth: 2.2, runOpacity: 0.45,
@@ -169,10 +174,7 @@ const detRef = (detFrame.n + detFrame.s) / 2;
 const detProj = makeProjection({ lat: detFrame.n, lon: detFrame.w }, DETAIL.mPerUnit, detRef);
 await ensureTiles(detFrame, TILE_DIR, DETAIL.zoom);
 const detGrid = elevationGrid(detFrame, TILE_DIR, DETAIL.zoom, { mPerUnit: DETAIL.mPerUnit, refLat: detRef });
-fs.writeFileSync(`${OUT_TERRAIN}/${DETAIL.id}.terrain.svg`, terrainSvg({
-  w: detGrid.w, h: detGrid.h, contours: contourPaths(detGrid, DETAIL.contourStep, 4),
-  shadePng: hillshadePng(detGrid, 3), shadeOpacity: 0.08,
-}));
+const detTerrain = writeTerrain(DETAIL.id, detGrid, { step: DETAIL.contourStep, phoneStep: PHONE_CONTOUR.detail, minStep: 4, exaggerate: 3, shadeOpacity: 0.08, fade: DETAIL.fade });
 const detXY = p => detProj.toXY(p.lon, p.lat);
 fs.writeFileSync(`${OUT_TERRAIN}/${DETAIL.id}.tracks.svg`, tracksSvg({
   w: detGrid.w, h: detGrid.h, lifts: [], runWidth: 1.6, runOpacity: 0.35,
@@ -183,7 +185,9 @@ const DET_PX = DETAIL.labelPx / detGrid.w;
 const detVisited = new Set(detActs.map(a => a.resort));
 const detMarks = REGIONS.filter(r => DETAIL.regions.includes(r.id)).flatMap(r => r.resorts
   .filter(x => detVisited.has(x.name)).map(x => { const [px, py] = detXY(x); return { name: x.name, regionId: r.id, alt: 0, x: r1(px), y: r1(py) }; }));
-const detResorts = placeLabels(detMarks, detGrid, DET_PX).map(({ name, regionId, x, y, side }) => ({ name, regionId, x, y, side }));
+const DET_PHONE = DETAIL.phonePx / detGrid.w;
+const detPhone = placeLabels(detMarks, detGrid, DET_PHONE);
+const detResorts = placeLabels(detMarks, detGrid, DET_PX).map(({ name, regionId, x, y, side }, k) => ({ name, regionId, x, y, side, phoneSide: detPhone[k].side }));
 const [dbx0, dby0] = ovXY({ lon: detFrame.w, lat: detFrame.n }), [dbx1, dby1] = ovXY({ lon: detFrame.e, lat: detFrame.s });
 
 const atlas = {
@@ -192,15 +196,15 @@ const atlas = {
   totals: { days: total.days, regions: out.length, resorts: new Set(acts.map(a => a.resort)).size, descent: total.descent, highest: Math.max(...out.map(r => r.stats.highest)) },
   overview: {
     w: ovGrid.w, h: ovGrid.h, mPerUnit: OVERVIEW_M_PER_UNIT, locatorAspect: r1(locGrid.w / locGrid.h * 100) / 100,
-    terrain: '/ski/overview.terrain.svg', tracks: '/ski/overview.tracks.svg', locator: '/ski/locator.svg',
+    ...ovTerrain, tracks: '/ski/overview.tracks.svg', locator: '/ski/locator.svg',
     regions: ovRegionsDesk.map(({ id, numeral, x, y }, k) => ({ id, numeral, x, y, mx: ovRegions[k].x, my: ovRegions[k].y })),
     resorts: ovResorts, cities: ovCities,
     detailBox: { x: r1(dbx0), y: r1(dby0), w: r1(dbx1 - dbx0), h: r1(dby1 - dby0) },
   },
   detail: {
     id: DETAIL.id, name: DETAIL.name, regions: DETAIL.regions.filter(id => out.some(r => r.id === id)),
-    w: detGrid.w, h: detGrid.h, mPerUnit: DETAIL.mPerUnit, labelPxPerUnit: r1(DET_PX * 1000) / 1000,
-    terrain: `/ski/${DETAIL.id}.terrain.svg`, tracks: `/ski/${DETAIL.id}.tracks.svg`, resorts: detResorts,
+    w: detGrid.w, h: detGrid.h, mPerUnit: DETAIL.mPerUnit, labelPxPerUnit: r1(DET_PX * 1000) / 1000, phonePxPerUnit: r1(DET_PHONE * 1000) / 1000,
+    ...detTerrain, tracks: `/ski/${DETAIL.id}.tracks.svg`, resorts: detResorts,
   },
   regions: out.map(({ id, numeral, name, area, resorts, stats, panels }) => ({ id, numeral, name, area, resorts, stats, panels })),
 };

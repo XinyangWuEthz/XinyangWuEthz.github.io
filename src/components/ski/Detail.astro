@@ -8,7 +8,6 @@ const { atlas } = Astro.props;
 const d = atlas.detail;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
-const scalePct = pct(10000 / d.mPerUnit, d.w);
 ---
 <section class="detail" id={d.id} aria-labelledby={`${d.id}-title`}>
   <div class="caption">
@@ -21,14 +20,14 @@ const scalePct = pct(10000 / d.mPerUnit, d.w);
   </div>
   <div class="plate">
     <figure>
-      <img src={d.terrain} alt="" width={d.w} height={d.h} loading="lazy" decoding="async" />
+      <picture><source media="(max-width: 767px)" srcset={d.terrainPhone} /><img src={d.terrain} alt="" width={d.w} height={d.h} loading="lazy" decoding="async" /></picture>
       <img class="layer" src={d.tracks} alt={`Ski days in the ${d.name}`} width={d.w} height={d.h} loading="lazy" decoding="async" />
       {d.resorts.map((r) => (
-        <a class:list={["dot", r.side ? `side-${r.side}` : "side-r hover-only"]} href={`#r-${r.regionId}`}
+        <a class:list={["dot", r.side ? `side-${r.side}` : "side-r hover-only", `pside-${r.phoneSide ?? "none"}`]} href={`#r-${r.regionId}`}
           style={`left:${pct(r.x, d.w)};top:${pct(r.y, d.h)}`}><b>{r.name}</b></a>
       ))}
     </figure>
-    <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>10 km</span></div>
+    <div class="scale" aria-hidden="true"><i style={`--f:${10000 / d.mPerUnit / d.w}`}></i><span>10 km</span></div>
   </div>
 </section>
 
@@ -80,6 +79,7 @@ const scalePct = pct(10000 / d.mPerUnit, d.w);
     position: relative;
     margin: 0;
   }
+  figure picture,
   figure img {
     display: block;
     width: 100%;
@@ -160,6 +160,7 @@ const scalePct = pct(10000 / d.mPerUnit, d.w);
     color: #6e6f6b;
   }
   .scale i {
+    width: calc(100% * var(--f));
     display: block;
     height: 5px;
     border: 1px solid #1b1d21;
@@ -176,13 +177,69 @@ const scalePct = pct(10000 / d.mPerUnit, d.w);
   }
   /* phone: too small for every name at once, so names appear on tap */
   @media (max-width: 767px) {
+    /* map first, edge to edge; the region list follows in two columns */
     .detail {
-      display: block;
+      display: flex;
+      flex-direction: column;
       margin-top: 80px;
     }
+    .plate {
+      order: 1;
+    }
+    .caption {
+      order: 2;
+      margin: 28px 0 0;
+    }
+    ol {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 16px;
+    }
+    figure {
+      margin: 0 -20px;
+    }
+    .scale i {
+      width: calc((100% + 40px) * var(--f));
+    }
+    /* names that fit at phone size stay; the rest appear on tap */
     .dot b {
-      opacity: 0;
       font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      left: auto;
+      right: auto;
+      top: auto;
+      transform: none;
+    }
+    .pside-r b,
+    .pside-none b {
+      left: calc(100% + 5px);
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .pside-l b {
+      right: calc(100% + 5px);
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .pside-b b {
+      top: calc(100% + 4px);
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .pside-br b {
+      top: calc(100% + 4px);
+      left: -2px;
+    }
+    .pside-bl b {
+      top: calc(100% + 4px);
+      right: -2px;
+    }
+    .pside-r b,
+    .pside-l b,
+    .pside-b b,
+    .pside-br b,
+    .pside-bl b {
+      opacity: 1;
     }
     .dot {
       width: 5px;

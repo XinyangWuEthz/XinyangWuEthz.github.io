@@ -7,7 +7,7 @@ const { panel, maxPanelW, label } = Astro.props;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 ---
 <figure class="panel" style={`width:${pct(panel.w, maxPanelW)}`}>
-  <img src={panel.terrain} alt="" width={panel.w} height={panel.h} loading="lazy" decoding="async" />
+  <picture><source media="(max-width: 767px)" srcset={panel.terrainPhone} /><img src={panel.terrain} alt="" width={panel.w} height={panel.h} loading="lazy" decoding="async" /></picture>
   <img class="tracks" src={panel.tracks} alt={label} width={panel.w} height={panel.h} loading="lazy" decoding="async" />
   {panel.peaks.map((p) => (
     <span class:list={["mark", "peak", `side-${p.side}`]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
@@ -27,6 +27,7 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
     margin: 0;
     flex: none;
   }
+  .panel picture,
   .panel img {
     display: block;
     width: 100%;
@@ -97,6 +98,7 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
   @media (max-width: 767px) {
     .mark {
       font-size: 12px;
+      font-weight: 400;
       gap: 4px;
       transform: translate(-5px, -50%);
     }
@@ -122,6 +124,9 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
     }
     .mark small {
       display: none;
+    }
+    .mark b {
+      font-weight: 500;
     }
   }
 </style>

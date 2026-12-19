@@ -97,6 +97,12 @@ export const regions = [
 // (rank: lower is kept first when labels compete).
 export const OVERVIEW_M_PER_UNIT = 500;
 export const OVERVIEW_CONTOUR_STEP = 250;
+export const OVERVIEW_PAD = { lon: 0.35, lat: 0.2 };   // degrees around all the days
+export const OVERVIEW_FADE = { inset: 36, blur: 22 };  // map units
+// Phones draw maps at a third of desktop size: their terrain uses wider contour intervals.
+export const PHONE_CONTOUR = { panel: 200, overview: 1500, detail: 600 };
+export const PHONE_LINE = { width: 0.6, opacity: 0.75 }; // contour stroke on phones (px, opacity)
+export const PANEL_FADE = { inset: 40, blur: 22 };        // map units; was 70 / 38
 export const OVERVIEW_CITIES = [
   { name: 'Zürich', lat: 47.3769, lon: 8.5417, rank: 1 },
   { name: 'Genève', lat: 46.2044, lon: 6.1432, rank: 2 },
@@ -112,5 +118,6 @@ export const LOCATOR = { frame: { w: -11, e: 31, s: 35, n: 60 }, mPerUnit: 20000
 export const DETAIL = {
   id: 'swiss-west', name: 'Western Swiss Alps',
   regions: ['mattertal-saastal', 'anniviers', 'oberwallis', 'gstaad-villars', 'haslital', 'verbier'],
-  mPerUnit: 150, zoom: 10, contourStep: 100, pad: { lon: 0.12, lat: 0.08 }, labelPx: 700,
+  mPerUnit: 150, zoom: 10, contourStep: 100, pad: { lon: 0.1, lat: 0.06 }, labelPx: 700, phonePx: 375,
+  fade: { inset: 40, blur: 24 },
 };

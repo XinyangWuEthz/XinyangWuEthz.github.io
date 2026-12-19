@@ -222,3 +222,14 @@ now opens the page, above the regions:
   contours, every day's runs, resort dots linking to their region. Resort names show where they fit at
   the narrowest desktop width (all 14 today), otherwise on hover; on phones on tap. A caption lists the
   regions it covers, and the overview outlines its area with a thin box.
+
+## Addendum, 2026-12-19: bigger desktop maps, sparse phone contours
+
+- Desktop maps fill more of their frame: the feathered edge is narrower (region panels 40/22 units, was
+  70/38; overview 36/22; detail 40/24) and the overview is padded 0.35° × 0.2° (was 0.6° × 0.35°).
+- Phones draw maps at about a third of desktop size, where the desktop contour spacing reads as a grey
+  smudge. Every map therefore has a phone terrain file (`*.terrain-m.svg`, picked by `<picture>` below
+  768 px) with wider spacing and thinner lines: region panels 200 m (desktop 50 m), detail 600 m
+  (100 m), overview 1500 m (250 m); lines 0.6 px at 75% opacity.
+- Phones: overview and detail run edge to edge; the detail map comes before its region list and names
+  the resorts that fit at phone size (12 of 14), the rest on tap; map labels use a lighter weight.

@@ -103,3 +103,24 @@ test('detail map of the western Swiss cluster: files, every resort of its region
   const box = atlas.overview.detailBox;
   assert.ok(box.w > 0 && box.h > 0 && box.x >= 0 && box.x + box.w <= atlas.overview.w);
 });
+
+test('every map has a lighter phone terrain with fewer contours', () => {
+  const maps = [...atlas.regions.flatMap(r => r.panels), atlas.overview, atlas.detail];
+  for (const m of maps) {
+    const desk = fs.readFileSync(`public${m.terrain}`, 'utf8'), phone = fs.readFileSync(`public${m.terrainPhone}`, 'utf8');
+    const len = s => s.match(/<path d="([^"]*)"/)[1].length;
+    assert.ok(len(phone) < len(desk) * 0.7, `${m.terrainPhone}: ${len(phone)} vs ${len(desk)}`);
+  }
+});
+
+test('detail map names some resorts on phones too, without collisions', async () => {
+  const { labelBox } = await import('../peaks.mjs');
+  const d = atlas.detail;
+  const shown = d.resorts.filter(r => r.phoneSide);
+  assert.ok(shown.length >= 5, `${shown.length}`);
+  const boxes = shown.map(r => labelBox(r, d.phonePxPerUnit, r.phoneSide));
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `${shown[i].name} / ${shown[j].name}`);
+  }
+});

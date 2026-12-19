@@ -54,3 +54,9 @@ test('sampleGrid reads the cell under a point and NaN outside', () => {
   assert.equal(sampleGrid(g, 2.4, 1.9), 6);
   assert.ok(Number.isNaN(sampleGrid(g, 3.5, 0)));
 });
+
+test('terrainSvg fade can be narrowed', () => {
+  const svg = terrainSvg({ w: 400, h: 300, contours: 'M0 0L1 1', shadePng: Buffer.from([]), fade: { inset: 30, blur: 15 } });
+  assert.match(svg, /<rect x="30" y="30" width="340" height="240"/);
+  assert.match(svg, /stdDeviation="15"/);
+});

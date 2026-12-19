@@ -7,6 +7,7 @@ export type Panel = {
   w: number;
   h: number;
   terrain: string;
+  terrainPhone: string;
   tracks: string;
   peaks: { name: string; alt: number; x: number; y: number; side: Side }[];
   resorts: { name: string; x: number; y: number; side: Side }[];
@@ -28,6 +29,7 @@ export type Overview = {
   mPerUnit: number;
   locatorAspect: number;
   terrain: string;
+  terrainPhone: string;
   tracks: string;
   locator: string;
   /** x, y: desktop position; mx, my: phone position. */
@@ -46,10 +48,12 @@ export type Detail = {
   h: number;
   mPerUnit: number;
   labelPxPerUnit: number;
+  phonePxPerUnit: number;
   terrain: string;
+  terrainPhone: string;
   tracks: string;
   /** side null: label shown on hover or tap only. */
-  resorts: { name: string; regionId: string; x: number; y: number; side: Side | null }[];
+  resorts: { name: string; regionId: string; x: number; y: number; side: Side | null; phoneSide: Side | null }[];
 };
 
 export type Atlas = {
