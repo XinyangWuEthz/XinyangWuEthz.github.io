@@ -44,3 +44,11 @@ test('the lede names the watch and sits on its own full-width line', () => {
   assert.match(html, /recorded on a Garmin Forerunner 935/);
   assert.doesNotMatch(html, /recorded on a watch/);
 });
+
+test('the Swiss detail map sits between the overview and Region I, every resort named', () => {
+  const ov = html.indexOf('class="overview'), det = html.indexOf('<section class="detail"'), first = html.indexOf('data-region="');
+  assert.ok(ov < det && det < first, `${ov} ${det} ${first}`);
+  const block = html.slice(det, first);
+  for (const name of ['Zermatt', 'Verbier · 4 Vallées', 'Meiringen-Hasliberg', 'Gstaad']) assert.match(block, new RegExp(`>${name}<`));
+  assert.match(html.slice(ov, det), /class="detail-box"/);
+});

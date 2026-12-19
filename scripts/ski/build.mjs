@@ -3,7 +3,7 @@
 //   node scripts/ski/build.mjs [--fit DIR] [--tiles DIR] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
-import { regions as REGIONS, OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_CITIES, LOCATOR } from './config.mjs';
+import { regions as REGIONS, OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_CITIES, LOCATOR, DETAIL } from './config.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
 import { splitRunsLifts, countRuns, trimEnds } from './segments.mjs';
@@ -13,7 +13,7 @@ import { makeProjection } from './project.mjs';
 import { toPathD, tracksSvg } from './paths.mjs';
 import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid, landPath } from './terrain.mjs';
 import { overviewFrame, placeNumerals, numeralBox } from './overview.mjs';
-import { fetchOsmPeaks, pickPeaks, labelSide } from './peaks.mjs';
+import { fetchOsmPeaks, pickPeaks, labelSide, placeLabels } from './peaks.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const FIT_DIR = arg('--fit', 'data-raw/ski/garmin/fit');
@@ -162,6 +162,30 @@ fs.writeFileSync(`${OUT_TERRAIN}/locator.svg`,
   + `<path d="${landPath(locGrid)}" fill="#D0D0CA" fill-opacity=".6"/>`
   + `<rect x="${r1(bx0)}" y="${r1(by0)}" width="${r1(bx1 - bx0)}" height="${r1(by1 - by0)}" fill="none" stroke="#1B1D21" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`);
 
+// 5. detail map of the dense western Swiss cluster, outlined on the overview
+const detActs = acts.filter(a => DETAIL.regions.includes(a.regionId));
+const detFrame = overviewFrame(detActs.flatMap(a => a.points), DETAIL.pad);
+const detRef = (detFrame.n + detFrame.s) / 2;
+const detProj = makeProjection({ lat: detFrame.n, lon: detFrame.w }, DETAIL.mPerUnit, detRef);
+await ensureTiles(detFrame, TILE_DIR, DETAIL.zoom);
+const detGrid = elevationGrid(detFrame, TILE_DIR, DETAIL.zoom, { mPerUnit: DETAIL.mPerUnit, refLat: detRef });
+fs.writeFileSync(`${OUT_TERRAIN}/${DETAIL.id}.terrain.svg`, terrainSvg({
+  w: detGrid.w, h: detGrid.h, contours: contourPaths(detGrid, DETAIL.contourStep, 4),
+  shadePng: hillshadePng(detGrid, 3), shadeOpacity: 0.08,
+}));
+const detXY = p => detProj.toXY(p.lon, p.lat);
+fs.writeFileSync(`${OUT_TERRAIN}/${DETAIL.id}.tracks.svg`, tracksSvg({
+  w: detGrid.w, h: detGrid.h, lifts: [], runWidth: 1.6, runOpacity: 0.35,
+  runs: detActs.flatMap(a => a.runs.map(s => toPathD(s.map(detXY), 1))).filter(Boolean),
+}));
+// labels that fit at the narrowest desktop width are always shown; the rest appear on hover or tap
+const DET_PX = DETAIL.labelPx / detGrid.w;
+const detVisited = new Set(detActs.map(a => a.resort));
+const detMarks = REGIONS.filter(r => DETAIL.regions.includes(r.id)).flatMap(r => r.resorts
+  .filter(x => detVisited.has(x.name)).map(x => { const [px, py] = detXY(x); return { name: x.name, regionId: r.id, alt: 0, x: r1(px), y: r1(py) }; }));
+const detResorts = placeLabels(detMarks, detGrid, DET_PX).map(({ name, regionId, x, y, side }) => ({ name, regionId, x, y, side }));
+const [dbx0, dby0] = ovXY({ lon: detFrame.w, lat: detFrame.n }), [dbx1, dby1] = ovXY({ lon: detFrame.e, lat: detFrame.s });
+
 const atlas = {
   firstMonth: allDays.map(d => d.date).sort()[0].slice(0, 7),
   maxPanelW,
@@ -171,6 +195,12 @@ const atlas = {
     terrain: '/ski/overview.terrain.svg', tracks: '/ski/overview.tracks.svg', locator: '/ski/locator.svg',
     regions: ovRegionsDesk.map(({ id, numeral, x, y }, k) => ({ id, numeral, x, y, mx: ovRegions[k].x, my: ovRegions[k].y })),
     resorts: ovResorts, cities: ovCities,
+    detailBox: { x: r1(dbx0), y: r1(dby0), w: r1(dbx1 - dbx0), h: r1(dby1 - dby0) },
+  },
+  detail: {
+    id: DETAIL.id, name: DETAIL.name, regions: DETAIL.regions.filter(id => out.some(r => r.id === id)),
+    w: detGrid.w, h: detGrid.h, mPerUnit: DETAIL.mPerUnit, labelPxPerUnit: r1(DET_PX * 1000) / 1000,
+    terrain: `/ski/${DETAIL.id}.terrain.svg`, tracks: `/ski/${DETAIL.id}.tracks.svg`, resorts: detResorts,
   },
   regions: out.map(({ id, numeral, name, area, resorts, stats, panels }) => ({ id, numeral, name, area, resorts, stats, panels })),
 };
@@ -180,4 +210,5 @@ for (const r of atlas.regions) {
   console.log(`${r.numeral.padEnd(4)} ${r.name.padEnd(32)} ${String(r.stats.days).padStart(2)} d ${String(r.stats.runs).padStart(4)} runs ${String(r.stats.descent).padStart(6)} m  max ${r.stats.highest}  panels ${r.panels.map(p => `${p.w}x${p.h}`).join(' ')}`);
 }
 console.log(`overview ${atlas.overview.w}x${atlas.overview.h}, terrain ${Math.round(fs.statSync(`${OUT_TERRAIN}/overview.terrain.svg`).size / 1024)} KB, cities ${ovCities.map(c => c.name).join(' ')}`);
+console.log(`detail ${detGrid.w}x${detGrid.h}, terrain ${Math.round(fs.statSync(`${OUT_TERRAIN}/${DETAIL.id}.terrain.svg`).size / 1024)} KB, labels ${detResorts.filter(r => r.side).length}/${detResorts.length}`);
 console.log(`totals`, atlas.totals, `maxPanelW ${atlas.maxPanelW}`, `json ${Math.round(fs.statSync(OUT_JSON).size / 1024)} KB`);

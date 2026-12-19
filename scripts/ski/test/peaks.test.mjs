@@ -71,3 +71,16 @@ test('near a side edge with no room beside it, the label hangs below and leans i
   assert.equal(labelSide({ name: 'Verbier · 4 Vallées', x: 45, y: 143 }, small, 0.51), 'br');
   assert.equal(labelSide({ name: 'Verbier · 4 Vallées', x: 241, y: 143 }, small, 0.51), 'bl');
 });
+
+test('placeLabels: a label may sit next to its own dot but not over another dot or label', async () => {
+  const { placeLabels } = await import('../peaks.mjs');
+  const frame = { w: 400, h: 400 };
+  const placed = placeLabels([
+    { name: 'Zermatt', x: 100, y: 200 },
+    { name: 'Saas-Fee', x: 112, y: 200 },   // right where Zermatt's label would run
+    { name: 'Far', x: 300, y: 100 },
+  ], frame, 1);
+  assert.equal(placed[0].side, 'l');        // its right side is blocked by Saas-Fee's dot
+  assert.equal(placed[1].side, 'r');
+  assert.equal(placed[2].side, 'r');
+});

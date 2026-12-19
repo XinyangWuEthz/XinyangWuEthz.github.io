@@ -50,6 +50,24 @@ export function pickPeaks(candidates, frame, { max = 4, inset = 60, minSpacing =
   return kept;
 }
 
+/** Always-on labels for a set of dots: each takes the first side that fits in the frame and covers
+ * no other dot and no earlier label; marks with no such side get side null (shown on hover only). */
+export function placeLabels(marks, frame, pxPerUnit, dotPx = 4) {
+  const d = dotPx / pxPerUnit;
+  const dots = marks.map(m => ({ x0: m.x - d, x1: m.x + d, y0: m.y - d, y1: m.y + d }));
+  const taken = [];
+  return marks.map((m, k) => {
+    for (const side of ['r', 'l', 'b', 'br', 'bl']) {
+      const b = labelBox(m, pxPerUnit, side);
+      if (b.x0 < 0 || b.y0 < 0 || b.x1 > frame.w || b.y1 > frame.h) continue;
+      if (taken.some(t => hits(b, t)) || dots.some((t, j) => j !== k && hits(b, t))) continue;
+      taken.push(b);
+      return { ...m, side };
+    }
+    return { ...m, side: null };
+  });
+}
+
 /** True when a cache file was fetched for an area containing the whole frame. */
 export function cacheCovers(cache, frame) {
   const b = cache && !Array.isArray(cache) && cache.bbox;

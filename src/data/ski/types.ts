@@ -34,12 +34,29 @@ export type Overview = {
   regions: { id: string; numeral: string; x: number; y: number; mx: number; my: number }[];
   resorts: { name: string; x: number; y: number }[];
   cities: { name: string; x: number; y: number; side: Side }[];
+  /** Outline of the detail map's area, in overview units. */
+  detailBox: { x: number; y: number; w: number; h: number };
+};
+
+export type Detail = {
+  id: string;
+  name: string;
+  regions: string[];
+  w: number;
+  h: number;
+  mPerUnit: number;
+  labelPxPerUnit: number;
+  terrain: string;
+  tracks: string;
+  /** side null: label shown on hover or tap only. */
+  resorts: { name: string; regionId: string; x: number; y: number; side: Side | null }[];
 };
 
 export type Atlas = {
   firstMonth: string;
   maxPanelW: number;
   overview: Overview;
+  detail: Detail;
   totals: { days: number; regions: number; resorts: number; descent: number; highest: number };
   regions: Region[];
 };

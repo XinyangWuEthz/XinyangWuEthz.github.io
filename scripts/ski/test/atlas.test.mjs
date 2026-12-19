@@ -82,3 +82,24 @@ test('overview numerals have a desktop and a phone position, each near its regio
 test('overview names at least three towns for orientation', () => {
   assert.ok(atlas.overview.cities.length >= 3, atlas.overview.cities.map(c => c.name).join(' '));
 });
+
+test('detail map of the western Swiss cluster: files, every resort of its regions, labels that do not collide', async () => {
+  const { labelBox } = await import('../peaks.mjs');
+  const d = atlas.detail;
+  assert.ok(d && d.w > 400 && d.h > 400, d && `${d.w}x${d.h}`);
+  for (const f of [d.terrain, d.tracks]) assert.ok(fs.statSync(`public${f}`).size > 0, f);
+  assert.ok(fs.statSync(`public${d.terrain}`).size < 1.5e6, 'terrain size');
+  const want = atlas.regions.filter(r => d.regions.includes(r.id)).flatMap(r => r.resorts).sort();
+  assert.deepEqual(d.resorts.map(r => r.name).sort(), want);
+  assert.ok(!d.regions.includes('praettigau') && !d.regions.includes('innsbruck') && !d.regions.includes('trois-vallees'));
+  for (const r of d.resorts) assert.ok(r.x >= 0 && r.x <= d.w && r.y >= 0 && r.y <= d.h, r.name);
+  const shown = d.resorts.filter(r => r.side);
+  assert.ok(shown.length >= 8, `only ${shown.length} labels shown`);
+  const boxes = shown.map(r => labelBox(r, d.labelPxPerUnit, r.side));
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `${shown[i].name} / ${shown[j].name}`);
+  }
+  const box = atlas.overview.detailBox;
+  assert.ok(box.w > 0 && box.h > 0 && box.x >= 0 && box.x + box.w <= atlas.overview.w);
+});

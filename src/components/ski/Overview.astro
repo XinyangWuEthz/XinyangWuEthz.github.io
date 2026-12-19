@@ -28,6 +28,8 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
       <a class:list={["num", { flip: r.x > o.w * 0.8 }]} href={`#r-${r.id}`} aria-label={`${r.numeral}, ${byId[r.id].name}`}
         style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}<b aria-hidden="true">{byId[r.id].name}</b></a>
     ))}
+    <span class="detail-box" aria-hidden="true"
+      style={`left:${pct(o.detailBox.x, o.w)};top:${pct(o.detailBox.y, o.h)};width:${pct(o.detailBox.w, o.w)};height:${pct(o.detailBox.h, o.h)}`}></span>
     <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
   </figure>
   <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>50 km</span></div>
@@ -158,6 +160,12 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
     flex-direction: column;
     gap: 3px;
     transform: translate(-50%, -4px);
+  }
+  /* outline of the closer map below; never in the way of the dots inside it */
+  .detail-box {
+    position: absolute;
+    border: 1px solid rgba(27, 29, 33, 0.35);
+    pointer-events: none;
   }
   .locator {
     position: absolute;

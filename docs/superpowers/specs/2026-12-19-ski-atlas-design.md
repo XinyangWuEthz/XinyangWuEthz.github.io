@@ -211,3 +211,14 @@ now opens the page, above the regions:
 - A Europe locator in the bottom-right corner: land from the z4 terrain (above sea level), with the
   overview's frame outlined in ink.
 - A 50 km scale bar, then the region list (numeral + name) as links.
+
+## Addendum, 2026-12-19: header and the western Swiss detail map
+
+- Header: "Ski Atlas" set at 56 px (40 px on phones), totals on its baseline to the right, and the lede
+  on one line beneath it from 1280 px up (it wraps below that). The lede names the watch (Garmin
+  Forerunner 935, read from the FIT files' product id 2691).
+- Between the overview and Region I, a closer map of the dense western Swiss cluster (regions I, IV, V,
+  VI, VII, IX; Prättigau, Innsbruck and Les 3 Vallées stay out): 150 m per unit, z10 terrain, 100 m
+  contours, every day's runs, resort dots linking to their region. Resort names show where they fit at
+  the narrowest desktop width (all 14 today), otherwise on hover; on phones on tap. A caption lists the
+  regions it covers, and the overview outlines its area with a thin box.

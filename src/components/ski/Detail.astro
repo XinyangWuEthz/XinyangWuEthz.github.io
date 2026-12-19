@@ -1,0 +1,193 @@
+---
+// A closer look at the dense western Swiss cluster: terrain, every day's runs, resorts named.
+// Resort dots link to their region; labels that would collide appear only on hover or tap.
+import type { Atlas } from "@data/ski/types";
+
+type Props = { atlas: Atlas };
+const { atlas } = Astro.props;
+const d = atlas.detail;
+const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
+const scalePct = pct(10000 / d.mPerUnit, d.w);
+---
+<section class="detail" id={d.id} aria-labelledby={`${d.id}-title`}>
+  <div class="caption">
+    <h2 id={`${d.id}-title`}>{d.name}</h2>
+    <ol>
+      {regions.map((r) => (
+        <li><a href={`#r-${r.id}`}><span class="n">{r.numeral}</span>{r.name}</a></li>
+      ))}
+    </ol>
+  </div>
+  <div class="plate">
+    <figure>
+      <img src={d.terrain} alt="" width={d.w} height={d.h} loading="lazy" decoding="async" />
+      <img class="layer" src={d.tracks} alt={`Ski days in the ${d.name}`} width={d.w} height={d.h} loading="lazy" decoding="async" />
+      {d.resorts.map((r) => (
+        <a class:list={["dot", r.side ? `side-${r.side}` : "side-r hover-only"]} href={`#r-${r.regionId}`}
+          style={`left:${pct(r.x, d.w)};top:${pct(r.y, d.h)}`}><b>{r.name}</b></a>
+      ))}
+    </figure>
+    <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>10 km</span></div>
+  </div>
+</section>
+
+<style>
+  .detail {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    margin-top: 120px;
+  }
+  .caption {
+    grid-column: 1 / 4;
+    align-self: start;
+  }
+  h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  ol {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 0;
+    display: grid;
+    row-gap: 8px;
+    font-size: 13px;
+  }
+  ol a {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    color: #6e6f6b;
+    text-decoration: none;
+  }
+  ol a:hover {
+    color: #1237b0;
+  }
+  .n {
+    width: 30px;
+    flex: none;
+    font-family: "Fondamento", serif;
+    font-size: 14px;
+    color: #1b1d21;
+  }
+  .plate {
+    grid-column: 4 / -1;
+  }
+  figure {
+    position: relative;
+    margin: 0;
+  }
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+  .dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: #b43521;
+    outline: none;
+  }
+  .dot::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+  }
+  .dot b {
+    position: absolute;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 450;
+    line-height: 1;
+    color: #1b1d21;
+    pointer-events: none;
+    transition: opacity 0.12s;
+  }
+  .side-r b {
+    left: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .side-l b {
+    right: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .side-b b {
+    top: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .side-br b {
+    top: calc(100% + 4px);
+    left: -2px;
+  }
+  .side-bl b {
+    top: calc(100% + 4px);
+    right: -2px;
+  }
+  .hover-only b {
+    opacity: 0;
+  }
+  .dot:hover,
+  .dot:focus-visible {
+    z-index: 2;
+    box-shadow: 0 0 0 2px #fbfaf7, 0 0 0 3px #b43521;
+  }
+  .dot:hover b,
+  .dot:focus b {
+    opacity: 1;
+    color: #1237b0;
+  }
+  .scale {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    font-size: 11px;
+    color: #6e6f6b;
+  }
+  .scale i {
+    display: block;
+    height: 5px;
+    border: 1px solid #1b1d21;
+    border-top: 0;
+  }
+  @media (max-width: 1023px) {
+    .caption {
+      grid-column: 1 / -1;
+      margin-bottom: 28px;
+    }
+    .plate {
+      grid-column: 1 / -1;
+    }
+  }
+  /* phone: too small for every name at once, so names appear on tap */
+  @media (max-width: 767px) {
+    .detail {
+      display: block;
+      margin-top: 80px;
+    }
+    .dot b {
+      opacity: 0;
+      font-size: 12px;
+    }
+    .dot {
+      width: 5px;
+      height: 5px;
+      margin: -2.5px 0 0 -2.5px;
+    }
+  }
+</style>

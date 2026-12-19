@@ -4,6 +4,7 @@ import SkiDefs from "@components/ski/SkiDefs.astro";
 import RegionSection from "@components/ski/RegionSection.astro";
 import AtlasIndex from "@components/ski/AtlasIndex.astro";
 import Overview from "@components/ski/Overview.astro";
+import Detail from "@components/ski/Detail.astro";
 import atlasJson from "@data/ski/atlas.json";
 import { notes } from "@data/ski/notes";
 import { fmt, type Atlas } from "@data/ski/types";
@@ -33,6 +34,7 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
     </dl>
 
     <Overview atlas={atlas} />
+    <Detail atlas={atlas} />
 
     {atlas.regions.map((r) => <RegionSection region={r} maxPanelW={atlas.maxPanelW} note={notes[r.id]} />)}
 
@@ -76,29 +78,30 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
     display: contents;
   }
   h1 {
-    grid-column: 1 / 7;
+    grid-column: 1 / 9;
     grid-row: 1;
     align-self: end;
-    padding-top: 64px;
+    padding-top: 56px;
     margin: 0;
-    font-size: 15px;
-    font-weight: 500;
-    letter-spacing: 0.01em;
+    font-size: 56px;
+    line-height: 0.95;
+    font-weight: 400;
+    letter-spacing: -0.035em;
   }
   .lede {
     grid-column: 1 / -1;
     grid-row: 2;
-    margin: 14px 0 0;
+    margin: 18px 0 0;
     white-space: nowrap;
-    color: #6e6f6b;
-    font-size: 15px;
+    color: #55564f;
+    font-size: 16px;
     line-height: 1.55;
   }
   .totals {
     grid-column: 9 / -1;
     grid-row: 1;
     align-self: end;
-    margin: 0;
+    margin: 0 0 -2px;
     display: flex;
     justify-content: flex-end;
     gap: 40px;
@@ -158,7 +161,11 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
       padding: 0 20px;
     }
     h1 {
-      padding-top: 40px;
+      padding-top: 36px;
+      font-size: 40px;
+    }
+    .lede {
+      font-size: 15px;
     }
     .totals {
       gap: 28px;

@@ -107,3 +107,10 @@ export const OVERVIEW_CITIES = [
 ];
 // Europe locator: the area drawn, its scale, and the terrain zoom it is read from.
 export const LOCATOR = { frame: { w: -11, e: 31, s: 35, n: 60 }, mPerUnit: 20000, refLat: 47.5, zoom: 4 };
+// Detail map between the overview and Region I: the dense western Swiss cluster, closer up.
+// labelPx: map column width (px) at the narrowest desktop layout, for always-on resort labels.
+export const DETAIL = {
+  id: 'swiss-west', name: 'Western Swiss Alps',
+  regions: ['mattertal-saastal', 'anniviers', 'oberwallis', 'gstaad-villars', 'haslital', 'verbier'],
+  mPerUnit: 150, zoom: 10, contourStep: 100, pad: { lon: 0.12, lat: 0.08 }, labelPx: 700,
+};
