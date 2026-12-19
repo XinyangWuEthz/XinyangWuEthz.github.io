@@ -72,6 +72,12 @@ export function elevationGrid(frame, dir, z = 12) {
   return { w, h, data: blur3(data, w, h) };
 }
 
+export function sampleGrid(grid, x, y) {
+  const i = Math.floor(x), j = Math.floor(y);
+  if (i < 0 || j < 0 || i >= grid.w || j >= grid.h) return NaN;
+  return grid.data[j * grid.w + i];
+}
+
 const r1 = v => Math.round(v * 10) / 10 + 0;
 function ringToD(ring) {
   if (ring.length < 6) return '';

@@ -1,15 +1,11 @@
-// Altitude cleaning, run/lift split by climb rate, path breaks on GPS gaps, run count.
-import { ALT_TOLERANCE_M, LIFT_CLIMB_MPS, LIFT_WINDOW, GAP_M, GAP_S, MIN_RUN_DROP_M } from './config.mjs';
+// Run/lift split by climb rate, path breaks on GPS gaps, run count.
+import { LIFT_CLIMB_MPS, LIFT_WINDOW, GAP_M, GAP_S, MIN_RUN_DROP_M } from './config.mjs';
 
 export function haversineM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-export function cleanAltitudes(points, maxLiftAlt, tol = ALT_TOLERANCE_M) {
-  return points.filter(p => p.alt <= maxLiftAlt + tol);
 }
 
 export function splitRunsLifts(points, opts = {}) {

@@ -9,7 +9,6 @@ export const MIN_PANEL_M = 8000;
 export const LIFT_CLIMB_MPS = 0.6;
 export const LIFT_WINDOW = 8;          // points either side
 export const MIN_RUN_DROP_M = 30;
-export const ALT_TOLERANCE_M = 50;     // above the highest lift station
 export const GAP_M = 200;
 export const GAP_S = 60;
 export const MAX_RESORT_KM = 15;
@@ -18,7 +17,6 @@ export const MAX_RESORT_KM = 15;
 export const regions = [
   {
     id: 'mattertal-saastal', name: 'Mattertal & Saastal', area: 'Valais / Valle d’Aosta',
-    maxLiftAlt: 3883, // Matterhorn Glacier Paradise
     resorts: [
       { name: 'Zermatt', lat: 46.0207, lon: 7.7491 },          // mockup
       { name: 'Saas-Fee', lat: 46.1081, lon: 7.9277 },         // mockup
@@ -34,7 +32,6 @@ export const regions = [
   },
   {
     id: 'innsbruck', name: 'Innsbruck', area: 'Tirol, Austria',
-    maxLiftAlt: 3210, // Stubai Glacier, Schaufeljoch
     resorts: [
       { name: 'Patscherkofel', lat: 47.2306, lon: 11.4103 },
       { name: 'Glungezer', lat: 47.2531, lon: 11.5317 },
@@ -45,23 +42,20 @@ export const regions = [
   },
   {
     id: 'trois-vallees', name: 'Les 3 Vallées', area: 'Savoie, France',
-    maxLiftAlt: 3230, // Val Thorens
     resorts: [{ name: 'Les 3 Vallées', lat: 45.3726, lon: 6.5845 }],
     peaks: 'osm',
   },
   {
     id: 'anniviers', name: 'Val d’Anniviers', area: 'Valais',
-    maxLiftAlt: 3000, // Bella Tola / Corne de Sorebois area
     resorts: [
       { name: 'Grimentz', lat: 46.1797, lon: 7.5761 },
-      { name: 'Zinal', lat: 46.1347, lon: 7.6264 },
+      { name: 'Zinal', lat: 46.1500, lon: 7.5920 },            // Sorebois, where Zinal's pistes are
       { name: 'Sierre-Anniviers', lat: 46.2192, lon: 7.5975 }, // St-Luc / Chandolin
     ],
     peaks: 'osm',
   },
   {
     id: 'oberwallis', name: 'Oberwallis', area: 'Valais',
-    maxLiftAlt: 3111, // Lauchernalp, Hockenhorngrat
     resorts: [
       { name: 'Leukerbad', lat: 46.3790, lon: 7.6267 },
       { name: 'Lauchernalp', lat: 46.4155, lon: 7.7739 },
@@ -71,7 +65,6 @@ export const regions = [
   },
   {
     id: 'gstaad-villars', name: 'Gstaad · Villars · Glacier 3000', area: 'Bern / Vaud',
-    maxLiftAlt: 2971, // Glacier 3000, Scex Rouge
     resorts: [
       { name: 'Gstaad', lat: 46.4750, lon: 7.2861 },
       { name: 'Villars-Gryon', lat: 46.2989, lon: 7.0547 },
@@ -81,20 +74,17 @@ export const regions = [
   },
   {
     id: 'verbier', name: 'Verbier', area: 'Valais',
-    maxLiftAlt: 3330, // Mont Fort
     resorts: [{ name: 'Verbier · 4 Vallées', lat: 46.0961, lon: 7.2286 }],
     peaks: 'osm',
   },
   {
     id: 'haslital', name: 'Haslital', area: 'Bern',
-    maxLiftAlt: 2250, // Hasliberg, Planplatten / Alpen tower
     resorts: [{ name: 'Meiringen-Hasliberg', lat: 46.7400, lon: 8.2200 }],
     peaks: 'osm',
   },
   {
     id: 'praettigau', name: 'Prättigau', area: 'Graubünden',
-    maxLiftAlt: 2260, // Fideriser Heuberge
-    resorts: [{ name: 'Fideriser Heuberge', lat: 46.9400, lon: 9.7600 }],
+    resorts: [{ name: 'Fideriser Heuberge', lat: 46.8720, lon: 9.7330 }],
     peaks: 'osm',
   },
 ];

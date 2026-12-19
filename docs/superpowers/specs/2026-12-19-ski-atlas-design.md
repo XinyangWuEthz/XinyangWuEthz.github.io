@@ -152,8 +152,10 @@ projection is a small local equirectangular one, so no `d3-geo`.
 1. **Input:** `data-raw/ski/garmin/fit/*.fit` (44 activities, 40 days, 2025/26 and
    2026/27 so far).
 2. **Parse:** lat/lon/altitude per record, plus session total descent.
-3. **Clean:** drop points with altitude above the highest lift station of their region
-   (config value) to remove barometer drift; e.g. a 3 830 m reading in Les 3 Vallées.
+3. **Altitude:** the watch's barometer can be offset by hundreds of metres for a whole
+   day (Les 3 Vallées read up to 3 830 m), so figures use terrain elevation sampled under
+   the track, not the watch altitude. Runs and lifts use only altitude *changes*, which the
+   offset does not affect.
 4. **Split runs from lifts** by climb rate: rising faster than 0.6 m/s over a ±8-point
    window is lift.
 5. **Assign regions** from a hand-kept config: resort → region, region name, personal
@@ -171,7 +173,7 @@ projection is a small local equirectangular one, so no `d3-geo`.
      `<img>` under an inline SVG overlay of tracks and labels, which keeps the HTML small
      (under 600 KB).
 8. **Figures:** days = distinct local dates; runs = descending segments; descent = sum of
-   session descent; highest = max cleaned altitude; seasons = Nov–Apr spans.
+   session descent; highest = max terrain elevation under the track; seasons = Nov–Apr spans.
 
 ## Site changes
 

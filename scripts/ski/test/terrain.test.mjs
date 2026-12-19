@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { elevationGrid, contourPaths, hillshadePng, terrainSvg } from '../terrain.mjs';
+import { elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid } from '../terrain.mjs';
 
 // 6 x 6 km around 46.0 N, 7.75 E
 const dLon = 3000 / (111320 * Math.cos(46 * Math.PI / 180)), dLat = 3000 / 110574;
@@ -47,4 +47,10 @@ test('terrain svg has viewBox, mask and contours', () => {
   assert.match(s, /viewBox="0 0 300 200"/);
   assert.match(s, /<mask/);
   assert.match(s, /stroke="#D0D0CA"/);
+});
+
+test('sampleGrid reads the cell under a point and NaN outside', () => {
+  const g = { w: 3, h: 2, data: Float32Array.from([1, 2, 3, 4, 5, 6]) };
+  assert.equal(sampleGrid(g, 2.4, 1.9), 6);
+  assert.ok(Number.isNaN(sampleGrid(g, 3.5, 0)));
 });
