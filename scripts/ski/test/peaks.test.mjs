@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickPeaks } from '../peaks.mjs';
+import { pickPeaks, labelSide, cacheCovers } from '../peaks.mjs';
 
 const frame = { w: 500, h: 400 };
 
@@ -42,4 +42,32 @@ test('drops a peak whose label would cover a kept peak label', () => {
     { name: 'Neighbour', alt: 3400, x: 250, y: 205 },
   ];
   assert.deepEqual(pickPeaks(c, frame, { pxPerUnit: 0.5 }).map(p => p.name), ['Long Peak Name']);
+});
+
+const small = { w: 286, h: 286 };
+
+test('label goes right when it fits, left near the right edge, below when neither side fits', () => {
+  assert.equal(labelSide({ name: 'Dom', x: 40, y: 143 }, small, 0.51), 'r');
+  assert.equal(labelSide({ name: 'Dom', x: 270, y: 143 }, small, 0.51), 'l');
+  assert.equal(labelSide({ name: 'Fideriser Heuberge', x: 143, y: 143 }, small, 0.51), 'b');
+  assert.equal(labelSide({ name: 'Fideriser Heuberge', x: 60, y: 143 }, small, 0.51), null);
+});
+
+test('a peak whose label fits nowhere in the panel is dropped; kept peaks carry their side', () => {
+  const c = [{ name: 'A Very Long Peak Name Indeed', alt: 3500, x: 70, y: 143 }, { name: 'Dom', alt: 3000, x: 200, y: 200 }];
+  const kept = pickPeaks(c, small, { pxPerUnit: 0.51, inset: 20 });
+  assert.deepEqual(kept.map(p => [p.name, p.side]), [['Dom', 'r']]);
+});
+
+test('a peak cache is reused only for frames inside the area it was fetched for', () => {
+  const cache = { bbox: { w: 7.0, e: 7.2, s: 46.0, n: 46.2 }, peaks: [] };
+  assert.equal(cacheCovers(cache, { w: 7.05, e: 7.15, s: 46.05, n: 46.15 }), true);
+  assert.equal(cacheCovers(cache, { w: 6.95, e: 7.15, s: 46.05, n: 46.15 }), false);
+  assert.equal(cacheCovers([{ name: 'legacy' }], { w: 7.05, e: 7.15, s: 46.05, n: 46.15 }), false);
+});
+
+test('near a side edge with no room beside it, the label hangs below and leans inward', () => {
+  // 19 characters ≈ 128 px, panel 146 px wide at 0.51 px/unit
+  assert.equal(labelSide({ name: 'Verbier · 4 Vallées', x: 45, y: 143 }, small, 0.51), 'br');
+  assert.equal(labelSide({ name: 'Verbier · 4 Vallées', x: 241, y: 143 }, small, 0.51), 'bl');
 });

@@ -1,5 +1,5 @@
 // Run/lift split by climb rate, path breaks on GPS gaps, run count.
-import { LIFT_CLIMB_MPS, LIFT_WINDOW, GAP_M, GAP_S, MIN_RUN_DROP_M } from './config.mjs';
+import { LIFT_CLIMB_MPS, LIFT_WINDOW, GAP_M, GAP_S, MIN_RUN_DROP_M, TRIM_M } from './config.mjs';
 
 export function haversineM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -23,7 +23,8 @@ export function splitRunsLifts(points, opts = {}) {
     const p = points[k], prev = points[k - 1];
     const gap = prev && (haversineM(prev, p) > gapM || p.t - prev.t > gapS);
     if (gap) { flush(); cur = [p]; curLift = isLift[k]; continue; }
-    if (isLift[k] !== curLift) { flush(); cur = prev ? [prev, p] : [p]; curLift = isLift[k]; continue; }
+    // no shared boundary point: segments cannot be chained back into one day's trail
+    if (isLift[k] !== curLift) { flush(); cur = [p]; curLift = isLift[k]; continue; }
     cur.push(p);
   }
   flush();
@@ -32,4 +33,12 @@ export function splitRunsLifts(points, opts = {}) {
 
 export function countRuns(runs, minDrop = MIN_RUN_DROP_M) {
   return runs.filter(s => s[0].alt - s[s.length - 1].alt >= minDrop).length;
+}
+
+// Drop the first and last `metres` of a day's track, so it never starts or ends at a lodging.
+export function trimEnds(points, metres = TRIM_M) {
+  const from = [0];
+  for (let k = 1; k < points.length; k++) from.push(from[k - 1] + haversineM(points[k - 1], points[k]));
+  const total = from[from.length - 1];
+  return points.filter((_, k) => from[k] >= metres && total - from[k] >= metres);
 }

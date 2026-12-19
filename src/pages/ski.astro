@@ -37,8 +37,10 @@ const since = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en-GB", { month: "
 
     <p class="colophon">
       Tracks from a Garmin watch, resort-skiing activities only; lifts separated from runs by climbing rate.
-      Contours every 50 m from AWS Terrain Tiles. Exact times and positions are left out on purpose: the
-      lines are simplified and nothing here says where I was on a given day.
+      Contours every 50 m from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using Copernicus
+      data) and other public sources. Peak names © OpenStreetMap contributors, ODbL. Exact times and positions
+      are left out on purpose: the lines are simplified, the ends of each day are cut off, and nothing here says
+      where I was on a given day.
     </p>
   </main>
 </BaseLayout>

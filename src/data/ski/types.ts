@@ -1,13 +1,15 @@
 // Shape of src/data/ski/atlas.json, written by scripts/ski/build.mjs.
+/** Where a label sits relative to its symbol: right, left, below (centred, running right, running left). */
+export type Side = "r" | "l" | "b" | "br" | "bl";
+
 export type Panel = {
   id: string;
   w: number;
   h: number;
   terrain: string;
-  runs: string[];
-  lifts: string[];
-  peaks: { name: string; alt: number; x: number; y: number }[];
-  resorts: { name: string; x: number; y: number }[];
+  tracks: string;
+  peaks: { name: string; alt: number; x: number; y: number; side: Side }[];
+  resorts: { name: string; x: number; y: number; side: Side }[];
 };
 
 export type Region = {

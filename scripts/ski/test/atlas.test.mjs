@@ -43,3 +43,21 @@ test('every panel has a terrain file under 1.5 MB', () => {
     assert.ok(fs.statSync(`public${p.terrain}`).size < 1.5e6, p.id);
   }
 });
+
+test('tracks live in per-panel files, not in the page data', () => {
+  for (const r of atlas.regions) for (const p of r.panels) {
+    assert.equal(p.runs, undefined, p.id);
+    assert.ok(fs.statSync(`public${p.tracks}`).size > 0, p.id);
+  }
+});
+
+test('track paths are in sorted order, not in the order they were skied', () => {
+  for (const r of atlas.regions) for (const p of r.panels) {
+    const ds = [...fs.readFileSync(`public${p.tracks}`, 'utf8').matchAll(/<path d="([^"]+)"/g)].map(m => m[1]);
+    const runs = ds; // runs and lifts are each sorted inside their own group
+    const groups = fs.readFileSync(`public${p.tracks}`, 'utf8').split(/<g class="(?:runs|lifts)"/).slice(1)
+      .map(g => [...g.matchAll(/<path d="([^"]+)"/g)].map(m => m[1]));
+    assert.ok(runs.length > 0, p.id);
+    for (const g of groups) assert.deepEqual(g, [...g].sort(), p.id);
+  }
+});

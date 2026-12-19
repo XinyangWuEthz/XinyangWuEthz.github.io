@@ -6,22 +6,22 @@ import path from 'node:path';
 import { regions as REGIONS } from './config.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
-import { splitRunsLifts, countRuns } from './segments.mjs';
+import { splitRunsLifts, countRuns, trimEnds } from './segments.mjs';
 import { localDate, summarise, toRoman } from './stats.mjs';
 import { framePanels } from './panels.mjs';
 import { makeProjection } from './project.mjs';
-import { toPathD } from './paths.mjs';
+import { toPathD, tracksSvg } from './paths.mjs';
 import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid } from './terrain.mjs';
-import { fetchOsmPeaks, pickPeaks } from './peaks.mjs';
+import { fetchOsmPeaks, pickPeaks, labelSide } from './peaks.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
 const FIT_DIR = arg('--fit', 'data-raw/ski/garmin/fit');
 const TILE_DIR = arg('--tiles', 'data-raw/ski/tiles');
-const OSM_DIR = 'data-raw/ski/osm';
+const OSM_DIR = 'scripts/ski/osm-peaks'; // public OSM data, committed so re-runs need no network
 const CHECK = process.argv.includes('--check');
 const OUT_JSON = 'src/data/ski/atlas.json';
 const OUT_TERRAIN = 'public/ski';
-const TRACK_STEP = 1; // map units (~28 m) between kept track points; keeps the page under 600 KB
+const TRACK_STEP = 1; // map units (~28 m) between kept track points
 
 // 1. read, assign, split
 const acts = [];
@@ -29,7 +29,7 @@ for (const f of fs.readdirSync(FIT_DIR).filter(f => f.endsWith('.fit')).sort()) 
   const a = await readActivity(path.join(FIT_DIR, f));
   if (!a) { console.log(`skip ${f}: no GPS points`); continue; }
   const { regionId, resort } = assignResort(a.id, a.points, REGIONS);
-  const points = a.points;
+  const points = trimEnds(a.points);
   const { runs, lifts } = splitRunsLifts(points);
   acts.push({
     id: a.id, regionId, resort, points, runs, lifts,
@@ -78,10 +78,14 @@ for (const region of REGIONS) {
       catch (e) { console.warn(`warn ${id}: no peak labels this run (${e.message.slice(0, 80)}); rerun later to add them`); peakSource = []; }
     }
     const peakXY = peakSource.map(p => { const [x, y] = xy(p); return { name: p.name, alt: p.alt, x: r1(x), y: r1(y) }; });
-    panels.push({
-      id, w: grid.w, h: grid.h, terrain: `/ski/${id}.terrain.svg`,
+    fs.writeFileSync(`${OUT_TERRAIN}/${id}.tracks.svg`, tracksSvg({
+      w: grid.w, h: grid.h,
       runs: panelActs.flatMap(a => a.runs.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
       lifts: panelActs.flatMap(a => a.lifts.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
+    }));
+    panels.push({
+      id, w: grid.w, h: grid.h, terrain: `/ski/${id}.terrain.svg`,
+      tracks: `/ski/${id}.tracks.svg`,
       peakCandidates: peakXY, fixedPeaks: region.peaks !== 'osm', // picked in step 3, once the scale is known
       resorts: region.resorts.filter(r => resortNames.includes(r.name))
         .map(r => { const [x, y] = xy(r); return { name: r.name, x: r1(x), y: r1(y) }; })
@@ -104,10 +108,13 @@ const total = summarise(allDays);
 const maxPanelW = Math.max(...out.flatMap(r => r.panels.map(p => p.w)));
 const PHONE_PX_PER_UNIT = 335 / maxPanelW;
 for (const r of out) for (const p of r.panels) {
+  // resorts always keep their label; 'b' (below) is the fallback when no side fits
+  for (const res of p.resorts) res.side = labelSide(res, p, PHONE_PX_PER_UNIT) ?? 'b';
   const opts = { avoid: p.resorts, pxPerUnit: PHONE_PX_PER_UNIT };
   p.peaks = p.fixedPeaks
     ? pickPeaks(p.peakCandidates, p, { ...opts, max: 5, inset: 20, minSpacing: 0 })
     : pickPeaks(p.peakCandidates, p, opts);
+  if (!p.peaks.length) console.warn(`summary: ${p.id} has no peak labels`);
   delete p.peakCandidates; delete p.fixedPeaks;
 }
 const atlas = {

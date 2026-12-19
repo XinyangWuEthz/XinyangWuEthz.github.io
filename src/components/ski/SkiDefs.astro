@@ -1,16 +1,8 @@
 ---
-// Shared SVG filters (ink for runs) and the page-wide paper grain.
+// The page-wide paper grain (the ink filter for runs lives inside each tracks SVG).
 ---
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <filter id="ski-ink" x="-2%" y="-2%" width="104%" height="104%">
-      <feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="2" seed="3" result="n" />
-      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="d" />
-      <feGaussianBlur in="d" stdDeviation=".35" result="b" />
-      <feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="2" seed="21" result="v" />
-      <feColorMatrix in="v" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.1 1.45" result="va" />
-      <feComposite in="b" in2="va" operator="in" />
-    </filter>
     <filter id="ski-grain" x="0" y="0" width="100%" height="100%">
       <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" seed="4" result="g" />
       <feColorMatrix in="g" type="matrix" values="0 0 0 0 .3  0 0 0 0 .3  0 0 0 0 .28  0 0 0 .16 -.02" result="ga" />

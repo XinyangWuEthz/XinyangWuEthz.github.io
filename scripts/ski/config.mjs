@@ -11,16 +11,20 @@ export const LIFT_WINDOW = 8;          // points either side
 export const MIN_RUN_DROP_M = 30;
 export const GAP_M = 200;
 export const GAP_S = 60;
-export const MAX_RESORT_KM = 15;
+export const TRIM_M = 300;          // trimmed from both ends of every day before drawing
+// A day belongs to its nearest resort only if 80% of its track lies within that resort's radius
+// (radiusKm, default 5 km; set from the measured spread of the real days plus ~1.5 km).
+export const DEFAULT_RESORT_KM = 5;
+export const RESORT_SHARE = 0.8;
 
 // peaks: explicit list (Region I, mockup) or 'osm' = highest named OSM peaks inside each panel.
 export const regions = [
   {
     id: 'mattertal-saastal', name: 'Mattertal & Saastal', area: 'Valais / Valle d’Aosta',
     resorts: [
-      { name: 'Zermatt', lat: 46.0207, lon: 7.7491 },          // mockup
-      { name: 'Saas-Fee', lat: 46.1081, lon: 7.9277 },         // mockup
-      { name: 'Breuil-Cervinia', lat: 45.9336, lon: 7.6297 },  // mockup
+      { name: 'Zermatt', lat: 46.0207, lon: 7.7491, radiusKm: 6.5 },          // mockup
+      { name: 'Saas-Fee', lat: 46.1081, lon: 7.9277, radiusKm: 7.5 },         // mockup
+      { name: 'Breuil-Cervinia', lat: 45.9336, lon: 7.6297, radiusKm: 9 },  // mockup
     ],
     peaks: [ // mockup
       { name: 'Matterhorn', alt: 4478, lat: 45.9764, lon: 7.6586 },
@@ -35,22 +39,22 @@ export const regions = [
     resorts: [
       { name: 'Patscherkofel', lat: 47.2306, lon: 11.4103 },
       { name: 'Glungezer', lat: 47.2531, lon: 11.5317 },
-      { name: 'Axamer Lizum', lat: 47.1953, lon: 11.3011 },
+      { name: 'Axamer Lizum', lat: 47.1953, lon: 11.3011, radiusKm: 4 },
       { name: 'Stubai Glacier', lat: 46.9960, lon: 11.1200 },
     ],
     peaks: 'osm',
   },
   {
     id: 'trois-vallees', name: 'Les 3 Vallées', area: 'Savoie, France',
-    resorts: [{ name: 'Les 3 Vallées', lat: 45.3726, lon: 6.5845 }],
+    resorts: [{ name: 'Les 3 Vallées', lat: 45.3726, lon: 6.5845, radiusKm: 12 }],
     peaks: 'osm',
   },
   {
     id: 'anniviers', name: 'Val d’Anniviers', area: 'Valais',
     resorts: [
-      { name: 'Grimentz', lat: 46.1797, lon: 7.5761 },
-      { name: 'Zinal', lat: 46.1500, lon: 7.5920 },            // Sorebois, where Zinal's pistes are
-      { name: 'Sierre-Anniviers', lat: 46.2192, lon: 7.5975 }, // St-Luc / Chandolin
+      { name: 'Grimentz', lat: 46.1797, lon: 7.5761, radiusKm: 6 },
+      { name: 'Zinal', lat: 46.1500, lon: 7.5920, radiusKm: 7 },            // Sorebois, where Zinal's pistes are
+      { name: 'Sierre-Anniviers', lat: 46.2192, lon: 7.5975, radiusKm: 6 }, // St-Luc / Chandolin
     ],
     peaks: 'osm',
   },
@@ -59,14 +63,14 @@ export const regions = [
     resorts: [
       { name: 'Leukerbad', lat: 46.3790, lon: 7.6267 },
       { name: 'Lauchernalp', lat: 46.4155, lon: 7.7739 },
-      { name: 'Belalp', lat: 46.3712, lon: 7.9688 },
+      { name: 'Belalp', lat: 46.3712, lon: 7.9688, radiusKm: 4 },
     ],
     peaks: 'osm',
   },
   {
     id: 'gstaad-villars', name: 'Gstaad · Villars · Glacier 3000', area: 'Bern / Vaud',
     resorts: [
-      { name: 'Gstaad', lat: 46.4750, lon: 7.2861 },
+      { name: 'Gstaad', lat: 46.4750, lon: 7.2861, radiusKm: 11 },
       { name: 'Villars-Gryon', lat: 46.2989, lon: 7.0547 },
       { name: 'Glacier 3000', lat: 46.3251, lon: 7.2075 },
     ],
@@ -74,12 +78,12 @@ export const regions = [
   },
   {
     id: 'verbier', name: 'Verbier', area: 'Valais',
-    resorts: [{ name: 'Verbier · 4 Vallées', lat: 46.0961, lon: 7.2286 }],
+    resorts: [{ name: 'Verbier · 4 Vallées', lat: 46.0961, lon: 7.2286, radiusKm: 10 }],
     peaks: 'osm',
   },
   {
     id: 'haslital', name: 'Haslital', area: 'Bern',
-    resorts: [{ name: 'Meiringen-Hasliberg', lat: 46.7400, lon: 8.2200 }],
+    resorts: [{ name: 'Meiringen-Hasliberg', lat: 46.7400, lon: 8.2200, radiusKm: 8.5 }],
     peaks: 'osm',
   },
   {

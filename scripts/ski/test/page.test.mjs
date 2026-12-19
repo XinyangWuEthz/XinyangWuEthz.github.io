@@ -17,3 +17,9 @@ test('page weight', () => assert.ok(Buffer.byteLength(html) <= 600_000, `${Buffe
 test('footer links to it from the homepage', () => assert.match(home, /href="\/ski\/"/));
 
 test('not in the header nav', () => assert.doesNotMatch(home.match(/<header[\s\S]*?<\/header>/)[0], /\/ski\//));
+
+test('credits OpenStreetMap and the terrain sources', () => {
+  assert.match(html, /OpenStreetMap contributors/);
+  assert.match(html, /ODbL/);
+  assert.match(html, /Copernicus/);
+});
