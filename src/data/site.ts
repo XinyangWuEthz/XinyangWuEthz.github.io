@@ -7,7 +7,7 @@ export const site = {
   analytics: {
     productionHost: "xinyangwuethz.github.io",
     // GoatCounter site code, the "code" in https://code.goatcounter.com. Empty disables it.
-    goatcounter: ""
+    goatcounter: "xinyangwu"
   },
   links: {
     projects: "#featured",
