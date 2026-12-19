@@ -4,15 +4,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { regions as REGIONS, OVERVIEW_CITIES, LOCATOR, DETAIL } from './config.mjs';
-import { OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PHONE_LINE, PANEL_FADE, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
+import { OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PANEL_FADE, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
 import { splitRunsLifts, countRuns, trimEnds } from '../../src/lib/atlas/segments.mjs';
 import { localDate, summarise, toRoman } from './stats.mjs';
 import { framePanels } from '../../src/lib/atlas/panels.mjs';
 import { makeProjection } from '../../src/lib/atlas/project.mjs';
-import { toPathD, tracksSvg } from '../../src/lib/atlas/paths.mjs';
-import { elevationGrid, contourPaths, hillshade, terrainSvg, sampleGrid, landPath } from '../../src/lib/atlas/terrain.mjs';
+import { LIFT_LAYER, runLayer } from '../../src/lib/atlas/lines.mjs';
+import { renderMap } from '../../src/lib/atlas/render.mjs';
+import { elevationGrid, sampleGrid, landPath } from '../../src/lib/atlas/terrain.mjs';
 import { ensureTiles, diskTiles, pngDataUrl } from './tiles.mjs';
 import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../../src/lib/atlas/overview.mjs';
 import { fetchOsmPeaks } from './peaks.mjs';
@@ -57,13 +58,19 @@ fs.mkdirSync(OUT_TERRAIN, { recursive: true });
 fs.mkdirSync(OSM_DIR, { recursive: true });
 
 const r1 = v => Math.round(v * 10) / 10;
-// Writes <name>.terrain.svg and a phone version <name>.terrain-m.svg with wider contour spacing.
-function writeTerrain(name, grid, { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }) {
-  const shadeHref = pngDataUrl(hillshade(grid, exaggerate));
-  for (const [file, s, line] of [[`${name}.terrain.svg`, step, undefined], [`${name}.terrain-m.svg`, phoneStep, PHONE_LINE]]) {
-    fs.writeFileSync(`${OUT_TERRAIN}/${file}`, terrainSvg({ w: grid.w, h: grid.h, contours: contourPaths(grid, s, minStep), shadeHref, shadeOpacity, fade, line }));
-  }
-  return { terrain: `/ski/${name}.terrain.svg`, terrainPhone: `/ski/${name}.terrain-m.svg` };
+// One map through renderMap, from tiles on disk.
+const renderFromDisk = opts => renderMap({ ...opts, getTile: diskTiles(TILE_DIR, opts.zoom ?? 12), encodePng: pngDataUrl });
+// The day tracks as line sets: dotted lifts under inked runs (lifts left empty on the small-scale maps).
+const trackSets = (days, { lifts = true, runWidth, runOpacity, minStep }) => [
+  { ...LIFT_LAYER, minStep, lines: lifts ? days.flatMap(a => a.lifts) : [] },
+  { ...runLayer(runWidth, runOpacity), minStep, lines: days.flatMap(a => a.runs) },
+];
+// Writes <name>.terrain.svg, its phone version <name>.terrain-m.svg (wider contour spacing) and <name>.tracks.svg.
+function writeMap(name, map) {
+  fs.writeFileSync(`${OUT_TERRAIN}/${name}.terrain.svg`, map.terrainSvg);
+  fs.writeFileSync(`${OUT_TERRAIN}/${name}.terrain-m.svg`, map.terrainPhoneSvg);
+  fs.writeFileSync(`${OUT_TERRAIN}/${name}.tracks.svg`, map.linesSvg);
+  return { terrain: `/ski/${name}.terrain.svg`, terrainPhone: `/ski/${name}.terrain-m.svg`, tracks: `/ski/${name}.tracks.svg` };
 }
 const out = [];
 for (const region of REGIONS) {
@@ -76,14 +83,17 @@ for (const region of REGIONS) {
   let largestGrid;
   for (const [k, frame] of frames.entries()) {
     const id = `${region.id}-${k + 1}`;
-    const proj = makeProjection({ lat: frame.n, lon: frame.w });
+    const panelActs = ra.filter(a => frame.resorts.includes(a.resort));
     await ensureTiles(frame, TILE_DIR);
-    const grid = elevationGrid(frame, diskTiles(TILE_DIR, 12));
+    const map = await renderFromDisk({
+      frame, terrain: { step: CONTOUR_STEP, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE },
+      lineSets: trackSets(panelActs, { minStep: TRACK_STEP }),
+    });
+    const { grid, proj } = map;
     if (!largestGrid || grid.data.length > largestGrid.data.length) largestGrid = grid;
-    const terrainFiles = writeTerrain(id, grid, { step: CONTOUR_STEP, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE });
+    const mapFiles = writeMap(id, map);
     const xy = p => proj.toXY(p.lon, p.lat);
     const inFrame = ([x, y]) => x >= 0 && y >= 0 && x <= grid.w && y <= grid.h;
-    const panelActs = ra.filter(a => frame.resorts.includes(a.resort));
     for (const a of panelActs) {
       let highest = -Infinity;
       for (const point of a.points) {
@@ -99,14 +109,8 @@ for (const region of REGIONS) {
       catch (e) { console.warn(`warn ${id}: no peak labels this run (${e.message.slice(0, 80)}); rerun later to add them`); peakSource = []; }
     }
     const peakXY = peakSource.map(p => { const [x, y] = xy(p); return { name: p.name, alt: p.alt, x: r1(x), y: r1(y) }; });
-    fs.writeFileSync(`${OUT_TERRAIN}/${id}.tracks.svg`, tracksSvg({
-      w: grid.w, h: grid.h,
-      runs: panelActs.flatMap(a => a.runs.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
-      lifts: panelActs.flatMap(a => a.lifts.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
-    }));
     panels.push({
-      id, w: grid.w, h: grid.h, ...terrainFiles,
-      tracks: `/ski/${id}.tracks.svg`,
+      id, w: grid.w, h: grid.h, ...mapFiles,
       peakCandidates: peakXY, fixedPeaks: region.peaks !== 'osm', // picked in step 3, once the scale is known
       resorts: region.resorts.filter(r => resortNames.includes(r.name))
         .map(r => { const [x, y] = xy(r); return { name: r.name, x: r1(x), y: r1(y) }; })
@@ -149,15 +153,15 @@ for (const r of out) for (const p of r.panels) {
 }
 // 4. overview of the whole Alps, plus a Europe locator showing where it sits
 const ovFrame = overviewFrame(acts.flatMap(a => a.points), OVERVIEW_PAD);
-const ovProj = makeProjection({ lat: ovFrame.n, lon: ovFrame.w }, OVERVIEW_M_PER_UNIT, (ovFrame.n + ovFrame.s) / 2);
 await ensureTiles(ovFrame, TILE_DIR, 8);
-const ovGrid = elevationGrid(ovFrame, diskTiles(TILE_DIR, 8), 8, { mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2 });
-const ovTerrain = writeTerrain('overview', ovGrid, { step: OVERVIEW_CONTOUR_STEP, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE });
+const ovMap = await renderFromDisk({
+  frame: ovFrame, mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2, zoom: 8,
+  terrain: { step: OVERVIEW_CONTOUR_STEP, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE },
+  lineSets: trackSets(acts, { lifts: false, runWidth: 2.2, runOpacity: 0.45, minStep: 1 }),
+});
+const { grid: ovGrid, proj: ovProj } = ovMap;
+const ovFiles = writeMap('overview', ovMap);
 const ovXY = p => ovProj.toXY(p.lon, p.lat);
-fs.writeFileSync(`${OUT_TERRAIN}/overview.tracks.svg`, tracksSvg({
-  w: ovGrid.w, h: ovGrid.h, lifts: [], runWidth: 2.2, runOpacity: 0.45,
-  runs: acts.flatMap(a => a.runs.map(s => toPathD(s.map(ovXY), 1))).filter(Boolean),
-}));
 const OV_PHONE = 335 / ovGrid.w;
 const visited = new Set(acts.map(a => a.resort));
 const ovResorts = REGIONS.flatMap(r => r.resorts).filter(r => visited.has(r.name))
@@ -192,15 +196,15 @@ fs.writeFileSync(`${OUT_TERRAIN}/locator.svg`,
 const detActs = acts.filter(a => DETAIL.regions.includes(a.regionId));
 const detFrame = overviewFrame(detActs.flatMap(a => a.points), DETAIL.pad);
 const detRef = (detFrame.n + detFrame.s) / 2;
-const detProj = makeProjection({ lat: detFrame.n, lon: detFrame.w }, DETAIL.mPerUnit, detRef);
 await ensureTiles(detFrame, TILE_DIR, DETAIL.zoom);
-const detGrid = elevationGrid(detFrame, diskTiles(TILE_DIR, DETAIL.zoom), DETAIL.zoom, { mPerUnit: DETAIL.mPerUnit, refLat: detRef });
-const detTerrain = writeTerrain(DETAIL.id, detGrid, { step: DETAIL.contourStep, phoneStep: PHONE_CONTOUR.detail, minStep: 4, exaggerate: 3, shadeOpacity: 0.08, fade: DETAIL.fade });
+const detMap = await renderFromDisk({
+  frame: detFrame, mPerUnit: DETAIL.mPerUnit, refLat: detRef, zoom: DETAIL.zoom,
+  terrain: { step: DETAIL.contourStep, phoneStep: PHONE_CONTOUR.detail, minStep: 4, exaggerate: 3, shadeOpacity: 0.08, fade: DETAIL.fade },
+  lineSets: trackSets(detActs, { lifts: false, runWidth: 1.6, runOpacity: 0.35, minStep: 1 }),
+});
+const { grid: detGrid, proj: detProj } = detMap;
+const detFiles = writeMap(DETAIL.id, detMap);
 const detXY = p => detProj.toXY(p.lon, p.lat);
-fs.writeFileSync(`${OUT_TERRAIN}/${DETAIL.id}.tracks.svg`, tracksSvg({
-  w: detGrid.w, h: detGrid.h, lifts: [], runWidth: 1.6, runOpacity: 0.35,
-  runs: detActs.flatMap(a => a.runs.map(s => toPathD(s.map(detXY), 1))).filter(Boolean),
-}));
 // labels that fit at the narrowest desktop width are always shown; the rest appear on hover or tap
 const DET_PX = DETAIL.labelPx / detGrid.w;
 const detVisited = new Set(detActs.map(a => a.resort));
@@ -217,7 +221,7 @@ const atlas = {
   totals: mapTotals(acts),
   overview: {
     w: ovGrid.w, h: ovGrid.h, mPerUnit: OVERVIEW_M_PER_UNIT, locatorAspect: r1(locGrid.w / locGrid.h * 100) / 100,
-    ...ovTerrain, tracks: '/ski/overview.tracks.svg', locator: '/ski/locator.svg',
+    ...ovFiles, locator: '/ski/locator.svg',
     regions: ovRegionsDesk.map(({ id, numeral, x, y }, k) => ({ id, numeral, x, y, mx: ovRegions[k].x, my: ovRegions[k].y })),
     resorts: ovResorts, cities: ovCities,
     detailBox: { x: r1(dbx0), y: r1(dby0), w: r1(dbx1 - dbx0), h: r1(dby1 - dby0) },
@@ -226,7 +230,7 @@ const atlas = {
     id: DETAIL.id, name: DETAIL.name, regions: DETAIL.regions.filter(id => out.some(r => r.id === id)),
     totals: mapTotals(detActs),
     w: detGrid.w, h: detGrid.h, mPerUnit: DETAIL.mPerUnit, labelPxPerUnit: r1(DET_PX * 1000) / 1000, phonePxPerUnit: r1(DET_PHONE * 1000) / 1000,
-    ...detTerrain, tracks: `/ski/${DETAIL.id}.tracks.svg`, resorts: detResorts,
+    ...detFiles, resorts: detResorts,
   },
   regions: out.map(({ id, numeral, name, area, resorts, stats, panels }) => ({ id, numeral, name, area, resorts, stats, panels })),
 };
