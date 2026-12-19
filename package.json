@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
-    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview"
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
+    "ski:build": "node scripts/ski/build.mjs",
+    "test:ski": "node --test scripts/ski/test/"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.4",
@@ -14,6 +16,9 @@
   },
   "devDependencies": {
     "autoprefixer": "^10.4.20",
+    "d3-contour": "^4.0.3",
+    "fit-file-parser": "^7.1.0",
+    "pngjs": "^7.0.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3"
