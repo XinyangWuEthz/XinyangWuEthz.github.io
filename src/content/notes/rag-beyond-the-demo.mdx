@@ -6,6 +6,16 @@ tags: ["RAG", "LLM", "Embeddings", "Evaluation"]
 devto: "https://dev.to/xinyangwuethz/rag-beyond-the-demo-pipeline-citations-evaluation-and-when-not-to-bother-3hoc"
 ---
 
+<div class="-mx-5 sm:mx-0">
+  <img
+    src="/notes/rag-retrieved-and-cited.webp"
+    alt="What is never retrieved can never be cited."
+    width="2172"
+    height="724"
+    fetchpriority="high"
+  />
+</div>
+
 ## What RAG buys you
 
 Retrieval-augmented generation has a one-sentence core: retrieve relevant documents first, put them in the prompt, and let the model answer from them. That single move addresses three structural weaknesses of an LLM on its own. **Hallucination** gets reduced, because the model is conditioned on real documents you supplied. It is reduced, not eliminated, since nothing forces the decoder to stay inside the retrieved context, which is why faithfulness evaluation shows up later in this post. **Stale or private knowledge** stops requiring retraining, because updating the system means swapping documents, not weights. And **context cost** stays under control, because you send the few relevant chunks instead of the whole corpus on every request.

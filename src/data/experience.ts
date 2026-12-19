@@ -74,24 +74,42 @@ export type Publication = {
   label: string;
   title: string;
   detail: string;
-  url?: string;
+  citation: string;
+  image: string;
+  alt: string;
+  url: string;
+  linkText: string;
 };
 
 export const publications: Publication[] = [
   {
-    label: "Paper, second author",
-    title: "Portable surrogate-free 4D MRI from standard fast multi-slice 2D MRI via implicit neural representations",
-    detail: "Under review at Medical Image Analysis (arXiv:2607.17906). I wrote the software and evaluation code.",
-    url: "https://ttlmh.github.io/simple-4d/"
+    label: "Paper · Second author",
+    title: "4D MRI reconstruction",
+    detail: "I wrote the software and evaluation code for SIMPLE-4D, which reconstructs breathing motion from standard 2D MRI slices.",
+    citation: "Portable surrogate-free 4D MRI from standard fast multi-slice 2D MRI via implicit neural representations (arXiv:2607.17906). Under review at Medical Image Analysis.",
+    image: "/research/simple-4d.webp",
+    alt: "Coronal and sagittal sections reconstructed at the same respiratory phase by SIMPLE-4D.",
+    url: "https://ttlmh.github.io/simple-4d/",
+    linkText: "View the reconstructions"
   },
   {
-    label: "Patent, first inventor",
-    title: "Gaussian Flow for Video Perception and Temporal Dataset Upsampling",
-    detail: "U.S. application 19/402,148, with EU and CN counterparts. From the Bosch work."
+    label: "Patent filing · First inventor",
+    title: "Gaussian Flow",
+    detail: "At Bosch, I used 3D Gaussians to estimate motion in video and fill in missing frames.",
+    citation: "Gaussian Flow for Video Perception and Temporal Dataset Upsampling. U.S. application 19/402,148, with EU and CN counterparts.",
+    image: "/research/gaussian-flow.webp",
+    alt: "Figure 3 of Bosch’s patent application, showing vehicles and motion on a street.",
+    url: "https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/20260154824#page=4",
+    linkText: "View the patent drawings"
   },
   {
-    label: "Patent, co-inventor",
-    title: "Cardiac MRI/CT Segmentation and Detection",
-    detail: "CN110363755A, with a first-author paper at BDCPS 2021."
+    label: "Paper · First author",
+    title: "Cardiac CT segmentation",
+    detail: "I used a level set method to trace the inner and outer boundaries of the left ventricle in CT scans.",
+    citation: "Cardiac CT segmentation based on distance regularized level set, BDCPS 2021. Related cardiac MRI work, co-inventor on CN110363755A.",
+    image: "/research/cardiac-ct.webp",
+    alt: "Two cardiac CT slices with the inner wall outlined in red and the outer wall in green.",
+    url: "https://arxiv.org/pdf/2107.11119",
+    linkText: "Read the paper"
   }
 ];

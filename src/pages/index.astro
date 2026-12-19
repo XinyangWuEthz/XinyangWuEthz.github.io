@@ -76,31 +76,40 @@ const recruiterInfo = {
       </div>
     </Section>
 
-    <Section
-      id="research"
-      eyebrow="Earlier research"
-      class="bg-[#f8f9fa]"
-    >
-      <p class="max-w-3xl leading-7 text-[#5f6368]">
-        Before LLMs I worked on medical imaging and 3D computer vision. That work is where I learned to
-        evaluate models when ground truth is thin.
-      </p>
-      <div class="mt-6 grid gap-x-10 md:grid-cols-3">
-        {publications.map((item) => (
-          <article class="border-t border-[#dadce0] py-6">
-            <p class="text-sm font-medium text-[#5f6368]">{item.label}</p>
-            <h3 class="mt-3 text-base font-medium leading-6 text-[#202124]">
-              {item.url ? (
-                <a class="hover:underline" href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
-              ) : (
-                item.title
-              )}
-            </h3>
-            <p class="mt-2 text-sm leading-6 text-[#5f6368]">{item.detail}</p>
-          </article>
-        ))}
+    <section id="research" aria-labelledby="research-heading" class="section-pad scroll-mt-6 border-b border-line bg-[#fafaf9]">
+      <div class="page-shell">
+        <div class="mb-8 grid gap-4 md:mb-11 md:grid-cols-2 md:items-center">
+          <h2 id="research-heading" class="text-3xl font-medium tracking-[-0.04em] text-[#14171e] sm:text-4xl lg:text-5xl">
+            Earlier research
+          </h2>
+          <p class="max-w-[486px] text-pretty text-[17px] leading-[1.48] text-[#505561] md:justify-self-end">
+            Medical imaging and 3D vision taught me how to evaluate models when ground truth is scarce.
+          </p>
+        </div>
+        <div class="grid gap-x-6 gap-y-10 md:grid-cols-3">
+          {publications.map((item, index) => (
+            <article class="flex min-w-0 flex-col border-t border-[#9da1aa]">
+              <p class="flex items-center justify-between gap-2 py-4 text-[13px] font-medium leading-tight text-[#42464e]">
+                <span class="tabular-nums text-[#153aaa]" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                {item.label}
+              </p>
+              <img class="h-auto w-full" src={item.image} alt={item.alt} width="700" height="414" loading="lazy" decoding="async" />
+              <h3 class="mt-5 text-[23px] font-medium leading-tight tracking-[-0.03em] text-[#14171e] md:text-[19px] lg:text-[23px]">
+                {item.title}
+              </h3>
+              <p class="mb-5 mt-2 text-pretty text-[15.5px] leading-[1.49] text-[#505561]">{item.detail}</p>
+              <a class="mt-auto inline-flex w-fit items-center gap-2 text-sm font-medium text-[#153aaa] underline-offset-4 hover:underline focus-visible:underline"
+                href={item.url} target="_blank" rel="noreferrer" title={item.citation}>
+                {item.linkText}<span class="sr-only"> for {item.title}</span>
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2">
+                  <path d="M2 12L12 2M3 2H12V11" />
+                </svg>
+              </a>
+            </article>
+          ))}
+        </div>
       </div>
-    </Section>
+    </section>
 
     <Section
       id="notes"
