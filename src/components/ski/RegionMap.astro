@@ -1,0 +1,128 @@
+---
+// One map panel: terrain image, track overlay (screen-constant strokes), HTML symbols and labels.
+import type { Panel } from "@data/ski/types";
+
+type Props = { panel: Panel; maxPanelW: number; label: string };
+const { panel, maxPanelW, label } = Astro.props;
+const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
+const leftSide = (x: number) => x > panel.w - 160;
+---
+<figure class="panel" style={`width:${pct(panel.w, maxPanelW)}`}>
+  <img src={panel.terrain} alt="" width={panel.w} height={panel.h} loading="lazy" decoding="async" />
+  <svg class="tracks" viewBox={`0 0 ${panel.w} ${panel.h}`} role="img" aria-label={label}>
+    <g class="lifts">{panel.lifts.map((d) => <path d={d}/>)}</g>
+    <g filter="url(#ski-ink)">
+      <g class="runs">{panel.runs.map((d) => <path d={d}/>)}</g>
+    </g>
+  </svg>
+  {panel.peaks.map((p) => (
+    <span class:list={["mark", "peak", { left: leftSide(p.x) }]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
+      <i aria-hidden="true"></i><b>{p.name}</b><small>{p.alt}</small>
+    </span>
+  ))}
+  {panel.resorts.map((r) => (
+    <span class:list={["mark", "resort", { left: leftSide(r.x) }]} style={`left:${pct(r.x, panel.w)};top:${pct(r.y, panel.h)}`}>
+      <i aria-hidden="true"></i><b>{r.name}</b>
+    </span>
+  ))}
+</figure>
+
+<style>
+  .panel {
+    position: relative;
+    margin: 0;
+    flex: none;
+  }
+  .panel img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .tracks {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .runs path,
+  .lifts path {
+    vector-effect: non-scaling-stroke;
+  }
+  .runs path {
+    fill: none;
+    stroke: #1237b0;
+    stroke-width: 2.8px;
+    stroke-opacity: 0.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .lifts path {
+    fill: none;
+    stroke: #9a9a95;
+    stroke-width: 1.25px;
+    stroke-dasharray: 0.1 5;
+    stroke-linecap: round;
+    stroke-opacity: 0.75;
+  }
+  .mark {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transform: translate(-7px, -50%);
+    color: #1b1d21;
+    font-size: 15px;
+    line-height: 1;
+    font-weight: 450;
+    pointer-events: none;
+  }
+  .mark.left {
+    flex-direction: row-reverse;
+    transform: translate(calc(-100% + 7px), -50%);
+  }
+  .mark i {
+    flex: none;
+    display: block;
+  }
+  .peak i {
+    width: 13px;
+    height: 11px;
+    background: #1b1d21;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .resort i {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #b43521;
+  }
+  .mark small {
+    font-size: 11.5px;
+    color: #9a9a95;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 767px) {
+    .mark {
+      font-size: 12px;
+      gap: 4px;
+      transform: translate(-5px, -50%);
+    }
+    .mark.left {
+      transform: translate(calc(-100% + 5px), -50%);
+    }
+    .peak i {
+      width: 9px;
+      height: 8px;
+    }
+    .resort i {
+      width: 9px;
+      height: 9px;
+    }
+    .mark small {
+      display: none;
+    }
+  }
+</style>

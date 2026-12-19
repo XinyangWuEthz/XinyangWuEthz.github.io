@@ -8,10 +8,12 @@ import "../styles/global.css";
 type Props = {
   title?: string;
   description?: string;
+  bodyClass?: string;
 };
 
 const title = Astro.props.title ?? site.title;
 const description = Astro.props.description ?? site.description;
+const bodyClass = Astro.props.bodyClass;
 const canonical = new URL(Astro.url.pathname, Astro.site ?? "https://XinyangWuEthz.github.io");
 ---
 
@@ -35,7 +37,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? "https://XinyangWuEt
     <title>{title}</title>
     <GoatCounter />
   </head>
-  <body>
+  <body class={bodyClass}>
     <Header />
     <slot />
     <Footer />

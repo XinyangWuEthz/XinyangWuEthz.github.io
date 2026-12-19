@@ -1,0 +1,209 @@
+---
+// One region: numeral, large title, rail (note, figures, key) and its map panels.
+import RegionMap from "./RegionMap.astro";
+import { fmt, M_PER_UNIT, type Region } from "@data/ski/types";
+
+type Props = { region: Region; maxPanelW: number; note?: { en: string; zh?: string } };
+const { region, maxPanelW, note } = Astro.props;
+const s = region.stats;
+const seasons = s.seasons.length > 1 ? `${s.seasons[0]} – ${s.seasons[s.seasons.length - 1].slice(2)}` : s.seasons[0];
+const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
+---
+<section class="region" data-region={region.id} aria-labelledby={`r-${region.id}`}>
+  <div class="num" aria-hidden="true">{region.numeral}</div>
+  <h2 id={`r-${region.id}`}>{region.name}</h2>
+  <p class="resorts">{region.resorts.join(" · ")}&nbsp; — &nbsp;{region.area}</p>
+
+  <aside class="rail">
+    {note && (
+      <div class="note">
+        <p lang="en">{note.en}</p>
+        {note.zh && <p class="zh" lang="zh">{note.zh}</p>}
+      </div>
+    )}
+    <dl class="stats">
+      <div><dt>Days</dt><dd>{s.days}</dd></div>
+      <div><dt>Runs</dt><dd>{s.runs}</dd></div>
+      <div><dt>Descent</dt><dd>{fmt(s.descent)}<small>m</small></dd></div>
+      <div><dt>Highest</dt><dd>{fmt(s.highest)}<small>m</small></dd></div>
+      <div><dt>Seasons</dt><dd class="seasons">{seasons}</dd></div>
+    </dl>
+    <div class="key" aria-hidden="true">
+      <div><span>1×</span><span class="ramp"></span><span>10×</span><span>same run</span></div>
+      <div><span class="lift"></span><span>lift</span></div>
+      <div><span class="dot"></span><span>resort</span></div>
+    </div>
+  </aside>
+
+  <div class="maps">
+    <div class="panels">
+      {region.panels.map((p) => <RegionMap panel={p} maxPanelW={maxPanelW} label={`Ski tracks, ${region.name}`} />)}
+    </div>
+    <div class="scale" aria-hidden="true"><i style={`width:${scalePct}`}></i><span>2 km</span></div>
+  </div>
+</section>
+
+<style>
+  .region {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    margin-top: 140px;
+  }
+  .num {
+    grid-column: 1 / 2;
+    font-family: "Fondamento", serif;
+    font-size: 22px;
+    line-height: 1;
+    padding-top: 14px;
+  }
+  h2 {
+    grid-column: 2 / 9;
+    margin: 0;
+    font-size: 84px;
+    line-height: 0.98;
+    font-weight: 400;
+    letter-spacing: -0.035em;
+  }
+  .resorts {
+    grid-column: 2 / 9;
+    margin: 18px 0 0;
+    color: #6e6f6b;
+    font-size: 14px;
+  }
+  .rail {
+    grid-column: 1 / 3;
+    grid-row: 4;
+    margin-top: 56px;
+    display: flex;
+    flex-direction: column;
+    gap: 56px;
+  }
+  .note p {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.5;
+    max-width: 22ch;
+  }
+  .note .zh {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: #6e6f6b;
+  }
+  .stats {
+    margin: 0;
+    display: grid;
+    row-gap: 18px;
+  }
+  .stats dt {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #6e6f6b;
+  }
+  .stats dd {
+    margin: 2px 0 0;
+    font-size: 26px;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats dd small {
+    font-size: 13px;
+    color: #6e6f6b;
+    letter-spacing: 0;
+    margin-left: 3px;
+  }
+  .stats .seasons {
+    font-size: 17px;
+    padding-top: 4px;
+  }
+  .key {
+    display: grid;
+    row-gap: 10px;
+    font-size: 11px;
+    color: #6e6f6b;
+  }
+  .key div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ramp {
+    width: 52px;
+    height: 4px;
+    background: linear-gradient(90deg, rgba(18, 55, 176, 0.28), rgba(18, 55, 176, 0.95));
+  }
+  .lift {
+    width: 52px;
+    border-top: 1.5px dotted #9a9a95;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #b43521;
+  }
+  .maps {
+    grid-column: 3 / -1;
+    grid-row: 4;
+    margin-top: 56px;
+  }
+  .panels {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px;
+  }
+  .scale {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+    font-size: 11px;
+    color: #6e6f6b;
+  }
+  .scale i {
+    display: block;
+    height: 4px;
+    border: 1px solid #1b1d21;
+    background: linear-gradient(90deg, #1b1d21 50%, transparent 50%);
+  }
+  @media (max-width: 1023px) {
+    h2 {
+      grid-column: 2 / -1;
+      font-size: 64px;
+    }
+    .resorts {
+      grid-column: 2 / -1;
+    }
+    .rail {
+      grid-column: 1 / 4;
+    }
+    .maps {
+      grid-column: 4 / -1;
+    }
+  }
+  @media (max-width: 767px) {
+    .region {
+      display: block;
+      margin-top: 96px;
+    }
+    .num {
+      padding: 0 0 12px;
+    }
+    h2 {
+      font-size: 48px;
+    }
+    .maps,
+    .rail {
+      margin-top: 32px;
+    }
+    .rail {
+      gap: 32px;
+    }
+    .stats {
+      grid-template-columns: 1fr 1fr;
+      column-gap: 16px;
+    }
+  }
+</style>

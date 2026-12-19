@@ -21,6 +21,7 @@ const OSM_DIR = 'data-raw/ski/osm';
 const CHECK = process.argv.includes('--check');
 const OUT_JSON = 'src/data/ski/atlas.json';
 const OUT_TERRAIN = 'public/ski';
+const TRACK_STEP = 1; // map units (~28 m) between kept track points; keeps the page under 600 KB
 
 // 1. read, assign, split
 const acts = [];
@@ -79,8 +80,8 @@ for (const region of REGIONS) {
     const peakXY = peakSource.map(p => { const [x, y] = xy(p); return { name: p.name, alt: p.alt, x: r1(x), y: r1(y) }; });
     panels.push({
       id, w: grid.w, h: grid.h, terrain: `/ski/${id}.terrain.svg`,
-      runs: panelActs.flatMap(a => a.runs.map(s => toPathD(s.map(xy)))).filter(Boolean),
-      lifts: panelActs.flatMap(a => a.lifts.map(s => toPathD(s.map(xy)))).filter(Boolean),
+      runs: panelActs.flatMap(a => a.runs.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
+      lifts: panelActs.flatMap(a => a.lifts.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
       peaks: region.peaks === 'osm' ? pickPeaks(peakXY, grid) : peakXY.filter(p => inFrame([p.x, p.y])),
       resorts: region.resorts.filter(r => resortNames.includes(r.name))
         .map(r => { const [x, y] = xy(r); return { name: r.name, x: r1(x), y: r1(y) }; })
