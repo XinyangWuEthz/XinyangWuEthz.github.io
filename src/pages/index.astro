@@ -25,12 +25,7 @@ const notes = featuredNoteSlugs
   .filter((note): note is (typeof allNotes)[number] => Boolean(note));
 
 const recruiterInfo = {
-  targetRoles: [
-    "Applied AI Engineer / AI Engineer",
-    "Software Engineer, AI Systems or AI Platform",
-    "ML Engineer, Evaluation",
-    "Software Engineer, Inference / ML Systems"
-  ],
+  focus: "I’m looking for a software engineering role building reliable LLM systems, from the tools an assistant calls to the services that run the model.",
   locations: "Zurich, Munich, London, Dublin, US. Open to relocation."
 };
 ---
@@ -42,22 +37,12 @@ const recruiterInfo = {
     <Section
       id="focus"
       eyebrow="Focus"
-      title="Reliable and efficient AI systems."
-      description="Two questions run through my work: does the AI system get the task right in real use, and how much compute does it take to get there. Evaluation is the part they share."
     >
-      <div class="grid gap-x-12 lg:grid-cols-2">
+      <div class="grid gap-8 lg:grid-cols-2">
         {threads.map((thread) => (
           <article class="border-t-2 border-[#202124] pt-6">
             <h3 class="text-2xl font-medium text-[#202124]">{thread.name}</h3>
             <p class="mt-3 leading-7 text-[#5f6368]">{thread.question}</p>
-            <div class="mt-4">
-              {thread.areas.map((area) => (
-                <div class="border-t border-[#dadce0] py-5">
-                  <h4 class="text-base font-medium text-[#202124]">{area.title}</h4>
-                  <p class="mt-2 text-sm leading-6 text-[#5f6368]">{area.body}</p>
-                </div>
-              ))}
-            </div>
           </article>
         ))}
       </div>
@@ -144,10 +129,8 @@ const recruiterInfo = {
     >
       <div class="grid border-y border-[#dadce0] lg:grid-cols-2 lg:divide-x lg:divide-[#dadce0]">
         <article class="border-b border-[#dadce0] py-7 lg:border-b-0 lg:pr-8">
-          <h3 class="text-lg font-medium text-[#202124]">Roles I'm looking at</h3>
-          <ul class="mt-5 grid gap-3 pl-5 text-sm leading-6 text-slate-700">
-            {recruiterInfo.targetRoles.map((role) => <li class="list-disc marker:text-[#5f6368]">{role}</li>)}
-          </ul>
+          <h3 class="text-lg font-medium text-[#202124]">What I’m looking for</h3>
+          <p class="mt-5 leading-7 text-[#5f6368]">{recruiterInfo.focus}</p>
         </article>
         <article class="py-7 lg:pl-8">
           <h3 class="text-lg font-medium text-[#202124]">Locations</h3>

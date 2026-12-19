@@ -14,32 +14,15 @@ export type Project = {
 
 export const projects: Project[] = [
   {
-    title: "Hiring LLM audit: post-training and serving on GH200",
-    status: "NVIDIA GTC 2027 poster, submitted",
+    title: "How a lab assistant chooses the right evidence",
+    status: "Internal deployment",
     subtitle:
-      "Does a 9B model change its hiring decision when only the candidate's identity changes, and which post-training method fixes that? A study run end to end on one 4×GH200 node.",
+      "When a scientist asks how to change an instrument setting, a relevant paper can still be the wrong source.",
     bullets: [
-      "On 300 held-out CVs at a matched 36.9% hire rate, SFT cut identity-driven decision flips from 24.9% to 2.2%. DPO, GRPO and self-distillation added no detectable gain over SFT across three seeds.",
-      "Matched-operating-point evaluation with bootstrap intervals showed that an apparent 1.6 pp DPO gain came from a stricter model.",
-      "About 1M vLLM samples in under an hour, 7.3× faster than Hugging Face generation, with a 122B judge sharded across 4 GPUs.",
-      "Found that vLLM's LoRA path agreed with Hugging Face on only 38-83% of decisions and that bf16 merges kept 58% of an RL update, so adapters are merged in fp32 before serving."
-    ],
-    tags: ["Qwen3.5-9B", "LoRA", "SFT / DPO / GRPO", "vLLM", "PyTorch DDP", "Slurm", "GH200", "LLM Evaluation"],
-    links: [
-      { label: "Results", url: "https://xinyangwuethz.github.io/hiring-audit-results/" },
-      { label: "GitHub", url: "https://github.com/XinyangWuEthz/hiring_bias_mitigation_at" },
-      { label: "Dataset", url: "https://huggingface.co/datasets/Stereotypes-in-LLMs/hiring-bias-mitigation-v3" }
-    ]
-  },
-  {
-    title: "Evaluation for a production scientific assistant",
-    subtitle:
-      "The checks that decide whether a change to a grounded LLM assistant for scientists can ship.",
-    bullets: [
-      "A 33-case routing and retrieval suite, 12 cases expert-reviewed with content-hash-pinned evidence, enforced by 19 deterministic CI gates on every change.",
-      "A 13-query ablation showed a retrieval policy cut wrong-technology sources from 7 queries to 0, at a measured recall cost.",
-      "Blind multi-rater panels with two biologists and one R&D colleague: 78.6% raw agreement hid a Krippendorff α of 0.593, and usefulness (0.736) lagged groundedness (0.908).",
-      "A one-month pilot with 15 invited colleagues gave the evidence for wider internal rollout."
+      "I built the Python service that routes questions and separates instructions from scientific context.",
+      "I split a 33-case evaluation into 19 deterministic CI checks and 14 diagnostic cases to investigate separately.",
+      "In a 13-query offline comparison, the retrieval policy reduced the number of queries returning sources for the wrong technology from 7 to 0, at the cost of lower recall.",
+      "I ran blind reviews with domain experts. They agreed more on whether answers were supported by the evidence than on whether they were useful."
     ],
     tags: ["LLM Evaluation", "RAG", "CI Gates", "Human Evaluation", "FastAPI"],
     links: [
@@ -48,20 +31,35 @@ export const projects: Project[] = [
     ]
   },
   {
-    title: "Scoped agents: tools, budgets and incident replay",
+    title: "What can a read-only agent safely do?",
     subtitle:
-      "Agents that read only what they need and answer only from evidence they actually collected.",
+      "A scientist asking about a saved result should get an explanation of that result, not a new analysis.",
     bullets: [
-      "A read-only debugging agent on HolmesGPT that correlates runtime logs, deployment-matched source code and runbooks.",
-      "Its tools sit behind an audited gateway with device-level authorization and query limits, and every handoff links to the evidence used.",
-      "An incident-replay suite scores root-cause accuracy, unsupported claims and latency against a RAG-only baseline.",
-      "A tool-calling assistant bound to a single evaluation with record, byte and distinct-value limits and a shared tool budget. Rejected fits cannot serve as evidence.",
-      "A local prompt-injection test showed read-only is not enough: with no outbound tools, an 8B model still leaked a secret in 25 of 30 runs through a Markdown image the browser loaded."
+      "I scoped the assistant to one saved analysis and a fixed tool budget. It reads saved findings and cannot cite rejected fits as evidence.",
+      "For debugging, I built a separate agent that checks logs, code and runbooks through an audited gateway. I compare it with a retrieval-only baseline by replaying incidents.",
+      "In a local security test, an assistant with no outbound tools still exposed a test secret in 25 of 30 runs. The browser loaded an image from the response."
     ],
     tags: ["Agents", "Tool Use", "Agent Security", "Evaluation"],
     links: [
       { label: "Prompt-injection write-up", url: "/notes/read-only-assistant-still-leaks/" },
       { label: "An agent is a loop", url: "/notes/an-agent-is-a-loop/" }
+    ]
+  },
+  {
+    title: "Qwen post-training and inference on GH200",
+    status: "NVIDIA GTC 2027 poster, submitted",
+    subtitle:
+      "In a study with two collaborators, I designed experiments and evaluation criteria for Qwen3.5-9B on CSCS Alps.",
+    bullets: [
+      "At the same overall hire rate, changing identity cues led to inconsistent decisions in 24.9% of sets before fine-tuning and 2.2% after SFT on 300 held-out CVs.",
+      "Across three seeds per method, we found no detectable additional consistency gain from DPO, GRPO or self-distillation over SFT.",
+      "On one GH200, vLLM generated responses to 3,105 prompts in 64.7 s versus 470 s for Hugging Face at batch size 32. These timings exclude model loading."
+    ],
+    tags: ["Qwen3.5-9B", "LoRA", "SFT / DPO / GRPO", "vLLM", "PyTorch DDP", "Slurm", "GH200", "LLM Evaluation"],
+    links: [
+      { label: "Results", url: "https://xinyangwuethz.github.io/hiring-audit-results/" },
+      { label: "GitHub", url: "https://github.com/Stereotypes-in-LLMs/hiring_bias_mitigation_at" },
+      { label: "Dataset", url: "https://huggingface.co/datasets/Stereotypes-in-LLMs/hiring-bias-mitigation-v3" }
     ]
   },
   {

@@ -10,9 +10,26 @@ export type Experience = {
 
 export const experience: Experience[] = [
   {
+    company: "Miltenyi Biotec",
+    role: "Software Engineer",
+    location: "Zurich, Switzerland",
+    dates: "Full-time since Aug 2025 · Joined as an intern in Sept 2024",
+    summary:
+      "Production LLM assistants for scientists, the evaluation that gates their releases, and the Python services underneath.",
+    signals: ["Grounded LLM service", "Evaluation gates", "Scoped agents", "Human evaluation", "Observability", "Python backend"],
+    highlights: [
+      "Built the core scientific RAG assistant (FastAPI, React) with source-authority routing and took it from a one-month pilot with 15 invited colleagues to wider internal use.",
+      "Built its evaluation: 19 deterministic CI gates on routing and retrieval, a versioned expert-reviewed golden set, and blind multi-rater panels with domain experts.",
+      "Built a read-only debugging agent on HolmesGPT with scoped tools behind an audited gateway, plus an incident-replay suite scored against a RAG-only baseline.",
+      "Designed the streaming session layer: retry only before any output is sent, byte-bounded SSE, per-session locks, history committed only after a successful turn.",
+      "Instrumented the shared LLM client with OpenTelemetry (time to first token, retries, usage, cost). RED dashboards cut prediction-regression triage from 2 min to 30 s.",
+      "Converted 46 unhandled HTTP 500 paths into typed errors across 120 call sites. Built the FastAPI ingestion platform for biosensor time-series that serves 30 internal users."
+    ]
+  },
+  {
     company: "LLM post-training research",
     role: "Independent research, with two co-authors",
-    location: "CSCS Alps (GH200), Zurich",
+    location: "CSCS Alps · GH200",
     dates: "Oct 2026 - Present",
     summary:
       "Post-training and serving a 9B model for counterfactually stable hiring decisions. NVIDIA GTC 2027 poster submitted.",
@@ -23,24 +40,7 @@ export const experience: Experience[] = [
       "Sized vLLM engines from measured GPU memory: a 122B judge with tensor parallelism across 4 GPUs, the 9B model as four single-GPU engines, concurrency raised from 64 to 256 sequences.",
       "Measured prefix caching on vs. off at 1.12× throughput and traced a 15.9% cache-hit ceiling to block-aligned resume on a hybrid-attention model.",
       "Ran colocated vLLM engines inside GRPO training with fp32 weight merges before each sync and a decision-agreement check every 50 steps (99.6-100%).",
-      "Resumable DDP made the training loop 3.71× faster from 1 to 4 GPUs. Logged GPU hours, energy and tokens for every step."
-    ]
-  },
-  {
-    company: "Miltenyi Biotec",
-    role: "Software Engineer",
-    location: "Zurich, Switzerland",
-    dates: "Sept 2024 - Present",
-    summary:
-      "Production LLM assistants for scientists, the evaluation that gates their releases, and the Python services underneath.",
-    signals: ["Grounded LLM service", "Evaluation gates", "Scoped agents", "Human evaluation", "Observability", "Python backend"],
-    highlights: [
-      "Built the core scientific RAG assistant (FastAPI, React) with source-authority routing and took it from a one-month pilot with 15 colleagues to wider internal use.",
-      "Built its evaluation: 19 deterministic CI gates on routing and retrieval, a versioned expert-reviewed golden set, and blind multi-rater panels with domain experts.",
-      "Built a read-only debugging agent on HolmesGPT with scoped tools behind an audited gateway, plus an incident-replay suite scored against a RAG-only baseline.",
-      "Designed the streaming session layer: retry only before any output is sent, byte-bounded SSE, per-session locks, history committed only after a successful turn.",
-      "Instrumented the shared LLM client with OpenTelemetry (time to first token, retries, usage, cost). RED dashboards cut prediction-regression triage from 2 min to 30 s.",
-      "Converted 46 unhandled HTTP 500 paths into typed errors across 120 call sites. Built the FastAPI ingestion platform for biosensor time-series that serves 30 internal users."
+      "At fixed global batch size, scaling from one to four GH200s sped up the training loop by 3.71× over 40 steps, using about 8% more active GPU-hours."
     ]
   },
   {
