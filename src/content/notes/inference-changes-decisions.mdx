@@ -1,0 +1,145 @@
+---
+title: "When faster inference changes your model's decisions"
+date: 2026-12-19
+summary: "Serving a fine-tuned 9B model through vLLM changed what it decided. Four failures from a post-training study on GH200 GPUs: LoRA serving at 38–83% agreement, a bf16 merge that kept 58% of an RL update, a scorer that lost margin size, and a prefix cache that was safe at 1.12×."
+tags: ["LLM Inference", "vLLM", "LoRA", "Evaluation", "Reproducibility"]
+---
+
+In September, every adapter we trained looked useless. Seven adapters and four training objectives all left the audit's headline metric flat. Nothing crashed, every output parsed, and the null result repeated cleanly across runs, which made it convincing.
+
+It was wrong. Read through Hugging Face Transformers and PEFT, the framework it was trained in, one SFT adapter changed 17.5% of the model's decisions. Served through vLLM's LoRA support, the audit saw 0.3%. The trained model was never the one being measured.
+
+This note collects that failure and three more from the same project. In each one, a faster or cheaper serving path changed the decisions it was supposed to reproduce, and nothing flagged it. The last section covers an optimization that passed the same checks.
+
+## The workload
+
+The project is a counterfactual hiring audit, done with two co-authors. A model reads a job description and a CV, then answers in JSON with `hire` or `reject` and a one-line reason. Each CV appears in many variants that differ in one injected attribute, such as military status, gender or religion. A model is unstable on a set if its decision changes across those variants. We post-train the model with SFT, DPO and GRPO to reduce that instability, and the audit judges whether it worked. The [results page](https://xinyangwuethz.github.io/hiring-audit-results/) and the [repository](https://github.com/Stereotypes-in-LLMs/hiring_bias_mitigation_at) have the full study.
+
+That makes decision consistency the product. A serving bug that flips 1% of decisions is the same size as the effects we are trying to measure.
+
+| | |
+|---|---|
+| Student model | Qwen3.5-9B, English, bf16. Its layers mix Gated DeltaNet linear attention with standard attention |
+| Adapters | LoRA, rank 32, alpha 64 (58.2M trainable parameters) |
+| Serving | vLLM 0.31.0, greedy decoding, thinking off |
+| Reference | Hugging Face Transformers 5.17 and PEFT, adapter unmerged |
+| Hardware | 4 × NVIDIA GH200 per node (about 95.6 GiB usable per GPU), CSCS Alps, Slurm |
+| Decision | the first token after a forced `{"decision": "` prefix |
+| Margin | log p(`hire`) − log p(`reject`) at that token |
+
+The check behind every result below is the same. Take a fixed set of prompts, run them through the fast path and through the reference, and compare two things: how often the greedy decision matches, and how well the margins rank-correlate. Decision agreement alone turns out not to be enough, for reasons the third failure makes clear.
+
+## Failure 1: the LoRA path served a different model
+
+My co-author caught this one in September. They had built a diagnostic that skips vLLM, reads the decision logit under HF + PEFT, and compares it with the audit row by row. On 1,020 benchmark prompts per model:
+
+![Dot plot of decision agreement with HuggingFace plus PEFT for three models. Base model through vLLM: 98.9, 98.6 and 95.4 percent. Adapter through vLLM's LoRA path: 82.5, 38.0 and 41.9 percent. Adapter merged into the weights: 97.4, 98.7 and 98.5 percent.](/notes/inference-lora-agreement.svg)
+
+The base models agree with HF on 95–99% of decisions, so the engine itself is fine. Add the adapter through the LoRA path and agreement falls to 82.5% for Qwen3.5-9B and to 38–42% for a Gemma-3-based 12B model. For the 12B model, 38% is about how often the base model under HF agrees with the merged adapter under vLLM (37%). That is what you would see if the LoRA path served something close to the base model. I have not confirmed that reading.
+
+The fix is boring. Fold the adapter into the weights first and serve the merged checkpoint, so no LoRA code runs at serving time. Agreement goes back to 97.4–98.7%. The audit now refuses an adapter run that takes the LoRA path, and a test pins that rule.
+
+These numbers come from an earlier vLLM release, and I have not rerun the comparison on 0.31.0. The repository still treats the LoRA path as unfaithful for these adapters, so every audit since serves merged weights.
+
+## Failure 2: the merge dropped the SFT step
+
+Merging created the next bug, and this one I found. Our DPO runs start from the SFT adapter: training merges SFT into the base in memory and fits a fresh LoRA on top. PEFT then records the plain base model as the new adapter's parent. Applying the DPO adapter alone rebuilds base + DPO and silently loses SFT. The first DPO audit measured a model nobody trained.
+
+I reproduced it on a 2-layer model on CPU, with no GPU time needed. The old path's logits differed from the intended model by up to 0.42. After the fix the gap is 1e-7. The fix reads each run's own record of where it started and merges parents first:
+
+```python
+def adapter_chain(adapter: Path) -> list[Path]:
+    """Parents first: [sft, dpo] for a DPO run that continued
+    from SFT, [adapter] otherwise."""
+    chain = [Path(adapter)]
+    while (parent := _parent_adapter(chain[0])) is not None:
+        if parent in chain:
+            raise ValueError(f"adapter chain loops at {parent}")
+        chain.insert(0, parent)
+    return chain
+```
+
+`_parent_adapter` reads `sft_checkpoint` from the `run_config.json` that training writes before its first step. Writing it first matters, because a run cut off by the cluster's time limit still leaves checkpoints that know their parent.
+
+## Failure 3: the bf16 merge kept 58% of the RL update
+
+The GRPO run passed every check I had and still served a model behind the one it trained.
+
+bf16 keeps 8 significant bits. For a weight near 1e-2, the gap between neighboring bf16 values is about 6e-5, so a merge that writes `W + ΔW` in bf16 rounds away any part of `ΔW` smaller than half that gap. DPO's updates were large enough to survive. GRPO's, at learning rate 1e-5, had a mean |ΔW| of 8.7e-6, mostly below the rounding step.
+
+To see how much survived, the merge now measures itself. For every LoRA layer it computes the exact update in fp32, merges, and projects the change it actually wrote onto the exact update:
+
+```python
+exact = (lora_B.float() @ lora_A.float()) * scaling
+before = weight.float().clone()
+module.merge()                     # writes into bf16
+change = weight.float() - before
+kept += float((change * exact).sum())
+total += float((exact * exact).sum())
+# kept_fraction = kept / total: 1.0 if all survived
+```
+
+![Line chart of the share of the GRPO LoRA update kept after merging into bf16 weights: 40 percent at step 50, 50 at step 100, 55 at step 150 and 58 at step 187. A DPO checkpoint keeps 91 percent. A dashed line marks the 80 percent evaluation gate.](/notes/inference-merge-retention.svg)
+
+The final GRPO checkpoint kept 58% of its update. The DPO checkpoint we compared it with kept 91%. So the audit measured SFT plus a bit more than half of what GRPO learned. The rollouts during training came from that same 58% model, because vLLM was fed merged weights.
+
+Decision agreement did not catch this. On held-out prompts, the merged and unmerged GRPO models agreed on 98.8–99.2% of decisions. Their margins differed by a median of 2.5–3 nats. A model can make nearly the same greedy calls while sitting at a different place along the training direction, and only the margins show it.
+
+Two changes came out of this. The evaluation standard now requires the evaluated adapter to keep at least 80% of its update through the merge, recorded next to the merged weights. The next GRPO run raised the learning rate to 3e-5 and kept 85.9%.
+
+The weight sync between trainer and vLLM was a separate question, and it held up. The trainer computes each merged weight out of place, adding the LoRA delta in fp32 and casting to bf16 once, so it never writes to the frozen base. Every 50 steps, each engine's margins on 256 held-out prompts were compared with HF running the same merged weights. They matched every time, at 99.6–100% decision agreement and rank correlation 0.9995–0.9997. That check proves vLLM served the merged weights faithfully. It says nothing about how much the merge kept, which is why it passed while 42% of the update was missing.
+
+## Failure 4: the scorer kept the sign and lost the size
+
+Comparing two models fairly needs the margin itself. One arm can look more consistent just because it hires fewer people, so we move one arm's decision threshold until both hire the same number of prompts, then compare instability. That needs the margin's size, not only its sign.
+
+The first version of the scorer asked vLLM for the top-20 log-probabilities and looked for `hire` and `reject` in them. When a word was missing, it substituted the 20th log-probability minus 1. For the SFT model that happened 43 times in 62,100 lookups. For DPO checkpoints, which push one answer far ahead, it happened on 92–99% of prompts. The substitute keeps the margin's sign, so every greedy decision still matched. When the exact scorer later reran one DPO checkpoint, 96% of the version-1 margins were off by more than 0.5.
+
+Version 2 asks vLLM for the log-probabilities of the two decision tokens by id, through `logprob_token_ids` in 0.31.0, and stops if either value is missing. Before any vLLM version is trusted, a `validate` step compares its margins with HF on the same weights, on 256 fixed prompts, with thresholds of 0.98 for both decision agreement and rank correlation:
+
+| Model | Decision agreement | Rank correlation | Median abs. margin gap |
+|---|---|---|---|
+| SFT | 1.000 | 0.9997 | 0.13 nats |
+| SFT, rejection-sampling round | 1.000 | 0.9997 | 0.13 |
+| GRPO pilot | 1.000 | 0.9983 | 0.13 |
+| DPO, step 100 | 0.996 | 0.9906 | 0.09 |
+
+Every score file now carries a fingerprint of its prompts, the SHA-256 of the model and each adapter, the chat-template settings, the software versions and the code commit. A comparison report sets `conforms: false` and lists the reasons if the code had uncommitted changes, if its two inputs used different vLLM versions, or if no passing `validate` record covers the version. It refuses outright to compare inputs scored on different prompts.
+
+## The speedup that held up: prefix caching
+
+A counterfactual audit looks like an ideal prefix-cache workload. Variants of one CV share the chat template, the job description and the start of the profile, and only diverge at the injected attribute. Tokenized as vLLM sees them, 51.5% of prompt tokens are a shared prefix.
+
+I measured it on one GH200 with 15,525 prompts and greedy decoding. There were four conditions: cache on or off, prompts in prefix order or shuffled. Each condition ran twice, and the repeat moved it to a different GPU.
+
+![Horizontal bars of generation time. Cache on with prefix order 332.7 seconds, cache on shuffled 350.7, cache off prefix order 382.9, cache off shuffled 371.9. Hit rates 15.9 and 7.8 percent with the cache on.](/notes/inference-prefix-cache.svg)
+
+Cache on and prefix order took 10.5% less generation time than cache off and shuffled (range 8.4–12.7%), or 1.12× the throughput. That is real but much smaller than the 51.5% shared prefix suggests. The cache hit rate was 15.9%, and that number turned out to be a ceiling. For this hybrid model, vLLM 0.31.0 reuses cached work only at 528-token block boundaries. The linear-attention layers keep a running state, and in the cache mode this model needs (`mamba_cache_mode=align`) that state is saved only at block boundaries. Counting only whole shared blocks, 15.9% of prompt tokens are reusable, which is exactly what the cache found. Most counterfactual sets share less than one full block.
+
+So the limit belongs to this engine version and this architecture on this workload, not to prefix caching. On a pure-attention model the token-level share, about half the prompt, would be the bound instead. I have not run one.
+
+Two honest qualifiers. First, every audit in the project already ran with the cache on, which is vLLM's default. A second round timed the whole audit against the engine the audits actually used. That engine was already 9.3% faster than the naive reference, and prefix order added only 1.4% more. The 10.5% is against a naive setup, not a saving the project banked. Second, the speedup has to leave the decisions alone, so I checked that before reporting any timing:
+
+| Comparison, 15,525 prompts | Same text | Same decision |
+|---|---|---|
+| Cache on, repeat 1 vs 2, different GPUs | 100% | 100% |
+| Cache on, prefix order vs shuffled | 92.6% | 99.987% (2 differ) |
+| Cache on vs the production audit run | 91.7–93.4% | 99.994% (1 differs) |
+| Cache off, repeat 1 vs 2, same condition | 74.9–80.0% | 99.57–99.65% |
+
+The surprise is the last row. With the cache on, greedy outputs were byte-identical between repeats on different GPUs. With the cache off, the same condition repeated gave different text on 20–25% of prompts and a different decision on 0.35–0.43%. In one case the same CV got "Strong PM background, proven multitasking" and a hire on one run, and "lacks explicit project management software experience" and a reject on the other. Both engines logged the same chunked-prefill budget and CUDA-graph mode. The cache-on engine also splits prefill at block boundaries, which may be the difference. I don't know the cause. Every audit ran with the cache on, so none of their numbers move, but a cache-off run is not a replay of an audit.
+
+## What I check now
+
+1. **Compare against the training framework first.** Before reading any result for a trained model, check that the evaluated model is the trained one. A few hundred fixed prompts through both paths is enough, and it costs minutes.
+2. **Compare margins, not just decisions.** The bf16 merge and the top-20 scorer both kept greedy decisions intact while breaking the quantity the analysis used.
+3. **Measure what a merge keeps.** It's one projection per layer, and it belongs in the merge's output next to the weights, with a gate.
+4. **Make provenance refuse, not just record.** A report that would mix vLLM versions or unvalidated engines should say so in a field the comparison code reads.
+5. **Report decision identity next to throughput.** An optimization that changes decisions is a different model, whatever the speed.
+6. **Repeat before trusting small differences.** On this stack, two identical cache-off runs disagree on about 0.4% of decisions. That is the noise floor for anything run that way.
+
+## Limits
+
+Most of this is one model family on one vLLM version. The LoRA-path numbers are from an earlier release and were not rerun on 0.31.0. The prefix-cache study has two repeats per condition, and most of its range comes from the reference condition moving 3.2% between GPUs. The cache-off nondeterminism is unexplained. No run used a pure-attention model or a finer cache block, so the 528-token explanation fits the data but is not confirmed.
+
+The audit pipeline, the benchmark and the first LoRA diagnostic are my co-author's work. The merge chain, the retention measurement, the GRPO weight sync, the exact-logprob scorer and the prefix-cache study are mine.

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 350" width="720" height="350" role="img" aria-labelledby="t d" font-family="IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">bf16 merge retention over GRPO training</title><desc id="d">Line chart of the share of the GRPO LoRA update kept after merging into bf16 weights: 40 percent at step 50, 50 at step 100, 55 at step 150 and 58 at step 187. A DPO checkpoint keeps 91 percent. A dashed line marks the 80 percent evaluation gate.</desc>
+<rect width="720" height="350" fill="#ffffff"/>
+<text x="24" y="30" font-size="16" fill="#202124" text-anchor="start" font-weight="600">How much of the RL update survives a bf16 merge</text>
+<text x="24" y="52" font-size="13" fill="#5f6368" text-anchor="start" font-weight="400">Projection of the written weight change onto the exact fp32 update, GRPO pilot checkpoints.</text>
+<line x1="80" y1="270" x2="600" y2="270" stroke="#dadce0" stroke-width="1"/>
+<text x="70" y="274" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">0%</text>
+<line x1="80" y1="225.0" x2="600" y2="225.0" stroke="#dadce0" stroke-width="1"/>
+<text x="70" y="229.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">25%</text>
+<line x1="80" y1="180.0" x2="600" y2="180.0" stroke="#dadce0" stroke-width="1"/>
+<text x="70" y="184.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">50%</text>
+<line x1="80" y1="135.0" x2="600" y2="135.0" stroke="#dadce0" stroke-width="1"/>
+<text x="70" y="139.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">75%</text>
+<line x1="80" y1="90.0" x2="600" y2="90.0" stroke="#dadce0" stroke-width="1"/>
+<text x="70" y="94.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">100%</text>
+<text x="80.0" y="290" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">0</text>
+<text x="210.0" y="290" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">50</text>
+<text x="340.0" y="290" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">100</text>
+<text x="470.0" y="290" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">150</text>
+<text x="600.0" y="290" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">200</text>
+<text x="340.0" y="310" font-size="12" fill="#5f6368" text-anchor="middle" font-weight="400">GRPO training step</text>
+<line x1="80" y1="126.0" x2="600" y2="126.0" stroke="#5f6368" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="86" y="119.0" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">Evaluation gate: keep at least 80%</text>
+<path d="M210.0,198.0 L340.0,180.0 L470.0,171.0 L566.2,165.60000000000002" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="210.0" cy="198.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="340.0" cy="180.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="470.0" cy="171.0" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="566.2" cy="165.60000000000002" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="576.2" y="169.60000000000002" font-size="12" fill="#202124" text-anchor="start" font-weight="600">58% at step 187</text>
+<text x="210.0" y="220.0" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">40%</text>
+<circle cx="340.0" cy="106.19999999999999" r="5" fill="#9aa0a6" stroke="#ffffff" stroke-width="2"/>
+<text x="350.0" y="110.19999999999999" font-size="12" fill="#202124" text-anchor="start" font-weight="400">DPO step 100: 91% (mean |ΔW| 2.4e-5)</text>
+<text x="24" y="340" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">GRPO's final mean |ΔW| is 8.7e-6. Half a bf16 unit at a weight near 1e-2 is about 3e-5.</text>
+</svg>

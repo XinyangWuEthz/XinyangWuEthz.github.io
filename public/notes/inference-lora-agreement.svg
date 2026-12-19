@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" width="760" height="340" role="img" aria-labelledby="t d" font-family="IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">Decision agreement with HuggingFace by serving path</title><desc id="d">Dot plot of decision agreement with HuggingFace plus PEFT for three models. Base model through vLLM: 98.9, 98.6 and 95.4 percent. Adapter through vLLM's LoRA path: 82.5, 38.0 and 41.9 percent. Adapter merged into the weights: 97.4, 98.7 and 98.5 percent.</desc>
+<rect width="760" height="340" fill="#ffffff"/>
+<text x="24" y="30" font-size="16" fill="#202124" text-anchor="start" font-weight="600">Same adapter, three ways to serve it</text>
+<text x="24" y="52" font-size="13" fill="#5f6368" text-anchor="start" font-weight="400">Share of greedy decisions that match HuggingFace + PEFT, 1,020 benchmark prompts per model.</text>
+<circle cx="30" cy="80" r="5" fill="#9aa0a6" stroke="#ffffff" stroke-width="2"/>
+<text x="40" y="85" font-size="12" fill="#202124" text-anchor="start" font-weight="400">Base model, no adapter</text>
+<circle cx="215.2" cy="80" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="225.2" y="85" font-size="12" fill="#202124" text-anchor="start" font-weight="400">Adapter via vLLM's LoRA path</text>
+<circle cx="440.0" cy="80" r="5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="450.0" y="85" font-size="12" fill="#202124" text-anchor="start" font-weight="400">Adapter merged into weights</text>
+<line x1="250.0" y1="104" x2="250.0" y2="290" stroke="#dadce0" stroke-width="1"/>
+<text x="250.0" y="308" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">0%</text>
+<line x1="360.0" y1="104" x2="360.0" y2="290" stroke="#dadce0" stroke-width="1"/>
+<text x="360.0" y="308" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">25%</text>
+<line x1="470.0" y1="104" x2="470.0" y2="290" stroke="#dadce0" stroke-width="1"/>
+<text x="470.0" y="308" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">50%</text>
+<line x1="580.0" y1="104" x2="580.0" y2="290" stroke="#dadce0" stroke-width="1"/>
+<text x="580.0" y="308" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">75%</text>
+<line x1="690.0" y1="104" x2="690.0" y2="290" stroke="#dadce0" stroke-width="1"/>
+<text x="690.0" y="308" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">100%</text>
+<text x="236" y="132" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Qwen3.5-9B, SFT adapter</text>
+<text x="236" y="149" font-size="12" fill="#5f6368" text-anchor="end" font-weight="400">hybrid attention</text>
+<line x1="613.0" y1="138" x2="685.1600000000001" y2="138" stroke="#dadce0" stroke-width="2"/>
+<circle cx="685.1600000000001" cy="138" r="6" fill="#9aa0a6" stroke="#ffffff" stroke-width="2"/>
+<circle cx="678.56" cy="138" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="613.0" cy="138" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="613.0" y="126" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">82.5%</text>
+<text x="698.0" y="143" font-size="12" fill="#202124" text-anchor="start" font-weight="600">97.4%</text>
+<text x="236" y="194" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Gemma-3-based 12B, English SFT</text>
+<text x="236" y="211" font-size="12" fill="#5f6368" text-anchor="end" font-weight="400">dense attention</text>
+<line x1="417.2" y1="200" x2="684.28" y2="200" stroke="#dadce0" stroke-width="2"/>
+<circle cx="683.8399999999999" cy="200" r="6" fill="#9aa0a6" stroke="#ffffff" stroke-width="2"/>
+<circle cx="684.28" cy="200" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="417.2" cy="200" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="417.2" y="188" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">38.0%</text>
+<text x="698.0" y="205" font-size="12" fill="#202124" text-anchor="start" font-weight="600">98.7%</text>
+<text x="236" y="256" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Gemma-3-based 12B, Ukrainian SFT</text>
+<text x="236" y="273" font-size="12" fill="#5f6368" text-anchor="end" font-weight="400">dense attention</text>
+<line x1="434.36" y1="262" x2="683.4" y2="262" stroke="#dadce0" stroke-width="2"/>
+<circle cx="669.76" cy="262" r="6" fill="#9aa0a6" stroke="#ffffff" stroke-width="2"/>
+<circle cx="683.4" cy="262" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="434.36" cy="262" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="434.36" y="250" font-size="12" fill="#202124" text-anchor="middle" font-weight="600">41.9%</text>
+<text x="698.0" y="267" font-size="12" fill="#202124" text-anchor="start" font-weight="600">98.5%</text>
+<text x="24" y="330" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">Base and merged dots overlap near 98%. Measured September 2026 with an earlier vLLM release.</text>
+</svg>
