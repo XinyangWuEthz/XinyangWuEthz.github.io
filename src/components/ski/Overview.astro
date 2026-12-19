@@ -20,11 +20,13 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
       </span>
     ))}
     {o.resorts.map((r) => (
-      <span class="dot" title={r.name} style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)}`}></span>
+      <span class:list={["dot", { flip: r.x > o.w * 0.8 }]} tabindex="0" style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)}`}>
+        <b>{r.name}</b>
+      </span>
     ))}
     {o.regions.map((r) => (
-      <a class="num" href={`#r-${r.id}`} title={byId[r.id].name} aria-label={`${r.numeral}, ${byId[r.id].name}`}
-        style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}</a>
+      <a class:list={["num", { flip: r.x > o.w * 0.8 }]} href={`#r-${r.id}`} aria-label={`${r.numeral}, ${byId[r.id].name}`}
+        style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}<b aria-hidden="true">{byId[r.id].name}</b></a>
     ))}
     <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
   </figure>
@@ -39,7 +41,8 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
 <style>
   .overview {
     grid-column: 1 / -1;
-    margin-top: 72px;
+    /* the terrain fades out over its top ~12%, so the map tucks up under the title row */
+    margin-top: -24px;
   }
   figure {
     position: relative;
@@ -62,6 +65,53 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
     margin: -3px 0 0 -3px;
     border-radius: 50%;
     background: #b43521;
+    outline: none;
+    cursor: default;
+  }
+  /* a larger, invisible target so the small dot is easy to hover */
+  .dot::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+  }
+  /* hover labels: hidden until the dot or numeral is hovered, focused or tapped */
+  .dot b,
+  .num b {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 7px);
+    transform: translateY(-50%);
+    white-space: nowrap;
+    font-family: "IBM Plex Sans", sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0;
+    color: #1b1d21;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s;
+  }
+  .flip b {
+    left: auto;
+    right: calc(100% + 7px);
+  }
+  .dot:hover,
+  .dot:focus-visible,
+  .num:hover,
+  .num:focus-visible {
+    z-index: 2;
+  }
+  .dot:hover b,
+  .dot:focus b,
+  .num:hover b,
+  .num:focus-visible b {
+    opacity: 1;
+  }
+  .dot:hover,
+  .dot:focus {
+    box-shadow: 0 0 0 2px #fbfaf7, 0 0 0 3px #b43521;
   }
   .num {
     position: absolute;
@@ -159,7 +209,7 @@ const scalePct = pct(50000 / o.mPerUnit, o.w);
   }
   @media (max-width: 767px) {
     .overview {
-      margin-top: 48px;
+      margin-top: 12px;
     }
     .num {
       left: var(--mx);

@@ -32,3 +32,15 @@ test('an overview map comes before the regions and links to each of them', () =>
   const block = html.slice(ov, first);
   for (const id of [...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1])) assert.match(block, new RegExp(`href="#r-${id}"`));
 });
+
+test('every resort dot on the overview carries its name as a hover label', () => {
+  const ov = html.slice(html.indexOf('class="overview'), html.indexOf('data-region="'));
+  const dots = [...ov.matchAll(/<span class="dot[^"]*"[^>]*tabindex="0"[^>]*>\s*<b[^>]*>([^<]+)<\/b>/g)].map(m => m[1]);
+  assert.equal(dots.length, 20, dots.join(', '));
+  assert.ok(dots.includes('Zermatt') && dots.includes('Verbier · 4 Vallées'));
+});
+
+test('the lede names the watch and sits on its own full-width line', () => {
+  assert.match(html, /recorded on a Garmin Forerunner 935/);
+  assert.doesNotMatch(html, /recorded on a watch/);
+});
