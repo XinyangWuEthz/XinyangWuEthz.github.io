@@ -74,12 +74,12 @@ export type Publication = {
   label: string;
   title: string;
   detail: string;
-  citation: string;
   image: string;
   alt: string;
-  url: string;
-  linkText: string;
-};
+} & (
+  | { url: string; linkText: string; citation: string }
+  | { patentNumber: string }
+);
 
 export const publications: Publication[] = [
   {
@@ -103,13 +103,11 @@ export const publications: Publication[] = [
     linkText: "View the patent drawings"
   },
   {
-    label: "Paper · First author",
+    label: "Related patent · Co-inventor",
     title: "Cardiac CT segmentation",
     detail: "I used a level set method to trace the inner and outer boundaries of the left ventricle in CT scans.",
-    citation: "Cardiac CT segmentation based on distance regularized level set, BDCPS 2021. Related cardiac MRI work, co-inventor on CN110363755A.",
     image: "/research/cardiac-ct.webp",
     alt: "Two cardiac CT slices with the inner wall outlined in red and the outer wall in green.",
-    url: "https://arxiv.org/pdf/2107.11119",
-    linkText: "Read the paper"
+    patentNumber: "CN110363755A"
   }
 ];

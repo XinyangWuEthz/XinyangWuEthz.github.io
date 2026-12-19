@@ -98,13 +98,17 @@ const recruiterInfo = {
                 {item.title}
               </h3>
               <p class="mb-5 mt-2 text-pretty text-[15.5px] leading-[1.49] text-[#505561]">{item.detail}</p>
-              <a class="mt-auto inline-flex w-fit items-center gap-2 text-sm font-medium text-[#153aaa] underline-offset-4 hover:underline focus-visible:underline"
-                href={item.url} target="_blank" rel="noreferrer" title={item.citation}>
-                {item.linkText}<span class="sr-only"> for {item.title}</span>
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2">
-                  <path d="M2 12L12 2M3 2H12V11" />
-                </svg>
-              </a>
+              {"patentNumber" in item ? (
+                <p class="mt-auto text-sm font-medium tabular-nums text-[#42464e]">{item.patentNumber}</p>
+              ) : (
+                <a class="mt-auto inline-flex w-fit items-center gap-2 text-sm font-medium text-[#153aaa] underline-offset-4 hover:underline focus-visible:underline"
+                  href={item.url} target="_blank" rel="noreferrer" title={item.citation}>
+                  {item.linkText}<span class="sr-only"> for {item.title}</span>
+                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2">
+                    <path d="M2 12L12 2M3 2H12V11" />
+                  </svg>
+                </a>
+              )}
             </article>
           ))}
         </div>
