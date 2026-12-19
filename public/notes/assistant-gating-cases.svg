@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" role="img" aria-labelledby="t d" font-family="IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">The gating evaluation suite grew from 13 to 27 cases</title><desc id="d">A step chart of gating evaluation cases over time: 13 on 24 July 2026, 18 on 12 August, 19 on 3 September, and 27 on 29 October after the BM25 fix, unchanged through December.</desc>
+<rect width="720" height="300" fill="#ffffff"/>
+<text x="24" y="30" font-size="16" fill="#202124" text-anchor="start" font-weight="600">Gating evaluation cases in the repository</text>
+<text x="24" y="52" font-size="13" fill="#5f6368" text-anchor="start" font-weight="400">Cases that fail CI when they regress, counted from the case file's git history.</text>
+<line x1="72" y1="240.0" x2="680" y2="240.0" stroke="#dadce0" stroke-width="1"/>
+<text x="62" y="244.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">0</text>
+<line x1="72" y1="186.0" x2="680" y2="186.0" stroke="#dadce0" stroke-width="1"/>
+<text x="62" y="190.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">10</text>
+<line x1="72" y1="132.0" x2="680" y2="132.0" stroke="#dadce0" stroke-width="1"/>
+<text x="62" y="136.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">20</text>
+<line x1="72" y1="78.0" x2="680" y2="78.0" stroke="#dadce0" stroke-width="1"/>
+<text x="62" y="82.0" font-size="11" fill="#5f6368" text-anchor="end" font-weight="400">30</text>
+<text x="135.41104294478527" y="260" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">Aug</text>
+<text x="251.04294478527606" y="260" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">Sep</text>
+<text x="362.9447852760736" y="260" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">Oct</text>
+<text x="478.5766871165644" y="260" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">Nov</text>
+<text x="590.4785276073619" y="260" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">Dec</text>
+<path d="M105.57055214723925,169.8 H176.44171779141104 V142.8 H258.50306748466255 V137.4 H467.3865030674847 V94.19999999999999 H657.6196319018405 V94.19999999999999" fill="none" stroke="#257de0" stroke-width="2"/>
+<circle cx="105.57055214723925" cy="169.8" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="105.57055214723925" y="157.8" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">13</text>
+<circle cx="176.44171779141104" cy="142.8" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="176.44171779141104" y="130.8" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">18</text>
+<circle cx="258.50306748466255" cy="137.4" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="258.50306748466255" y="125.4" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">19</text>
+<circle cx="467.3865030674847" cy="94.19999999999999" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="467.3865030674847" y="82.19999999999999" font-size="13" fill="#202124" text-anchor="middle" font-weight="600">27</text>
+<text x="457.3865030674847" y="161.4" font-size="12" fill="#5f6368" text-anchor="end" font-weight="400">Oct 29: BM25 fix lands with</text>
+<text x="457.3865030674847" y="177.4" font-size="12" fill="#5f6368" text-anchor="end" font-weight="400">a short-query regression gate</text>
+<text x="24" y="286" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">Plus 14 diagnostic cases that are reported but do not block CI. Gates check routing and retrieval, not answers.</text>
+</svg>

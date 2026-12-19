@@ -1,42 +1,196 @@
 ---
-title: "Designing a Grounded Documentation Assistant"
-date: 2026-07-18
-summary: "A build log on turning a documentation chatbot into a routed, source-grounded assistant that can also guide evaluation workflows."
-tags: ["FastAPI", "LLM", "RAG", "Streaming", "TypeScript"]
+title: "Shipping a grounded AI assistant for scientists: evidence policy, evals and CI gates"
+date: 2026-12-19
+summary: "How I built and evaluate a documentation and evaluation assistant over 3,444 product and scientific excerpts: deterministic routing, an evidence policy that cut forbidden-technology retrievals from 8 of 16 cases to 0, BM25 that stopped matching 'kd' inside 'weekday', and 27 CI gates."
+tags: ["LLM", "RAG", "Evaluation", "FastAPI", "Production"]
 ---
 
-## The system boundary
+## What the assistant is for
 
-A useful documentation assistant is not just a prompt attached to a search box. The service has to decide what kind of question was asked, what evidence is allowed to answer it, how much confidence the answer should claim, and which sources the UI can show afterwards.
+I work on software for a biosensor instrument. Its users are scientists, and they ask two kinds of questions. "How do I set up a single-cycle kinetics experiment in the software?" is a product question. "Why does mass transport distort my binding curve?" is a science question.
 
-The current design keeps that boundary in the backend. The frontend sends the question and optional workflow context. The service validates the message, routes the question, retrieves eligible excerpts, streams the model response, then returns completion metadata with answer mode, intent, grounding strength, and resolved sources.
+Both look like RAG problems. They are not the same problem. A product answer has to come from the product's own documentation. A science answer can draw on papers and textbooks, including ones written about other instruments. The worst failure is quiet: a highly ranked paragraph about a different technology, say an SPR instrument's cleaning procedure, ends up in the prompt for a product question, and the model turns it into an instruction for an instrument that works differently.
 
-## Corpus as a deployable artifact
+I proposed the assistant and built its first end-to-end version. Colleagues have reviewed and extended it since. It answers in a documentation drawer, inside the evaluation wizard, and on completed results. A one-month pilot with 15 invited colleagues led to wider internal rollout. This note covers the parts that make it more than a prompt attached to a search box. A [separate architecture page](/architecture/documentation-evaluation-assistants/) shows all three entry points.
 
-The assistant loads a generated documentation corpus and merges curated external JSON sources at runtime. The generated corpus is treated like a build artifact: documentation source files are parsed into chunks, cached with metadata, and checked in CI so documentation changes do not drift away from the assistant's retrieval index.
+## One request, end to end
 
-That matters because the retrieval layer should be deterministic enough to test. If a page, anchor, keyword, or source type changes, the corpus check should catch stale generated output before release.
+![Flow diagram. A question is routed by answer mode, intent and technology. An evidence policy decides eligible sources and per-pool budgets. BM25 retrieves at most six chunks from actionable and background pools, and a prompt is built. These four steps are deterministic and tested offline in CI. The shared LLM client streams the answer, citations are resolved against the supplied excerpts, and NDJSON events go to the browser.](/notes/assistant-request-flow.svg)
 
-## Routing before retrieval
+The design choice that matters most is the shaded box. Everything before the LLM call is plain, deterministic Python: routing, eligibility, ranking, prompt assembly. The offline evaluation calls the same functions the production endpoint calls, so a passing CI run says something about production behavior, not about a copy of it.
 
-The first backend decision is the route. Questions are classified into modes such as product, science, hybrid, and low confidence. The route also carries a technology context and knowledge intent, including product operation, troubleshooting, surface chemistry, target experiment design, science, and comparison.
+## The corpus is a build artifact
 
-This keeps retrieval from becoming "top lexical match wins." Product questions need product documentation or code-derived facts. Scientific background can explain mechanisms, but it cannot silently become product behavior. Comparison questions can bring in multiple technologies, but the answer must keep those claims separated.
+The index holds **3,444 chunks**: 508 from the product documentation, 12 from scientific papers, and 2,924 from curated external references such as a textbook on another sensing technology. That count is chunks, not documents or users.
 
-## Evidence pools
+The product chunks are generated from the frontend's documentation pages. Pull-request CI regenerates them in memory and fails if the committed corpus is stale, so a docs change cannot silently drift away from what the assistant retrieves. External sources carry metadata that the generator cannot infer and a curator has to set:
 
-Retrieval uses two local evidence pools. The actionable pool contains product-grounded sources that may support a recommendation. The background pool contains scientific explanation or analogy. A policy decides which technologies, claim types, and transferability levels are eligible for each pool.
+```json
+{
+  "source_technology": "spr",
+  "applicable_technologies": ["spr"],
+  "claim_types": ["mechanism", "binding_kinetics"],
+  "transferability": "analogy_only"
+}
+```
 
-This is the core guardrail. A high-scoring scientific reference should not override a lower-scoring product document for an operational question. The model can still use background evidence, but the prompt labels it as background and constrains how it can be used.
+`source_technology` says where a claim comes from. `applicable_technologies` says where it is safe to use. `transferability` says how far it travels: `focal_validated`, `shared`, `analogy_only` or `not_transferable`. A chapter on SPR kinetics can explain a mechanism by analogy without ever being allowed to describe a product procedure. Uncurated external sources default to `not_transferable`.
 
-## Streaming and source metadata
+## Route first, then decide what evidence is eligible
 
-The response path streams token events as NDJSON, then sends a final `done` event with the assistant message, route metadata, source coverage, and source objects. Source markers in the answer are resolved only against retrieved eligible excerpts. If the model omits citations, the frontend still receives the retrieved source list as fallback context.
+The router is rule-based. It assigns an answer mode (`product`, `science`, `hybrid`, `low_confidence`), a knowledge intent and a technology context. The intent picks an evidence policy, and the policy decides which chunks may compete at all. A simplified version of the real code:
 
-On the UI side, the assistant renders Markdown, lists, tables, and equations, then separates the answer body from grounding chips and source links. That makes the answer readable while preserving the evidence trail.
+```python
+@dataclass(frozen=True)
+class RetrievalPolicy:
+    actionable_technologies: tuple[Technology, ...]
+    background_technologies: tuple[Technology, ...]
+    background_claim_types: tuple[ClaimType, ...]
+    background_transferability: tuple[Transferability, ...]
+    actionable_limit: int
+    background_limit: int
 
-## Reusing the same service
+    def source_allowed(self, source: Source, pool: Pool) -> bool:
+        if pool == "actionable":
+            # Only first-party docs and code facts back a product action.
+            return (
+                source.technology in self.actionable_technologies
+                and source.source_type in ("product_docs", "code_fact")
+            )
+        claims = set(source.claim_types)
+        return (
+            source.technology in self.background_technologies
+            and source.transferability in self.background_transferability
+            and bool(claims & set(self.background_claim_types))
+        )
 
-The same assistant stream is now reused in the Kinetics and Affinity evaluation wizard. The frontend opens an Evaluation Assistant with the current goal, wizard step, and selected data in the initial prompt. Users can ask about model choice, data requirements, cleanup, fit acceptance, and review without introducing a second LLM backend.
 
-That reuse is the part I like most: one service boundary, one retrieval policy, one streaming protocol, and multiple product surfaces.
+def policy_for(intent: Intent) -> RetrievalPolicy:
+    if intent in ("product_operation", "troubleshooting"):
+        return RetrievalPolicy(
+            actionable_technologies=("product",),
+            background_technologies=("focal_molography",),
+            background_claim_types=(
+                "mechanism", "troubleshooting", "surface_chemistry",
+            ),
+            background_transferability=("focal_validated", "shared"),
+            actionable_limit=4,
+            background_limit=2,
+        )
+    ...
+```
+
+The filter runs before ranking, not after. A high-scoring paragraph about another instrument cannot win a product question, because it never enters the candidate set. Three of the budgets:
+
+| Intent | Actionable pool | Background pool |
+| --- | --- | --- |
+| Product operation, troubleshooting | up to 4 product chunks | up to 2 validated chunks for the same technology |
+| Surface chemistry, experiment design | up to 3 | up to 3 compatible chemistry or design chunks |
+| Technology comparison | none | up to 6, with room reserved for each named technology |
+
+The prompt labels each excerpt as actionable or background, and the answer rules say background may explain but may not instruct. Hard filtering decides what the model can see. The prompt only governs how it uses what it sees.
+
+## Does the policy earn its place?
+
+A policy like this is easy to defend in a design review and easy to get wrong in practice, so I measured it. The comparison keeps everything fixed (corpus, scorer, question, six-chunk budget) and changes one thing: unrestricted top-6 retrieval over all technologies versus the policy. The cases are every hand-written evaluation case that has forbidden-technology labels and expects retrieval, 16 in total.
+
+![Two panels. Left: forbidden-technology retrieval in 8 of 16 labeled cases with unrestricted top-6 retrieval, 0 of 16 with the policy. Right: mean recall at 6 on 12 cases with known-relevant sources, 68.1 percent unrestricted and 80.6 percent with the policy.](/notes/assistant-policy-ablation.svg)
+
+Without the policy, half the cases pulled a forbidden technology into the context, in three of them at rank 1. With it, none did. Recall on the 12 cases that have labeled relevant sources went up, from 68.1% to 80.6%, and hit@6 from 10 to 11 of 12.
+
+I expected the recall gain to come from blocking external chapters, and I was wrong. In both cases that improved, the unrestricted run already returned five or six product pages, just not the right ones. BM25 computes its term statistics per eligible pool, so ranking inside the smaller product pool differs from ranking over everything. I have not isolated that effect yet.
+
+That last result was not always true. When I first ran this comparison in September, on the older scorer and 11 labeled cases, the policy cost recall: 86.4% down to 81.8%. Both numbers are worth keeping. The trade-off depends on the ranker, and I would not have known it moved without rerunning the measurement.
+
+What this does not show: these are development cases, not a held-out set, and they measure what enters the prompt, not whether the final answer is correct.
+
+## The bug that no dashboard could see
+
+The original ranker scored chunks by weighted substring matches. The query `kd how to compute`, a common way to ask how the dissociation constant is calculated, matched `weekday` and `look down`. Short scientific abbreviations hit the middle of unrelated words. I filed it as an issue and fixed it two days later.
+
+Nothing crashed, latency was normal, and the error rate was zero. Every operational metric said the system was healthy while it retrieved the wrong text. The evaluation set had no short queries, so it was blind too.
+
+The fix replaced substring scoring with BM25 over whole tokens (`k1 = 1.2`, `b = 0.75`, per-field weights for title, metadata and content), plus a few rules for this domain. In sketch form:
+
+```python
+# Tokens start at a word boundary, so "kd" no longer matches "weekday".
+TOKEN = re.compile(r"(?<![a-z0-9])[a-z0-9]+(?:_[a-z0-9]+)?")
+
+ALIASES = {
+    "kd": ("kd", "k_d", "dissociation constant"),
+}
+
+def normalize(name: str) -> str:
+    # "IL-6", "IL6" and "IL 6" index as one token; parts stay searchable.
+    return re.sub(r"(?<=[a-z])[\s-]?(?=\d)", "", name.lower())
+```
+
+The evidence filters stayed exactly as they were. The same change added `kd how to compute` as a gating case that must retrieve the section with the equilibrium equation. 182 related tests and all 27 gating cases passed when it merged.
+
+## Evaluation that runs on every change
+
+The offline harness has no LLM call, no network and no randomness. A fixed commit, corpus and case file produce the same routes, the same selected source IDs and the same exit code. A case looks like this:
+
+```json
+{
+  "id": "science-kd-computation",
+  "question": "kd how to compute",
+  "gate": true,
+  "expected_mode": "science",
+  "expected_intent": "science",
+  "expected_technology": "biointeraction_general",
+  "relevant_source_ids": ["evaluations-equilibrium-how-kd-is-calculated"],
+  "forbidden_technologies": []
+}
+```
+
+Each run records route, intent and technology matches, hit@6, recall@6, first relevant rank and forbidden-technology retrieval. Today's run: **41 cases, 27 gating, 0 gate failures**.
+
+![A step chart of gating evaluation cases over time: 13 on 24 July 2026, 18 on 12 August, 19 on 3 September, and 27 on 29 October after the BM25 fix, unchanged through December.](/notes/assistant-gating-cases.svg)
+
+The other 14 cases are diagnostics, and 13 of them currently fail. I keep them on purpose. They record known gaps, such as a question written entirely in Chinese, which the tokenizer cannot handle yet. Making them gating would block unrelated work. Deleting them would hide the gaps. A diagnostic that starts passing shows up in the report as a visible improvement.
+
+Two more layers sit on top:
+
+- **A human-reviewed baseline.** 12 lab questions reviewed by domain experts, 10 fully answerable and 2 only partially, each with a reference answer, must-include and must-not-claim rules, and required evidence pinned by chunk ID. CI pins every component that passed when the baseline was added, so one golden case improving cannot hide another regressing.
+- **Blind expert ratings.** Two biologists and one R&D colleague rated 20 frozen answer pairs without knowing which system wrote which. Raw preference agreement was 78.6%, but Krippendorff's α was only 0.593. Agreement on groundedness (α 0.908) was much higher than on usefulness (α 0.736). That told me the usefulness rubric needed work before its scores could drive decisions.
+
+An optional live mode sends the exact production prompt to the configured model and adds citation checks, time to first token, total duration, retries, tokens and provider-reported cost. It costs money, so I run it on one or two cases while iterating.
+
+## Streaming and citations
+
+The browser gets newline-delimited JSON. Token events carry text. One final event carries everything the UI needs to show the evidence trail:
+
+```text
+{"type":"token","content":"Single-cycle kinetics injects "}
+{"type":"token","content":"increasing analyte levels without regeneration..."}
+{"type":"done","answer_mode":"product","knowledge_intent":"product_operation",
+ "source_coverage":"medium","sources":[...]}
+```
+
+Citation markers in the answer are resolved only against the excerpts supplied for that answer. A marker that points anywhere else is dropped. If no marker resolves, the UI falls back to the retrieved sources, so the user always sees what the answer was built from. One limit is worth stating plainly: resolving a marker proves that a source was in the context. It does not prove the source supports every sentence next to it.
+
+The session layer has a few rules that came from failures. The client retries only before the first byte reaches the user. SSE payloads are bounded in bytes. Each session has its own lock. A turn joins the conversation history only after it completes successfully, so a failed stream cannot poison the next answer.
+
+## Observability on the shared LLM client
+
+Four features share one LLM client: the documentation assistant, the evaluation assistant, an experiment-design assistant and an internal debugging agent. The client records nine OpenTelemetry metrics, tagged by feature, request kind, provider and model:
+
+| Metric | What it answers |
+| --- | --- |
+| requests, duration, retries | Is it up, how slow, how flaky? |
+| time to first token | How long does the user stare at an empty drawer? |
+| prompt, completion and total tokens, cost | What does each feature cost, and is that changing? |
+| usage missing | Which requests have no provider-reported usage? |
+
+Token counts and cost come only from the provider's final usage report. When a provider omits it, the request lands in `usage_missing` instead of getting an estimate, so cost comparisons across providers stay honest. Request-kind labels such as `initial`, `routing`, `condensation` and `evaluation` show where the tokens go, and let the dashboard separate evaluation answer calls from user answers.
+
+## What I would tell someone building one
+
+- **Decide what evidence is allowed before you rank anything.** Relevance and applicability are different questions. A score answers only the first.
+- **Make the pre-LLM path deterministic and test it in CI.** It is the cheapest place to catch regressions, and with no model call it costs nothing to run.
+- **Keep failing diagnostics visible.** A suite where everything passes usually means the hard cases were left out.
+- **Rerun your ablations after you change the ranker.** My own policy went from costing recall to adding it.
+- **Do not trust healthy dashboards to tell you retrieval is right.** The `kd` bug ran with zero errors.
+
+Still open: claim-level citation checking, a held-out question set that was never used for tuning, and usage numbers that exclude my own test traffic.

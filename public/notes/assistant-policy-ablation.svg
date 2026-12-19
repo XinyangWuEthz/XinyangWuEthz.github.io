@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" role="img" aria-labelledby="t d" font-family="IBM Plex Sans, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">The evidence policy removed forbidden-technology retrievals without losing recall</title><desc id="d">Two panels compare unrestricted top-6 lexical retrieval with the evidence policy. Left: forbidden-technology retrieval in 8 of 16 labeled cases without the policy, 0 of 16 with it. Right: mean recall at 6 on 12 cases with known-relevant sources, 68.1 percent without the policy and 80.6 percent with it.</desc>
+<rect width="720" height="300" fill="#ffffff"/>
+<text x="24" y="30" font-size="16" fill="#202124" text-anchor="start" font-weight="600">Unrestricted top-6 retrieval vs. the evidence policy</text>
+<text x="24" y="52" font-size="13" fill="#5f6368" text-anchor="start" font-weight="400">Same corpus, same BM25 scorer, same six-chunk budget. Offline, December 2026.</text>
+<text x="24" y="92" font-size="13" fill="#202124" text-anchor="start" font-weight="600">Cases that retrieved a forbidden technology</text>
+<text x="24" y="110" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">16 cases with forbidden-technology labels</text>
+<line x1="120.0" y1="128" x2="120.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="120.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">0</text>
+<line x1="175.0" y1="128" x2="175.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="175.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">4</text>
+<line x1="230.0" y1="128" x2="230.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="230.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">8</text>
+<line x1="285.0" y1="128" x2="285.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="285.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">12</text>
+<line x1="340.0" y1="128" x2="340.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="340.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">16</text>
+<text x="110" y="159" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Unrestricted</text>
+<path d="M120,140 H226.0 Q230.0,140 230.0,144 V164 Q230.0,168 226.0,168 H120 Z" fill="#9aa0a6"/>
+<text x="238.0" y="159" font-size="13" fill="#202124" text-anchor="start" font-weight="600">8 of 16</text>
+<text x="110" y="207" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Policy</text>
+
+<text x="128.0" y="207" font-size="13" fill="#202124" text-anchor="start" font-weight="600">0 of 16</text>
+<line x1="120" y1="128" x2="120" y2="232" stroke="#5f6368" stroke-width="1"/>
+<text x="376" y="92" font-size="13" fill="#202124" text-anchor="start" font-weight="600">Mean recall@6 on labeled cases</text>
+<text x="376" y="110" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">12 cases with known-relevant sources</text>
+<line x1="472.0" y1="128" x2="472.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="472.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">0%</text>
+<line x1="527.0" y1="128" x2="527.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="527.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">25%</text>
+<line x1="582.0" y1="128" x2="582.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="582.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">50%</text>
+<line x1="637.0" y1="128" x2="637.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="637.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">75%</text>
+<line x1="692.0" y1="128" x2="692.0" y2="232" stroke="#dadce0" stroke-width="1"/>
+<text x="692.0" y="252" font-size="11" fill="#5f6368" text-anchor="middle" font-weight="400">100%</text>
+<text x="462" y="159" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Unrestricted</text>
+<path d="M472,140 H617.8199999999999 Q621.8199999999999,140 621.8199999999999,144 V164 Q621.8199999999999,168 617.8199999999999,168 H472 Z" fill="#9aa0a6"/>
+<text x="629.8199999999999" y="159" font-size="13" fill="#202124" text-anchor="start" font-weight="600">68.1%</text>
+<text x="462" y="207" font-size="13" fill="#202124" text-anchor="end" font-weight="400">Policy</text>
+<path d="M472,188 H645.3199999999999 Q649.3199999999999,188 649.3199999999999,192 V212 Q649.3199999999999,216 645.3199999999999,216 H472 Z" fill="#257de0"/>
+<text x="657.3199999999999" y="207" font-size="13" fill="#202124" text-anchor="start" font-weight="600">80.6%</text>
+<line x1="472" y1="128" x2="472" y2="232" stroke="#5f6368" stroke-width="1"/>
+<text x="24" y="286" font-size="12" fill="#5f6368" text-anchor="start" font-weight="400">Development cases, not a held-out set. Measures what enters the prompt, not answer correctness.</text>
+</svg>
