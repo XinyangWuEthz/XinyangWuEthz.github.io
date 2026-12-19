@@ -45,10 +45,27 @@ test('elevationGrid reads elevation from an in-memory tile getter', () => {
   for (const v of g.data) assert.ok(Math.abs(v - 1000) < 0.5);
 });
 
-test('tilesFor lists the tiles covering a bbox', () => {
-  const t = tilesFor(frame, 12);
-  assert.ok(t.length >= 1 && t.every(k => k.z === 12));
-  assert.deepEqual(t[0], { z: 12, x: Math.floor((frame.w + 180) / 360 * 4096), y: t[0].y });
+test('tilesFor lists exactly the tiles covering a bbox', () => {
+  // Web Mercator tile indices, written out independently of the module.
+  const tx = (lon, z) => Math.floor((lon + 180) / 360 * 2 ** z);
+  const ty = (lat, z) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * 2 ** z); };
+  const boxes = [
+    [frame, 12],
+    [{ w: 7.0, e: 8.5, s: 45.5, n: 46.5 }, 10], // several tiles in each direction
+  ];
+  for (const [box, z] of boxes) {
+    const x0 = tx(box.w, z), x1 = tx(box.e, z), y0 = ty(box.n, z), y1 = ty(box.s, z);
+    const got = tilesFor(box, z);
+    assert.equal(got.length, (x1 - x0 + 1) * (y1 - y0 + 1));
+    assert.ok(got.every(t => t.z === z));
+    assert.deepEqual(new Set(got.map(t => `${t.x}/${t.y}`)).size, got.length);
+    assert.deepEqual([Math.min(...got.map(t => t.x)), Math.max(...got.map(t => t.x))], [x0, x1]);
+    assert.deepEqual([Math.min(...got.map(t => t.y)), Math.max(...got.map(t => t.y))], [y0, y1]);
+  }
+  const big = tilesFor(boxes[1][0], 10);
+  assert.ok(new Set(big.map(t => t.x)).size > 1 && new Set(big.map(t => t.y)).size > 1);
+  // Hand-fixed: the 6 km frame at z12 spans x 2135-2136, y 1456-1457.
+  assert.deepEqual(tilesFor(frame, 12).map(t => `${t.x}/${t.y}`).sort(), ['2135/1456', '2135/1457', '2136/1456', '2136/1457']);
 });
 
 test('hillshade is a half-size raw RGBA image', () => {
