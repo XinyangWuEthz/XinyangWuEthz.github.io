@@ -1,0 +1,19 @@
+---
+import { site } from "@data/site";
+
+// Cookieless page counts. GoatCounter keeps no IP address or User-Agent on disk,
+// so this loads without the consent prompt; MapMyVisitors still waits for consent.
+const code = site.analytics.goatcounter;
+---
+
+{code && (
+  <script is:inline define:vars={{ code, host: site.analytics.productionHost }}>
+    if (location.hostname === host) {
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = "https://gc.zgo.at/count.js";
+      script.dataset.goatcounter = `https://${code}.goatcounter.com/count`;
+      document.head.appendChild(script);
+    }
+  </script>
+)}

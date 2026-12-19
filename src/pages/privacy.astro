@@ -13,12 +13,27 @@ import BaseLayout from "@layouts/BaseLayout.astro";
         Visitor analytics
       </h1>
       <p class="mt-5 max-w-3xl text-lg leading-8 text-[#5f6368]">
-        This portfolio uses MapMyVisitors only after you choose to allow analytics. Xinyang Wu is
-        responsible for this website; MapMyVisitors processes visitor data to provide aggregate traffic statistics.
+        This portfolio uses two analytics services. GoatCounter counts page visits without cookies and
+        without storing IP addresses. MapMyVisitors draws a visitor map and loads only after you choose
+        to allow analytics. Xinyang Wu is responsible for this website.
       </p>
 
       <div class="note-content mt-12">
-        <h2>Data processed</h2>
+        <h2>Page counts: GoatCounter</h2>
+        <p>
+          On every page, GoatCounter receives the page path and query string, the page title, the
+          referring URL and the screen width. From the request it reads your IP address and browser
+          headers, and keeps only what it derives from them: country, browser and system name with
+          version, and language, each stored as a daily count per page. The IP address and the full
+          browser string are held in memory for at most eight hours to tell a repeat visit from a new
+          one, and are never written to disk. GoatCounter sets no cookies and stores nothing in your
+          browser. Data are kept on servers in Finland and Germany. See its
+          <a class="text-link" href="https://www.goatcounter.com/help/privacy">privacy policy</a> and
+          <a class="text-link" href="https://www.goatcounter.com/help/sessions">session notes</a>.
+          The legal basis is the legitimate interest in knowing which pages are read.
+        </p>
+
+        <h2>Visitor map: MapMyVisitors</h2>
         <p>
           MapMyVisitors processes the visitor IP address to estimate country and city. It also records
           browser and operating system, page URL, referring URL, visit time, and a session identifier.
@@ -27,15 +42,14 @@ import BaseLayout from "@layouts/BaseLayout.astro";
 
         <h2>Purpose and provider</h2>
         <p>
-          The data is used to understand aggregate page traffic and geographic reach. The analytics
-          provider is <a class="text-link" href="https://mapmyvisitors.com/">MapMyVisitors</a>. Its
+          The map data is used to understand geographic reach. The provider is <a class="text-link" href="https://mapmyvisitors.com/">MapMyVisitors</a>. Its
           <a class="text-link" href="https://mapmyvisitors.com/b/policy">privacy policy</a> describes
           its processing, retention, and security practices.
         </p>
 
         <h2>Your choice</h2>
         <p>
-          The tracker does not load until you select Allow analytics. You can change your choice at any
+          The MapMyVisitors tracker does not load until you select Allow analytics. You can change your choice at any
           time. Declining after analytics has loaded stops future collection after the page reloads.
         </p>
         <p>

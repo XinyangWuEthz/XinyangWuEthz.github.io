@@ -2,6 +2,7 @@
 import Footer from "@components/Footer.astro";
 import Header from "@components/Header.astro";
 import AnalyticsConsent from "@components/AnalyticsConsent.astro";
+import GoatCounter from "@components/GoatCounter.astro";
 import { site } from "@data/site";
 import "../styles/global.css";
 
@@ -33,6 +34,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? "https://XinyangWuEt
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <title>{title}</title>
+    <GoatCounter />
   </head>
   <body>
     <Header />
