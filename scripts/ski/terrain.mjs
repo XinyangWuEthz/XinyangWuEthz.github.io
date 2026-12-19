@@ -132,6 +132,6 @@ export function terrainSvg({ w, h, contours, shadePng }) {
     + `<rect x="70" y="70" width="${w - 140}" height="${h - 140}" fill="#fff" filter="url(#feather)"/></mask></defs>`
     + `<g mask="url(#fade)">`
     + `<image href="data:image/png;base64,${shadePng.toString('base64')}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="0.06"/>`
-    + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="0.7" stroke-opacity="0.85"/>`
+    + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="0.75" stroke-opacity="0.85" vector-effect="non-scaling-stroke"/>`
     + `</g></svg>`;
 }

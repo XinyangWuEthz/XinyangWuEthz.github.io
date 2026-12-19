@@ -185,8 +185,15 @@ const scalePct = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   }
   @media (max-width: 767px) {
     .region {
-      display: block;
+      display: flex;
+      flex-direction: column;
       margin-top: 96px;
+    }
+    .maps {
+      order: 4;
+    }
+    .rail {
+      order: 5;
     }
     .num {
       padding: 0 0 12px;

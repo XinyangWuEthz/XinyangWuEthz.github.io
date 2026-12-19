@@ -82,7 +82,7 @@ for (const region of REGIONS) {
       id, w: grid.w, h: grid.h, terrain: `/ski/${id}.terrain.svg`,
       runs: panelActs.flatMap(a => a.runs.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
       lifts: panelActs.flatMap(a => a.lifts.map(s => toPathD(s.map(xy), TRACK_STEP))).filter(Boolean),
-      peaks: region.peaks === 'osm' ? pickPeaks(peakXY, grid) : peakXY.filter(p => inFrame([p.x, p.y])),
+      peakCandidates: peakXY, fixedPeaks: region.peaks !== 'osm', // picked in step 3, once the scale is known
       resorts: region.resorts.filter(r => resortNames.includes(r.name))
         .map(r => { const [x, y] = xy(r); return { name: r.name, x: r1(x), y: r1(y) }; })
         .filter(r => inFrame([r.x, r.y])),
@@ -100,9 +100,19 @@ out.sort((a, b) => b.stats.days - a.stats.days || b.stats.descent - a.stats.desc
 out.forEach((r, k) => { r.numeral = toRoman(k + 1); });
 const allDays = acts.map(a => a.day);
 const total = summarise(allDays);
+// Peak labels: phone is the tightest case (12 px labels on a ~335 px map column).
+const maxPanelW = Math.max(...out.flatMap(r => r.panels.map(p => p.w)));
+const PHONE_PX_PER_UNIT = 335 / maxPanelW;
+for (const r of out) for (const p of r.panels) {
+  const opts = { avoid: p.resorts, pxPerUnit: PHONE_PX_PER_UNIT };
+  p.peaks = p.fixedPeaks
+    ? pickPeaks(p.peakCandidates, p, { ...opts, max: 5, inset: 20, minSpacing: 0 })
+    : pickPeaks(p.peakCandidates, p, opts);
+  delete p.peakCandidates; delete p.fixedPeaks;
+}
 const atlas = {
   firstMonth: allDays.map(d => d.date).sort()[0].slice(0, 7),
-  maxPanelW: Math.max(...out.flatMap(r => r.panels.map(p => p.w))),
+  maxPanelW,
   totals: { days: total.days, regions: out.length, resorts: new Set(acts.map(a => a.resort)).size, descent: total.descent, highest: Math.max(...out.map(r => r.stats.highest)) },
   regions: out.map(({ id, numeral, name, area, resorts, stats, panels }) => ({ id, numeral, name, area, resorts, stats, panels })),
 };
