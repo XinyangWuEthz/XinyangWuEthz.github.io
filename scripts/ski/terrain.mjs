@@ -1,0 +1,131 @@
+// Terrain for one map panel: tile cache, elevation grid, contours, hillshade, standalone SVG.
+import fs from 'node:fs';
+import path from 'node:path';
+import { PNG } from 'pngjs';
+import { contours as d3contours } from 'd3-contour';
+import { makeProjection } from './project.mjs';
+import { M_PER_UNIT, CONTOUR_STEP } from './config.mjs';
+
+const TILE = 256;
+const tileUrl = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const mercX = (lon, n) => (lon + 180) / 360 * n;
+const mercY = (lat, n) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+const tileRange = (b, z) => {
+  const n = 2 ** z;
+  return { x0: Math.floor(mercX(b.w, n)), x1: Math.floor(mercX(b.e, n)), y0: Math.floor(mercY(b.n, n)), y1: Math.floor(mercY(b.s, n)) };
+};
+
+export async function ensureTiles(bbox, dir, z = 12) {
+  fs.mkdirSync(dir, { recursive: true });
+  const { x0, x1, y0, y1 } = tileRange(bbox, z);
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const file = path.join(dir, `${z}_${x}_${y}.png`);
+    if (fs.existsSync(file)) continue;
+    const res = await fetch(tileUrl(z, x, y));
+    if (!res.ok) throw new Error(`terrain tile ${z}/${x}/${y}: HTTP ${res.status}`);
+    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  }
+}
+
+function blur3(data, w, h) {
+  const out = new Float32Array(data.length);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    let s = 0, c = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b = j + dj;
+      if (a < 0 || b < 0 || a >= w || b >= h) continue;
+      s += data[b * w + a]; c++;
+    }
+    out[j * w + i] = s / c;
+  }
+  return out;
+}
+
+export function elevationGrid(frame, dir, z = 12) {
+  const n = 2 ** z;
+  const proj = makeProjection({ lat: frame.n, lon: frame.w });
+  const [W, H] = proj.toXY(frame.e, frame.s);
+  const w = Math.ceil(W), h = Math.ceil(H);
+  const tiles = new Map();
+  const tile = (tx, ty) => {
+    const key = `${tx}_${ty}`;
+    if (!tiles.has(key)) {
+      const file = path.join(dir, `${z}_${tx}_${ty}.png`);
+      if (!fs.existsSync(file)) throw new Error(`missing terrain tile ${file}`);
+      tiles.set(key, PNG.sync.read(fs.readFileSync(file)).data);
+    }
+    return tiles.get(key);
+  };
+  const at = (gx, gy) => {
+    const tx = Math.floor(gx / TILE), ty = Math.floor(gy / TILE);
+    const d = tile(tx, ty), k = ((gy - ty * TILE) * TILE + (gx - tx * TILE)) * 4;
+    return d[k] * 256 + d[k + 1] + d[k + 2] / 256 - 32768;
+  };
+  const data = new Float32Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const [lon, lat] = proj.toLonLat(i + 0.5, j + 0.5);
+    const fx = mercX(lon, n) * TILE - 0.5, fy = mercY(lat, n) * TILE - 0.5;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
+    data[j * w + i] = (at(x0, y0) * (1 - ax) + at(x0 + 1, y0) * ax) * (1 - ay)
+      + (at(x0, y0 + 1) * (1 - ax) + at(x0 + 1, y0 + 1) * ax) * ay;
+  }
+  return { w, h, data: blur3(data, w, h) };
+}
+
+const r1 = v => Math.round(v * 10) / 10 + 0;
+function ringToD(ring) {
+  if (ring.length < 6) return '';
+  let d = `M${r1(ring[0][0])} ${r1(ring[0][1])}`, last = ring[0];
+  for (let k = 1; k < ring.length; k++) {
+    const p = ring[k];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 3 && k !== ring.length - 1) continue;
+    d += `L${r1(p[0])} ${r1(p[1])}`; last = p;
+  }
+  return d;
+}
+
+export function contourPaths(grid, step = CONTOUR_STEP) {
+  let min = Infinity, max = -Infinity;
+  for (const v of grid.data) { if (v < min) min = v; if (v > max) max = v; }
+  const levels = [];
+  for (let l = 500; l <= 4800; l += step) if (l > min && l <= max) levels.push(l);
+  const cs = d3contours().size([grid.w, grid.h]).thresholds(levels)(Array.from(grid.data));
+  return cs.flatMap(c => c.coordinates.flatMap(poly => poly.map(ringToD))).join('');
+}
+
+export function hillshadePng(grid) {
+  const { w, h, data } = grid;
+  const g = (a, b) => data[Math.min(h - 1, Math.max(0, b)) * w + Math.min(w - 1, Math.max(0, a))];
+  const az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180, cell = M_PER_UNIT;
+  const alpha = new Float32Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const dzdx = ((g(i + 1, j - 1) + 2 * g(i + 1, j) + g(i + 1, j + 1)) - (g(i - 1, j - 1) + 2 * g(i - 1, j) + g(i - 1, j + 1))) / (8 * cell);
+    const dzdy = ((g(i - 1, j + 1) + 2 * g(i, j + 1) + g(i + 1, j + 1)) - (g(i - 1, j - 1) + 2 * g(i, j - 1) + g(i + 1, j - 1))) / (8 * cell);
+    const slope = Math.atan(1.4 * Math.hypot(dzdx, dzdy));
+    const aspect = Math.atan2(dzdy, -dzdx);
+    const hs = Math.max(0, Math.min(1, Math.cos(alt) * Math.cos(slope) + Math.sin(alt) * Math.sin(slope) * Math.cos(az - Math.PI / 2 - aspect)));
+    alpha[j * w + i] = Math.pow(1 - hs, 1.25) * 255;
+  }
+  const W = Math.ceil(w / 2), H = Math.ceil(h / 2);
+  const png = new PNG({ width: W, height: H });
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    let s = 0, c = 0;
+    for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+      const a = 2 * i + di, b = 2 * j + dj;
+      if (a < w && b < h) { s += alpha[b * w + a]; c++; }
+    }
+    png.data.set([40, 44, 52, Math.round(s / c)], (j * W + i) * 4);
+  }
+  return PNG.sync.write(png);
+}
+
+export function terrainSvg({ w, h, contours, shadePng }) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
+    + `<defs><filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="38"/></filter>`
+    + `<mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">`
+    + `<rect x="70" y="70" width="${w - 140}" height="${h - 140}" fill="#fff" filter="url(#feather)"/></mask></defs>`
+    + `<g mask="url(#fade)">`
+    + `<image href="data:image/png;base64,${shadePng.toString('base64')}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="0.06"/>`
+    + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="0.7" stroke-opacity="0.85"/>`
+    + `</g></svg>`;
+}
