@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickPeaks, labelSide, cacheCovers } from '../peaks.mjs';
+import { pickPeaks, labelSide } from '../../../src/lib/atlas/labels.mjs';
+import { cacheCovers } from '../peaks.mjs';
 
 const frame = { w: 500, h: 400 };
 
@@ -73,7 +74,7 @@ test('near a side edge with no room beside it, the label hangs below and leans i
 });
 
 test('placeLabels: a label may sit next to its own dot but not over another dot or label', async () => {
-  const { placeLabels } = await import('../peaks.mjs');
+  const { placeLabels } = await import('../../../src/lib/atlas/labels.mjs');
   const frame = { w: 400, h: 400 };
   const placed = placeLabels([
     { name: 'Zermatt', x: 100, y: 200 },

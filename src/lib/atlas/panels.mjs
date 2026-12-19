@@ -1,5 +1,5 @@
 // Map panel frames: pad each ski area, enforce a minimum size, merge overlapping frames.
-import { PANEL_MARGIN_M, MIN_PANEL_M } from './config.mjs';
+import { PANEL_MARGIN_M, MIN_PANEL_M } from './style.mjs';
 
 const mPerDegLon = lat => 111320 * Math.cos(lat * Math.PI / 180);
 const M_PER_DEG_LAT = 110574;
@@ -16,8 +16,9 @@ function pad(b) {
 
 const overlaps = (a, b) => a.w < b.e && b.w < a.e && a.s < b.n && b.s < a.n;
 
-export function framePanels(resortBoxes) {
-  let panels = resortBoxes.map(pad);
+// Merges frames that overlap, one pair at a time, until none do; keeps the order the merge leaves.
+export function mergeOverlapping(boxes) {
+  const panels = [...boxes];
   for (let merged = true; merged;) {
     merged = false;
     outer: for (let i = 0; i < panels.length; i++) for (let j = i + 1; j < panels.length; j++) {
@@ -29,5 +30,9 @@ export function framePanels(resortBoxes) {
       break outer;
     }
   }
-  return panels.sort((a, b) => (a.w + a.e) - (b.w + b.e));
+  return panels;
+}
+
+export function framePanels(resortBoxes) {
+  return mergeOverlapping(resortBoxes.map(pad)).sort((a, b) => (a.w + a.e) - (b.w + b.e));
 }

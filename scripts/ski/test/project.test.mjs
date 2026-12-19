@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeProjection } from '../project.mjs';
+import { makeProjection } from '../../../src/lib/atlas/project.mjs';
 
 test('origin maps to 0,0', () => {
   const p = makeProjection({ lat: 46, lon: 7.75 });
