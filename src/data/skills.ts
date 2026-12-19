@@ -1,29 +1,59 @@
-export type SkillGroup = {
+export type FocusArea = {
   title: string;
   body: string;
 };
 
-export const skills: SkillGroup[] = [
+export type FocusThread = {
+  name: string;
+  question: string;
+  areas: FocusArea[];
+};
+
+// Two threads that share one core: model quality and system efficiency.
+export const threads: FocusThread[] = [
   {
-    title: "AI Infrastructure",
-    body: "LLM services, RAG-style grounding, question routing, retrieval policy, source coverage, evaluation harnesses, golden sets, human-review workflows, model validation gates."
+    name: "Reliable AI systems",
+    question: "How do I know an AI system gets the task right, and keeps getting it right after the next change?",
+    areas: [
+      {
+        title: "Evaluation & reliability",
+        body: "Golden sets with regression gates in CI, ablations, blind expert panels with inter-rater agreement, matched operating points, checks that the eval itself is not fooling me."
+      },
+      {
+        title: "Agentic systems",
+        body: "Read-only tools, tool and query budgets, answers bound to recorded evidence, incident replay against a baseline."
+      },
+      {
+        title: "Retrieval & RAG",
+        body: "Source-authority routing, evidence pools, citation-ready chunking, source coverage checks."
+      },
+      {
+        title: "Agent security",
+        body: "Scoped tools behind an audited gateway, device-level authorization, limits on what an agent may read and return, prompt-injection tests that count actual leaks."
+      }
+    ]
   },
   {
-    title: "LLM Training & Evaluation",
-    body: "PyTorch DDP, Slurm, LoRA / PEFT, SFT, DPO, GRPO, vLLM sampling, checkpoint recovery, exact-logprob evaluation, GPU-hour and energy accounting."
-  },
-  {
-    title: "Backend Systems",
-    body: "FastAPI, REST APIs, async and NDJSON streaming, session management, indexing, query optimization, SQL, data ingestion."
-  },
-  {
-    title: "Cloud Native / DevOps",
-    body: "Docker, GitHub Actions, GitLab CI, Kubernetes, Helm, HPA, ConfigMaps, Secrets, service health checks."
-  },
-  {
-    title: "Observability",
-    body: "OpenTelemetry, OTEL Collector, Datadog, RED dashboards, p95/p99 latency, structured logs, runbooks."
+    name: "Efficient ML systems",
+    question: "How do I get the same model quality out of fewer GPU hours, and prove the served model is the trained one?",
+    areas: [
+      {
+        title: "LLM inference & serving",
+        body: "vLLM engine sizing from measured GPU memory, tensor parallelism, prefix caching experiments, throughput and cost per setup."
+      },
+      {
+        title: "Efficient post-training",
+        body: "SFT, DPO, GRPO and self-distillation with LoRA, colocated vLLM rollouts, PyTorch DDP on Slurm with checkpoint recovery."
+      },
+      {
+        title: "Quality and efficiency together",
+        body: "Exact-logprob evaluation, numerical correctness after merges and precision changes, decision agreement between serving paths, GPU-hour and energy accounting."
+      }
+    ]
   }
 ];
 
-export const languages = ["Python", "Go", "TypeScript", "SQL", "Java", "C", "Bash", "MATLAB"];
+export const foundations =
+  "Python and FastAPI services, async streaming, CI/CD, Docker and Kubernetes, OpenTelemetry and Datadog. The base I build the AI systems on.";
+
+export const languages = ["Python", "TypeScript", "SQL", "Go", "C", "Bash"];

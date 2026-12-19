@@ -5,30 +5,33 @@ import Hero from "@components/Hero.astro";
 import NoteCard from "@components/NoteCard.astro";
 import ProjectCard from "@components/ProjectCard.astro";
 import Section from "@components/Section.astro";
-import SkillCard from "@components/SkillCard.astro";
 import BaseLayout from "@layouts/BaseLayout.astro";
-import { experience } from "@data/experience";
-import { languages, skills } from "@data/skills";
+import { experience, publications } from "@data/experience";
+import { foundations, languages, threads } from "@data/skills";
 import { projects } from "@data/projects";
 
-const notes = (await getCollection("notes")).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+// Homepage shows the notes closest to the focus; the full list lives at /notes/.
+const featuredNoteSlugs = [
+  "read-only-assistant-still-leaks",
+  "same-model-different-review-queue",
+  "an-agent-is-a-loop",
+  "rag-beyond-the-demo",
+  "llm-gateway-observability",
+  "ai-service-red-metrics"
+];
+const allNotes = await getCollection("notes");
+const notes = featuredNoteSlugs
+  .map((slug) => allNotes.find((note) => note.slug === slug))
+  .filter((note): note is (typeof allNotes)[number] => Boolean(note));
 
-const referralPacket = {
+const recruiterInfo = {
   targetRoles: [
-    "Software Engineer, AI Infrastructure",
-    "Software Engineer, Backend Systems",
-    "Software Engineer, Cloud / Platform",
-    "Software Engineer, Search / Ranking / ML Infrastructure"
+    "Applied AI Engineer / AI Engineer",
+    "Software Engineer, AI Systems or AI Platform",
+    "ML Engineer, Evaluation",
+    "Software Engineer, Inference / ML Systems"
   ],
-  locations: "Zurich, Munich, London, Dublin, US. Open to relocation.",
-  evidence: [
-    "Research targeting a GTC 2027 poster: LLM post-training and evaluation on 4×GH200 with Slurm, PyTorch DDP, and vLLM",
-    "Grounded Documentation and Evaluation Assistant with deterministic evidence routing and human-in-the-loop golden sets",
-    "High-throughput FastAPI data platform",
-    "Trust & Safety ML prototypes with CI-enforced evaluation (Review Router, Abuse Signals)",
-    "Distributed multi-GPU data pipeline at Bosch",
-    "Go/Kubernetes infrastructure lab"
-  ]
+  locations: "Zurich, Munich, London, Dublin, US. Open to relocation."
 };
 ---
 
@@ -37,30 +40,36 @@ const referralPacket = {
     <Hero />
 
     <Section
-      id="referral"
-      eyebrow="For referrals / recruiters"
-      class="bg-[#f8f9fa]"
+      id="focus"
+      eyebrow="Focus"
+      title="Reliable and efficient AI systems."
+      description="Two questions run through my work: does the AI system get the task right in real use, and how much compute does it take to get there. Evaluation is the part they share."
     >
-      <div class="grid border-y border-[#dadce0] lg:grid-cols-[1.05fr_0.8fr_1.2fr] lg:divide-x lg:divide-[#dadce0]">
-        <article class="border-b border-[#dadce0] py-7 lg:border-b-0 lg:pr-8">
-          <h3 class="text-lg font-medium text-[#202124]">Target roles</h3>
-          <ul class="mt-5 grid gap-3 pl-5 text-sm leading-6 text-slate-700">
-            {referralPacket.targetRoles.map((role) => <li class="list-disc marker:text-[#5f6368]">{role}</li>)}
-          </ul>
-        </article>
-
-        <article class="border-b border-[#dadce0] py-7 lg:border-b-0 lg:px-8">
-          <h3 class="text-lg font-medium text-[#202124]">Preferred locations</h3>
-          <p class="mt-5 leading-7 text-[#5f6368]">{referralPacket.locations}</p>
-        </article>
-
-        <article class="py-7 lg:pl-8">
-          <h3 class="text-lg font-medium text-[#202124]">Best evidence</h3>
-          <ul class="mt-5 grid gap-3 pl-5 text-sm leading-6 text-slate-700">
-            {referralPacket.evidence.map((item) => <li class="list-disc marker:text-[#5f6368]">{item}</li>)}
-          </ul>
-        </article>
+      <div class="grid gap-x-12 lg:grid-cols-2">
+        {threads.map((thread) => (
+          <article class="border-t-2 border-[#202124] pt-6">
+            <h3 class="text-2xl font-medium text-[#202124]">{thread.name}</h3>
+            <p class="mt-3 leading-7 text-[#5f6368]">{thread.question}</p>
+            <div class="mt-4">
+              {thread.areas.map((area) => (
+                <div class="border-t border-[#dadce0] py-5">
+                  <h4 class="text-base font-medium text-[#202124]">{area.title}</h4>
+                  <p class="mt-2 text-sm leading-6 text-[#5f6368]">{area.body}</p>
+                </div>
+              ))}
+            </div>
+          </article>
+        ))}
       </div>
+      <div class="mt-4 grid gap-6 border-t border-[#dadce0] py-6 md:grid-cols-[1fr_auto] md:items-start">
+        <p class="max-w-3xl text-sm leading-6 text-[#5f6368]">
+          <span class="font-medium text-[#3c4043]">Engineering base.</span> {foundations}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          {languages.map((language) => <span class="tag">{language}</span>)}
+        </div>
+      </div>
+      <a class="button button-secondary mt-4" href="/engineering-focus/">Full engineering focus</a>
     </Section>
 
     <Section
@@ -70,22 +79,6 @@ const referralPacket = {
       <div class="grid gap-x-10 lg:grid-cols-2">
         {projects.map((project, index) => <ProjectCard project={project} index={index} />)}
       </div>
-    </Section>
-
-    <Section
-      id="focus"
-      eyebrow="Engineering Focus"
-    >
-      <div class="grid gap-x-10 md:grid-cols-2">
-        {skills.map((skill) => <SkillCard skill={skill} />)}
-      </div>
-      <div class="mt-2 border-t border-[#dadce0] py-6">
-        <h3 class="text-lg font-medium text-[#202124]">Languages</h3>
-        <div class="mt-4 flex flex-wrap gap-2">
-          {languages.map((language) => <span class="tag">{language}</span>)}
-        </div>
-      </div>
-      <a class="button button-secondary mt-6" href="/engineering-focus/">View full engineering focus</a>
     </Section>
 
     <Section
@@ -99,10 +92,36 @@ const referralPacket = {
     </Section>
 
     <Section
+      id="research"
+      eyebrow="Earlier research"
+      class="bg-[#f8f9fa]"
+    >
+      <p class="max-w-3xl leading-7 text-[#5f6368]">
+        Before LLMs I worked on medical imaging and 3D computer vision. That work is where I learned to
+        evaluate models when ground truth is thin.
+      </p>
+      <div class="mt-6 grid gap-x-10 md:grid-cols-3">
+        {publications.map((item) => (
+          <article class="border-t border-[#dadce0] py-6">
+            <p class="text-sm font-medium text-[#5f6368]">{item.label}</p>
+            <h3 class="mt-3 text-base font-medium leading-6 text-[#202124]">
+              {item.url ? (
+                <a class="hover:underline" href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
+              ) : (
+                item.title
+              )}
+            </h3>
+            <p class="mt-2 text-sm leading-6 text-[#5f6368]">{item.detail}</p>
+          </article>
+        ))}
+      </div>
+    </Section>
+
+    <Section
       id="notes"
       eyebrow="Technical Notes"
-      title="Build logs with systems-level reasoning."
-      description="Short engineering notes on service boundaries, retrieval policy, release gates, observability, and the operational details behind production AI systems."
+      title="Notes from building AI systems."
+      description="Short write-ups on agents, retrieval, evaluation and the observability behind production AI services."
     >
       <div class="grid gap-x-8 md:grid-cols-3">
         {notes.map((note) => (
@@ -114,6 +133,26 @@ const referralPacket = {
             href={`/notes/${note.slug}/`}
           />
         ))}
+      </div>
+      <a class="button button-secondary mt-6" href="/notes/">All notes</a>
+    </Section>
+
+    <Section
+      id="roles"
+      eyebrow="For recruiters"
+      class="bg-[#f8f9fa]"
+    >
+      <div class="grid border-y border-[#dadce0] lg:grid-cols-2 lg:divide-x lg:divide-[#dadce0]">
+        <article class="border-b border-[#dadce0] py-7 lg:border-b-0 lg:pr-8">
+          <h3 class="text-lg font-medium text-[#202124]">Roles I'm looking at</h3>
+          <ul class="mt-5 grid gap-3 pl-5 text-sm leading-6 text-slate-700">
+            {recruiterInfo.targetRoles.map((role) => <li class="list-disc marker:text-[#5f6368]">{role}</li>)}
+          </ul>
+        </article>
+        <article class="py-7 lg:pl-8">
+          <h3 class="text-lg font-medium text-[#202124]">Locations</h3>
+          <p class="mt-5 leading-7 text-[#5f6368]">{recruiterInfo.locations}</p>
+        </article>
       </div>
     </Section>
   </main>

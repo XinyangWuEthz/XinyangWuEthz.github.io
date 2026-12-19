@@ -1,6 +1,6 @@
 # Xinyang Wu Portfolio
 
-Clean Astro portfolio for an early-career Software Engineer focused on AI infrastructure, backend systems, Go/Kubernetes, and production ML/LLM platforms.
+Personal site of Xinyang Wu, Software Engineer working on applied AI and ML systems: reliable AI systems in production and efficient LLM post-training and inference.
 
 ## Local Development
 
@@ -36,7 +36,7 @@ The homepage links to `public/Xinyang_Wu_CV.pdf`. Replace that file when the CV 
 
 ## Update Projects
 
-Edit `src/data/projects.ts` to update project cards.
+Edit `src/data/projects.ts` for project cards, `src/data/skills.ts` for the focus section and `src/data/experience.ts` for experience and publications.
 
 ## Update Experience
 

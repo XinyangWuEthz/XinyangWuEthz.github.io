@@ -6,7 +6,7 @@ import BaseLayout from "@layouts/BaseLayout.astro";
 const notes = (await getCollection("notes")).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 ---
 
-<BaseLayout title="Technical Notes | Xinyang Wu" description="Short technical notes on backend systems, AI infrastructure, Go/Kubernetes, and observability.">
+<BaseLayout title="Technical Notes | Xinyang Wu" description="Short technical notes on agents, retrieval, evaluation, observability and the systems underneath production AI services.">
   <main class="section-pad">
     <div class="page-shell">
       <p class="eyebrow">Technical Notes</p>
@@ -15,7 +15,7 @@ const notes = (await getCollection("notes")).sort((a, b) => b.data.date.valueOf(
       </h1>
       <p class="mt-5 max-w-3xl text-lg leading-8 text-[#5f6368]">
         These notes are intentionally short and implementation-oriented. They are a place to document
-        how I think about backend services, release gates, and operational debugging.
+        how I think about AI services, release gates and operational debugging.
       </p>
       <div class="mt-12 grid gap-x-8 md:grid-cols-3">
         {notes.map((note) => (

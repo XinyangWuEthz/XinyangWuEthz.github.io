@@ -9,15 +9,15 @@ import { site } from "@data/site";
         Xinyang Wu
       </h1>
       <p class="mt-5 text-xl font-normal leading-8 text-[#3c4043] sm:text-2xl">
-        Software Engineer focused on AI Infrastructure
+        Software Engineer, Applied AI &amp; ML Systems
       </p>
       <p class="mt-7 max-w-2xl text-lg leading-8 text-[#5f6368]">
-        ETH Z&uuml;rich MSc. Building grounded LLM assistants, production Python/FastAPI
-        services, and infrastructure for LLM training, inference, and evaluation.
+        I build AI systems that do their job reliably in real use and run efficiently on real hardware.
       </p>
       <p class="mt-3 max-w-2xl text-base leading-7 text-[#5f6368]">
-        Currently working on collaborative research for a GTC 2027 poster submission:
-        LLM post-training for hiring-bias mitigation, evaluation, and GPU compute efficiency.
+        At work that means LLM assistants for scientists, with evaluation gates, scoped agent tools
+        and source-grounded retrieval. In research it means post-training a 9B model and serving it
+        with vLLM on GH200 GPUs. ETH Z&uuml;rich MSc, based in Zurich.
       </p>
       <div class="mt-8 flex flex-wrap items-center gap-3" aria-label="Primary actions">
         <a class="button button-primary" href={site.links.projects}>View Projects</a>
@@ -27,22 +27,25 @@ import { site } from "@data/site";
         <a class="text-link px-2" href={site.links.email}>Email</a>
       </div>
     </div>
-    <aside class="border-t border-[#dadce0] pt-8 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0" aria-label="Current engineering updates">
+    <aside class="border-t border-[#dadce0] pt-8 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0" aria-label="Current work">
       <p class="text-sm font-medium text-[#202124]">Current work</p>
       <div class="mt-5 divide-y divide-[#dadce0] border-y border-[#dadce0]">
         <div class="py-5">
-          <p class="text-sm font-medium text-[#3c4043]">GTC 2027 research in progress</p>
+          <p class="text-sm font-medium text-[#3c4043]">In production</p>
           <p class="mt-2 text-sm leading-6 text-[#5f6368]">
-            Comparing SFT, DPO, and GRPO on CSCS GH200 GPUs, with Slurm,
-            PyTorch DDP, and vLLM for training and evaluation.
+            A scientific AI assistant at Miltenyi Biotec with routed retrieval, 19 deterministic CI gates,
+            blind expert review, and a read-only debugging agent behind an audited gateway.
           </p>
         </div>
         <div class="py-5">
-          <p class="text-sm font-medium text-[#3c4043]">Production engineering</p>
+          <p class="text-sm font-medium text-[#3c4043]">In research</p>
           <p class="mt-2 text-sm leading-6 text-[#5f6368]">
-            Documentation and evaluation assistants with deterministic evidence routing,
-            human-in-the-loop golden sets, and streamed responses.
+            SFT, DPO and GRPO on Qwen3.5-9B across 4&times;GH200, with vLLM serving and matched-operating-point
+            evaluation. NVIDIA GTC 2027 poster submitted.
           </p>
+          <a class="text-link mt-3 inline-flex text-sm" href={site.links.research} target="_blank" rel="noreferrer">
+            See the results <span aria-hidden="true">&nbsp;&rarr;</span>
+          </a>
         </div>
       </div>
     </aside>

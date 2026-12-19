@@ -1,12 +1,13 @@
 export const site = {
   name: "Xinyang Wu",
-  title: "Xinyang Wu - Software Engineer",
+  title: "Xinyang Wu - Software Engineer, Applied AI & ML Systems",
   description:
-    "Software Engineer focused on AI infrastructure, LLM training and evaluation, and production backend systems. Currently working on collaborative research targeting GTC 2027.",
+    "Software engineer in Zurich building reliable and efficient AI systems: LLM evaluation, agentic systems and retrieval in production, plus LLM post-training and inference on GPUs.",
   location: "Zurich, Switzerland",
   links: {
     projects: "#featured",
     resume: "/Xinyang_Wu_CV.pdf",
+    research: "https://xinyangwuethz.github.io/hiring-audit-results/",
     github: "https://github.com/XinyangWuEthz",
     linkedin: "https://www.linkedin.com/in/xinyangwu",
     email: "mailto:xinyangwuethz@gmail.com"

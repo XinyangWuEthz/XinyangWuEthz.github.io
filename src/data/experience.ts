@@ -10,19 +10,37 @@ export type Experience = {
 
 export const experience: Experience[] = [
   {
+    company: "LLM post-training research",
+    role: "Independent research, with two co-authors",
+    location: "CSCS Alps (GH200), Zurich",
+    dates: "Oct 2026 - Present",
+    summary:
+      "Post-training and serving a 9B model for counterfactually stable hiring decisions. NVIDIA GTC 2027 poster submitted.",
+    signals: ["Post-training", "vLLM serving", "GPU efficiency", "Evaluation design", "Numerical correctness"],
+    highlights: [
+      "Led post-training of Qwen3.5-9B with SFT, DPO, GRPO and self-distillation. SFT cut identity-driven decision flips from 24.9% to 2.2% on 300 held-out CVs at a matched hire rate.",
+      "Set the evaluation rules: matched hire rate, bootstrap confidence intervals, checkpoints named before training. They exposed an apparent 1.6 pp DPO gain as a stricter model.",
+      "Sized vLLM engines from measured GPU memory: a 122B judge with tensor parallelism across 4 GPUs, the 9B model as four single-GPU engines, concurrency raised from 64 to 256 sequences.",
+      "Measured prefix caching on vs. off at 1.12× throughput and traced a 15.9% cache-hit ceiling to block-aligned resume on a hybrid-attention model.",
+      "Ran colocated vLLM engines inside GRPO training with fp32 weight merges before each sync and a decision-agreement check every 50 steps (99.6-100%).",
+      "Resumable DDP made the training loop 3.71× faster from 1 to 4 GPUs. Logged GPU hours, energy and tokens for every step."
+    ]
+  },
+  {
     company: "Miltenyi Biotec",
     role: "Software Engineer",
     location: "Zurich, Switzerland",
     dates: "Sept 2024 - Present",
-    summary: "Production backend, grounded LLM assistants, observability, CI/CD, and internal AI tooling.",
-    signals: ["Backend ownership", "Grounded LLM service", "Routed retrieval", "Evaluation infrastructure", "CI/CD", "Observability"],
+    summary:
+      "Production LLM assistants for scientists, the evaluation that gates their releases, and the Python services underneath.",
+    signals: ["Grounded LLM service", "Evaluation gates", "Scoped agents", "Human evaluation", "Observability", "Python backend"],
     highlights: [
-      "Built FastAPI data platform for biosensor time-series.",
-      "Shipped documentation and evaluation assistants with deterministic evidence routing, streaming responses, and source grounding.",
-      "Built human-in-the-loop evaluation infrastructure: a versioned golden set enforced by regression assertions and deterministic retrieval gates in CI.",
-      "Hardened production reliability by converting 46 unhandled HTTP 500 error paths into typed errors across 120 call sites.",
-      "Added CI/CD validation gates for backend/frontend/model updates.",
-      "Instrumented services with OpenTelemetry and Datadog."
+      "Built the core scientific RAG assistant (FastAPI, React) with source-authority routing and took it from a one-month pilot with 15 colleagues to wider internal use.",
+      "Built its evaluation: 19 deterministic CI gates on routing and retrieval, a versioned expert-reviewed golden set, and blind multi-rater panels with domain experts.",
+      "Built a read-only debugging agent on HolmesGPT with scoped tools behind an audited gateway, plus an incident-replay suite scored against a RAG-only baseline.",
+      "Designed the streaming session layer: retry only before any output is sent, byte-bounded SSE, per-session locks, history committed only after a successful turn.",
+      "Instrumented the shared LLM client with OpenTelemetry (time to first token, retries, usage, cost). RED dashboards cut prediction-regression triage from 2 min to 30 s.",
+      "Converted 46 unhandled HTTP 500 paths into typed errors across 120 call sites. Built the FastAPI ingestion platform for biosensor time-series that serves 30 internal users."
     ]
   },
   {
@@ -30,13 +48,12 @@ export const experience: Experience[] = [
     role: "Machine Learning Engineer Intern",
     location: "Stuttgart, Germany",
     dates: "Mar 2024 - Aug 2024",
-    summary: "Distributed data and computer-vision infrastructure on multi-GPU Linux clusters.",
-    signals: ["Distributed data pipeline", "Reproducibility", "GPU cluster", "Containerized environments"],
+    summary: "3D computer vision and data infrastructure on a multi-GPU Linux cluster.",
+    signals: ["GPU memory", "Distributed data pipeline", "Reproducibility", "Patent"],
     highlights: [
-      "Built dataset versioning and reproducible data pipelines.",
-      "Optimized GPU memory for 3D video reconstruction.",
-      "Automated data-pipeline provisioning and container validation.",
-      "Work productized into first-author patent."
+      "Developed Gaussian Splatting video reconstruction in PyTorch and improved GPU-memory use by 30%.",
+      "Built dataset versioning and pipeline tooling that cut training data preparation by 50%.",
+      "First inventor, U.S. patent application 19/402,148 (EU and CN counterparts)."
     ]
   },
   {
@@ -44,11 +61,37 @@ export const experience: Experience[] = [
     role: "Research Assistant, Generative AI",
     location: "Computer Vision Lab, Zurich",
     dates: "Mar 2023 - Sept 2023",
-    summary: "Controllable image generation and reproducible evaluation pipelines.",
-    signals: ["Fine-tuning", "Evaluation pipeline", "Model controllability"],
+    summary: "Controllable image generation with adapters on a frozen diffusion model.",
+    signals: ["Fine-tuning", "Evaluation pipeline"],
     highlights: [
-      "Built a controllable Stable Diffusion 1.5/ControlNet image-generation pipeline, fine-tuning trainable adapters on a 24 GB RTX 3090.",
-      "Improved mean color-accuracy AUC by 3.97 points over prior work with reproducible training and evaluation runs."
+      "Trained a ControlNet branch on frozen Stable Diffusion 1.5 for prompt-controllable colorization on one 24 GB RTX 3090.",
+      "Raised color-accuracy AUC from 57.90 to 61.87 over prior work with reproducible training and evaluation runs."
     ]
+  }
+];
+
+export type Publication = {
+  label: string;
+  title: string;
+  detail: string;
+  url?: string;
+};
+
+export const publications: Publication[] = [
+  {
+    label: "Paper, second author",
+    title: "Portable surrogate-free 4D MRI from standard fast multi-slice 2D MRI via implicit neural representations",
+    detail: "Under review at Medical Image Analysis (arXiv:2607.17906). I wrote the software and evaluation code.",
+    url: "https://ttlmh.github.io/simple-4d/"
+  },
+  {
+    label: "Patent, first inventor",
+    title: "Gaussian Flow for Video Perception and Temporal Dataset Upsampling",
+    detail: "U.S. application 19/402,148, with EU and CN counterparts. From the Bosch work."
+  },
+  {
+    label: "Patent, co-inventor",
+    title: "Cardiac MRI/CT Segmentation and Detection",
+    detail: "CN110363755A, with a first-author paper at BDCPS 2021."
   }
 ];
