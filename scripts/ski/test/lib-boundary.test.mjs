@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const LIB = new URL('../../../src/lib/atlas/', import.meta.url).pathname;
-const FILES = ['style', 'project', 'paths', 'segments', 'panels', 'overview', 'labels'];
+const FILES = ['style', 'project', 'paths', 'segments', 'panels', 'overview', 'labels', 'terrain'];
 
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true })
   .flatMap(d => d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]);

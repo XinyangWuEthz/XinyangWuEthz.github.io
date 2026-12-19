@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { summitGrid } from './terrain.mjs';
+import { summitGrid } from '../../src/lib/atlas/terrain.mjs';
+import { diskTiles } from './tiles.mjs';
 
 // Summit coordinates from config.mjs and osm-peaks/. Keep the framing and
 // texture stable even when the regions are reordered by days skied.
@@ -54,7 +55,7 @@ function project({ data, w, h, mPerUnit }, radius, bearing) {
 function selectView(id, panel, tileDir) {
   const view = views[id];
   if (view) {
-    const grid = summitGrid(view, view.width, tileDir);
+    const grid = summitGrid(view, view.width, diskTiles(tileDir, 12, { allowMissing: true }));
     const camera = project(grid, 180 / grid.mPerUnit, view.bearing);
     // Ignore small holes in the outer fade; never draw a missing valley.
     if (camera && Number.isFinite(sampleFloor(camera.height, view.width))) return { ...view, ...camera };

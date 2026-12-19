@@ -12,7 +12,8 @@ import { localDate, summarise, toRoman } from './stats.mjs';
 import { framePanels } from '../../src/lib/atlas/panels.mjs';
 import { makeProjection } from '../../src/lib/atlas/project.mjs';
 import { toPathD, tracksSvg } from '../../src/lib/atlas/paths.mjs';
-import { ensureTiles, elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid, landPath } from './terrain.mjs';
+import { elevationGrid, contourPaths, hillshade, terrainSvg, sampleGrid, landPath } from '../../src/lib/atlas/terrain.mjs';
+import { ensureTiles, diskTiles, pngDataUrl } from './tiles.mjs';
 import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../../src/lib/atlas/overview.mjs';
 import { fetchOsmPeaks } from './peaks.mjs';
 import { pickPeaks, labelSide, placeLabels } from '../../src/lib/atlas/labels.mjs';
@@ -58,9 +59,9 @@ fs.mkdirSync(OSM_DIR, { recursive: true });
 const r1 = v => Math.round(v * 10) / 10;
 // Writes <name>.terrain.svg and a phone version <name>.terrain-m.svg with wider contour spacing.
 function writeTerrain(name, grid, { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }) {
-  const shadePng = hillshadePng(grid, exaggerate);
+  const shadeHref = pngDataUrl(hillshade(grid, exaggerate));
   for (const [file, s, line] of [[`${name}.terrain.svg`, step, undefined], [`${name}.terrain-m.svg`, phoneStep, PHONE_LINE]]) {
-    fs.writeFileSync(`${OUT_TERRAIN}/${file}`, terrainSvg({ w: grid.w, h: grid.h, contours: contourPaths(grid, s, minStep), shadePng, shadeOpacity, fade, line }));
+    fs.writeFileSync(`${OUT_TERRAIN}/${file}`, terrainSvg({ w: grid.w, h: grid.h, contours: contourPaths(grid, s, minStep), shadeHref, shadeOpacity, fade, line }));
   }
   return { terrain: `/ski/${name}.terrain.svg`, terrainPhone: `/ski/${name}.terrain-m.svg` };
 }
@@ -77,7 +78,7 @@ for (const region of REGIONS) {
     const id = `${region.id}-${k + 1}`;
     const proj = makeProjection({ lat: frame.n, lon: frame.w });
     await ensureTiles(frame, TILE_DIR);
-    const grid = elevationGrid(frame, TILE_DIR);
+    const grid = elevationGrid(frame, diskTiles(TILE_DIR, 12));
     if (!largestGrid || grid.data.length > largestGrid.data.length) largestGrid = grid;
     const terrainFiles = writeTerrain(id, grid, { step: CONTOUR_STEP, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE });
     const xy = p => proj.toXY(p.lon, p.lat);
@@ -150,7 +151,7 @@ for (const r of out) for (const p of r.panels) {
 const ovFrame = overviewFrame(acts.flatMap(a => a.points), OVERVIEW_PAD);
 const ovProj = makeProjection({ lat: ovFrame.n, lon: ovFrame.w }, OVERVIEW_M_PER_UNIT, (ovFrame.n + ovFrame.s) / 2);
 await ensureTiles(ovFrame, TILE_DIR, 8);
-const ovGrid = elevationGrid(ovFrame, TILE_DIR, 8, { mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2 });
+const ovGrid = elevationGrid(ovFrame, diskTiles(TILE_DIR, 8), 8, { mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2 });
 const ovTerrain = writeTerrain('overview', ovGrid, { step: OVERVIEW_CONTOUR_STEP, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE });
 const ovXY = p => ovProj.toXY(p.lon, p.lat);
 fs.writeFileSync(`${OUT_TERRAIN}/overview.tracks.svg`, tracksSvg({
@@ -179,7 +180,7 @@ const ovCities = pickPeaks(OVERVIEW_CITIES.map(c => { const [x, y] = ovXY(c); re
   .map(({ name, x, y, side }) => ({ name, x, y, side }));
 
 await ensureTiles(LOCATOR.frame, TILE_DIR, LOCATOR.zoom);
-const locGrid = elevationGrid(LOCATOR.frame, TILE_DIR, LOCATOR.zoom, { mPerUnit: LOCATOR.mPerUnit, refLat: LOCATOR.refLat });
+const locGrid = elevationGrid(LOCATOR.frame, diskTiles(TILE_DIR, LOCATOR.zoom), LOCATOR.zoom, { mPerUnit: LOCATOR.mPerUnit, refLat: LOCATOR.refLat });
 const locProj = makeProjection({ lat: LOCATOR.frame.n, lon: LOCATOR.frame.w }, LOCATOR.mPerUnit, LOCATOR.refLat);
 const [bx0, by0] = locProj.toXY(ovFrame.w, ovFrame.n), [bx1, by1] = locProj.toXY(ovFrame.e, ovFrame.s);
 fs.writeFileSync(`${OUT_TERRAIN}/locator.svg`,
@@ -193,7 +194,7 @@ const detFrame = overviewFrame(detActs.flatMap(a => a.points), DETAIL.pad);
 const detRef = (detFrame.n + detFrame.s) / 2;
 const detProj = makeProjection({ lat: detFrame.n, lon: detFrame.w }, DETAIL.mPerUnit, detRef);
 await ensureTiles(detFrame, TILE_DIR, DETAIL.zoom);
-const detGrid = elevationGrid(detFrame, TILE_DIR, DETAIL.zoom, { mPerUnit: DETAIL.mPerUnit, refLat: detRef });
+const detGrid = elevationGrid(detFrame, diskTiles(TILE_DIR, DETAIL.zoom), DETAIL.zoom, { mPerUnit: DETAIL.mPerUnit, refLat: detRef });
 const detTerrain = writeTerrain(DETAIL.id, detGrid, { step: DETAIL.contourStep, phoneStep: PHONE_CONTOUR.detail, minStep: 4, exaggerate: 3, shadeOpacity: 0.08, fade: DETAIL.fade });
 const detXY = p => detProj.toXY(p.lon, p.lat);
 fs.writeFileSync(`${OUT_TERRAIN}/${DETAIL.id}.tracks.svg`, tracksSvg({

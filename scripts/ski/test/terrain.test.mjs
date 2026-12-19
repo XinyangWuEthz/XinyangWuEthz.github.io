@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { elevationGrid, contourPaths, hillshadePng, terrainSvg, sampleGrid } from '../terrain.mjs';
+import { elevationGrid, contourPaths, hillshade, terrainSvg, sampleGrid, tilesFor } from '../../../src/lib/atlas/terrain.mjs';
+import { diskTiles, pngDataUrl } from '../tiles.mjs';
 
 // 6 x 6 km around 46.0 N, 7.75 E
 const dLon = 3000 / (111320 * Math.cos(46 * Math.PI / 180)), dLat = 3000 / 110574;
@@ -25,7 +26,7 @@ function writeConstantTiles(dir, f, elev, z = 12) {
 test('a constant 2000 m tile gives a flat grid', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiles-'));
   writeConstantTiles(dir, frame, 2000);
-  const g = elevationGrid(frame, dir);
+  const g = elevationGrid(frame, diskTiles(dir, 12));
   assert.ok(g.w > 100, `w ${g.w}`);
   assert.ok(Math.abs(g.data[(g.h >> 1) * g.w + (g.w >> 1)] - 2000) < 0.5);
 });
@@ -37,13 +38,33 @@ test('a cone has one ring per level', () => {
   assert.equal((d.match(/M/g) || []).length, 19);
 });
 
-test('hillshade is a half-size PNG', () => {
-  const png = PNG.sync.read(hillshadePng({ w: 101, h: 60, data: new Float32Array(101 * 60).fill(1500) }));
-  assert.deepEqual([png.width, png.height], [51, 30]);
+test('elevationGrid reads elevation from an in-memory tile getter', () => {
+  const tile = new Uint8Array(256 * 256 * 4);
+  for (let i = 0; i < 256 * 256; i++) tile.set([131, 232, 0, 255], i * 4); // 1000 m
+  const g = elevationGrid(frame, () => tile);
+  for (const v of g.data) assert.ok(Math.abs(v - 1000) < 0.5);
+});
+
+test('tilesFor lists the tiles covering a bbox', () => {
+  const t = tilesFor(frame, 12);
+  assert.ok(t.length >= 1 && t.every(k => k.z === 12));
+  assert.deepEqual(t[0], { z: 12, x: Math.floor((frame.w + 180) / 360 * 4096), y: t[0].y });
+});
+
+test('hillshade is a half-size raw RGBA image', () => {
+  const s = hillshade({ w: 101, h: 60, data: new Float32Array(101 * 60).fill(1500) });
+  assert.deepEqual([s.width, s.height, s.rgba.length], [51, 30, 51 * 30 * 4]);
+});
+
+test('hillshade returns raw pixels and pngDataUrl encodes them as before', () => {
+  const w = 301, h = 187;
+  const data = new Float32Array(w * h).map((_, i) => 2000 + 400 * Math.sin((i % w) / 17) * Math.cos(Math.floor(i / w) / 23) + (i % 7));
+  const want = fs.readFileSync(new URL('./fixtures/hillshade-6km.txt', import.meta.url), 'utf8');
+  assert.equal(pngDataUrl(hillshade({ w, h, mPerUnit: 20, data })), want);
 });
 
 test('terrain svg has viewBox, mask and contours', () => {
-  const s = terrainSvg({ w: 300, h: 200, contours: 'M0 0L1 1', shadePng: Buffer.from('x') });
+  const s = terrainSvg({ w: 300, h: 200, contours: 'M0 0L1 1', shadeHref: 'data:image/png;base64,eA==' });
   assert.match(s, /viewBox="0 0 300 200"/);
   assert.match(s, /<mask/);
   assert.match(s, /stroke="#D0D0CA"/);
@@ -56,7 +77,7 @@ test('sampleGrid reads the cell under a point and NaN outside', () => {
 });
 
 test('terrainSvg fade can be narrowed', () => {
-  const svg = terrainSvg({ w: 400, h: 300, contours: 'M0 0L1 1', shadePng: Buffer.from([]), fade: { inset: 30, blur: 15 } });
+  const svg = terrainSvg({ w: 400, h: 300, contours: 'M0 0L1 1', shadeHref: '', fade: { inset: 30, blur: 15 } });
   assert.match(svg, /<rect x="30" y="30" width="340" height="240"/);
   assert.match(svg, /stdDeviation="15"/);
 });

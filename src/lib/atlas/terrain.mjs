@@ -1,13 +1,10 @@
-// Terrain for one map panel: tile cache, elevation grid, contours, hillshade, standalone SVG.
-import fs from 'node:fs';
-import path from 'node:path';
-import { PNG } from 'pngjs';
+// Terrain for one map panel: elevation grid, contours, hillshade, standalone SVG.
+// Pure: tiles come in through a getter, so this runs in Node and in the browser.
 import { contours as d3contours } from 'd3-contour';
-import { makeProjection } from '../../src/lib/atlas/project.mjs';
-import { M_PER_UNIT, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
+import { makeProjection } from './project.mjs';
+import { M_PER_UNIT, CONTOUR_STEP } from './style.mjs';
 
 const TILE = 256;
-const tileUrl = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const mercX = (lon, n) => (lon + 180) / 360 * n;
 const mercY = (lat, n) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
 const tileRange = (b, z) => {
@@ -15,16 +12,11 @@ const tileRange = (b, z) => {
   return { x0: Math.floor(mercX(b.w, n)), x1: Math.floor(mercX(b.e, n)), y0: Math.floor(mercY(b.n, n)), y1: Math.floor(mercY(b.s, n)) };
 };
 
-export async function ensureTiles(bbox, dir, z = 12) {
-  fs.mkdirSync(dir, { recursive: true });
+export function tilesFor(bbox, z) {
   const { x0, x1, y0, y1 } = tileRange(bbox, z);
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const file = path.join(dir, `${z}_${x}_${y}.png`);
-    if (fs.existsSync(file)) continue;
-    const res = await fetch(tileUrl(z, x, y));
-    if (!res.ok) throw new Error(`terrain tile ${z}/${x}/${y}: HTTP ${res.status}`);
-    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-  }
+  const out = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ z, x, y });
+  return out;
 }
 
 function blur3(data, w, h) {
@@ -41,15 +33,15 @@ function blur3(data, w, h) {
   return out;
 }
 
-function tileReader(dir, z, allowMissing = false) {
+// getTile(tx, ty) -> RGBA tile or null. Missing tiles read as NaN when allowMissing, else throw.
+function tileReader(getTile, z, allowMissing = false) {
   const tiles = new Map();
   const tile = (tx, ty) => {
     const key = `${tx}_${ty}`;
     if (!tiles.has(key)) {
-      const file = path.join(dir, `${z}_${tx}_${ty}.png`);
-      if (fs.existsSync(file)) tiles.set(key, PNG.sync.read(fs.readFileSync(file)).data);
-      else if (allowMissing) tiles.set(key, null);
-      else throw new Error(`missing terrain tile ${file}`);
+      const d = getTile(tx, ty) ?? null;
+      if (!d && !allowMissing) throw new Error(`missing terrain tile ${z}/${tx}/${ty}`);
+      tiles.set(key, d);
     }
     return tiles.get(key);
   };
@@ -63,23 +55,23 @@ function tileReader(dir, z, allowMissing = false) {
 
 // Native, unblurred samples for ridge illustrations. The view can extend
 // outside the panel's cached tiles, so leave gaps explicit for the renderer.
-export function summitGrid({ lat, lon }, radius, dir, z = 12) {
+export function summitGrid({ lat, lon }, radius, getTile, z = 12) {
   const scale = TILE * 2 ** z;
   const mPerUnit = 40075016.69 * Math.cos(lat * Math.PI / 180) / scale;
   const half = Math.ceil(radius / mPerUnit) + 1, w = 2 * half + 1;
   const x0 = Math.floor(mercX(lon, scale)) - half, y0 = Math.floor(mercY(lat, scale)) - half;
-  const at = tileReader(dir, z, true);
+  const at = tileReader(getTile, z, true);
   const data = new Float32Array(w * w);
   for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) data[j * w + i] = at(x0 + i, y0 + j);
   return { w, h: w, mPerUnit, data };
 }
 
-export function elevationGrid(frame, dir, z = 12, { mPerUnit = M_PER_UNIT, refLat = frame.n } = {}) {
+export function elevationGrid(frame, getTile, z = 12, { mPerUnit = M_PER_UNIT, refLat = frame.n } = {}) {
   const n = 2 ** z;
   const proj = makeProjection({ lat: frame.n, lon: frame.w }, mPerUnit, refLat);
   const [W, H] = proj.toXY(frame.e, frame.s);
   const w = Math.ceil(W), h = Math.ceil(H);
-  const at = tileReader(dir, z);
+  const at = tileReader(getTile, z);
   const data = new Float32Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const [lon, lat] = proj.toLonLat(i + 0.5, j + 0.5);
@@ -125,7 +117,7 @@ export function landPath(grid, minStep = 1) {
 }
 
 // exaggerate: slope factor; coarse grids average slopes away, so the overview raises it.
-export function hillshadePng(grid, exaggerate = 1.4) {
+export function hillshade(grid, exaggerate = 1.4) {
   const { w, h, data } = grid;
   const g = (a, b) => data[Math.min(h - 1, Math.max(0, b)) * w + Math.min(w - 1, Math.max(0, a))];
   const az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180, cell = grid.mPerUnit ?? M_PER_UNIT;
@@ -139,26 +131,26 @@ export function hillshadePng(grid, exaggerate = 1.4) {
     alpha[j * w + i] = Math.pow(1 - hs, 1.25) * 255;
   }
   const W = Math.ceil(w / 2), H = Math.ceil(h / 2);
-  const png = new PNG({ width: W, height: H });
+  const rgba = new Uint8ClampedArray(W * H * 4);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     let s = 0, c = 0;
     for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
       const a = 2 * i + di, b = 2 * j + dj;
       if (a < w && b < h) { s += alpha[b * w + a]; c++; }
     }
-    png.data.set([40, 44, 52, Math.round(s / c)], (j * W + i) * 4);
+    rgba.set([40, 44, 52, Math.round(s / c)], (j * W + i) * 4);
   }
-  return PNG.sync.write(png);
+  return { width: W, height: H, rgba };
 }
 
 // fade: the feathered edge, in map units (inset of the clear area, blur radius).
-export function terrainSvg({ w, h, contours, shadePng, shadeOpacity = 0.06, fade = { inset: 70, blur: 38 }, line = { width: 0.75, opacity: 0.85 } }) {
+export function terrainSvg({ w, h, contours, shadeHref, shadeOpacity = 0.06, fade = { inset: 70, blur: 38 }, line = { width: 0.75, opacity: 0.85 } }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
     + `<defs><filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${fade.blur}"/></filter>`
     + `<mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">`
     + `<rect x="${fade.inset}" y="${fade.inset}" width="${w - 2 * fade.inset}" height="${h - 2 * fade.inset}" fill="#fff" filter="url(#feather)"/></mask></defs>`
     + `<g mask="url(#fade)">`
-    + `<image href="data:image/png;base64,${shadePng.toString('base64')}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="${shadeOpacity}"/>`
+    + `<image href="${shadeHref}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="${shadeOpacity}"/>`
     + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="${line.width}" stroke-opacity="${line.opacity}" vector-effect="non-scaling-stroke"/>`
     + `</g></svg>`;
 }
