@@ -1,0 +1,225 @@
+---
+// /ski/make/: pick up to nine resorts and download an atlas poster of their piste maps. Static shell; the
+// page script (src/lib/atlas/browser/app.mjs) does everything in the browser. Linked quietly, not in the nav.
+import BaseLayout from "@layouts/BaseLayout.astro";
+import SkiDefs from "@components/ski/SkiDefs.astro";
+import Picker from "@components/ski/make/Picker.astro";
+import Downloads from "@components/ski/make/Downloads.astro";
+import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
+---
+<BaseLayout
+  title="Ski poster | Xinyang Wu"
+  description="Pick up to nine ski resorts and download an atlas poster of their piste maps, drawn in your browser."
+  bodyClass="ski-page"
+>
+  <SkiDefs />
+  <main class="maker">
+    <header class="masthead">
+      <h1>Ski poster</h1>
+      <p class="lede">
+        Pick up to nine resorts. Their pistes and lifts are drawn over the terrain in the style of the
+        <a href="/ski/">Ski Atlas</a>, ready to download.
+      </p>
+    </header>
+
+    <div class="controls">
+      <Picker />
+      <Downloads />
+      <p class="privacy">Your choices stay in this browser. The map data servers see which areas are drawn.</p>
+    </div>
+
+    <figure class="stage">
+      <div class="sheet">
+        <p id="preview-empty" class="empty">Pick a resort to start the poster.</p>
+        <div id="poster-preview" class="preview" aria-label="Poster preview" role="img"></div>
+      </div>
+      <figcaption>
+        <ul id="resort-status" class="status" aria-label="Map status"></ul>
+      </figcaption>
+    </figure>
+
+    <p class="credit">{ATTRIBUTION}.</p>
+  </main>
+</BaseLayout>
+
+<script>
+  import { start } from "../../lib/atlas/browser/app.mjs";
+  start();
+</script>
+
+<style is:global>
+  @font-face {
+    font-family: "Fondamento";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("/fonts/fondamento-latin-400-normal.woff2") format("woff2");
+  }
+  body.ski-page {
+    background: #fbfaf7;
+    color: #1b1d21;
+  }
+</style>
+
+<style>
+  .maker {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 72px;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+  .masthead {
+    grid-column: 1 / -1;
+    padding: 26px 0 56px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 48px;
+    line-height: 0.95;
+    font-weight: 400;
+    letter-spacing: -0.035em;
+  }
+  .lede {
+    max-width: 36em;
+    margin: 18px 0 0;
+    font-size: 16px;
+    line-height: 1.55;
+    color: #454641;
+  }
+  .lede a {
+    color: #1237b0;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .controls {
+    grid-column: 1 / 5;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-self: start;
+    position: sticky;
+    top: 96px;
+  }
+  .privacy {
+    margin: 32px 0 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #6e6f6b;
+  }
+  .stage {
+    grid-column: 6 / -1;
+    margin: 0;
+    min-width: 0;
+  }
+  .sheet {
+    position: relative;
+    aspect-ratio: 1000 / 1414.2;
+    background: #fbfaf7;
+    box-shadow: 0 1px 2px rgba(27, 29, 33, 0.08), 0 18px 40px -28px rgba(27, 29, 33, 0.45);
+    outline: 1px solid #e6e4de;
+  }
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 24px;
+    text-align: center;
+    font-size: 15px;
+    color: #9a9a95;
+  }
+  .empty[hidden] {
+    display: none;
+  }
+  .preview :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .status {
+    margin: 18px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .status :global(li) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid #ebe9e3;
+  }
+  .status :global(.who) {
+    flex: 1 1 14em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .status :global(.state) {
+    color: #6e6f6b;
+  }
+  .status :global(.state.error) {
+    color: #b43521;
+  }
+  .status :global(.retry) {
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid #1237b0;
+    background: none;
+    color: #1237b0;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .status :global(.retry:hover),
+  .status :global(.retry:focus-visible) {
+    background: #1237b0;
+    color: #fbfaf7;
+  }
+  .credit {
+    grid-column: 6 / -1;
+    margin: 56px 0 96px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #6e6f6b;
+  }
+  @media (max-width: 1023px) {
+    .maker {
+      padding: 0 40px;
+    }
+    .controls {
+      grid-column: 1 / 6;
+    }
+    .stage,
+    .credit {
+      grid-column: 6 / -1;
+    }
+  }
+  @media (max-width: 767px) {
+    .maker {
+      display: block;
+      padding: 0 20px;
+    }
+    .masthead {
+      padding: 36px 0 32px;
+    }
+    h1 {
+      font-size: 40px;
+    }
+    .controls {
+      position: static;
+    }
+    .stage {
+      margin-top: 40px;
+    }
+    .credit {
+      margin: 48px 0 64px;
+    }
+  }
+</style>

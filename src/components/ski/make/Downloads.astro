@@ -1,0 +1,131 @@
+---
+// Download choices: Poster or Maps only (all panels or one), SVG or PNG. The button stays disabled
+// until at least one resort is picked (app.mjs never composes with zero picks).
+---
+<section class="downloads" aria-label="Download">
+  <fieldset>
+    <legend class="field-label">Download</legend>
+    <div class="choice">
+      <label><input type="radio" name="dl-kind" value="poster" checked /><span>Poster</span></label>
+      <label><input type="radio" name="dl-kind" value="maps" /><span>Maps only</span></label>
+    </div>
+    <div class="choice">
+      <label><input type="radio" name="dl-format" value="svg" checked /><span>SVG</span></label>
+      <label><input type="radio" name="dl-format" value="png" /><span>PNG</span></label>
+    </div>
+    <div id="download-panel-field" class="panel-field" hidden>
+      <label class="field-label" for="download-panel">Maps</label>
+      <select id="download-panel"><option value="all">All</option></select>
+    </div>
+  </fieldset>
+  <button id="download" type="button" disabled>Download</button>
+  <p id="download-note" class="note" aria-live="polite"></p>
+  <p id="phone-note" class="small" hidden>On a phone the PNG is smaller (about 16 megapixels). Download the SVG to print it large.</p>
+</section>
+
+<style>
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .field-label {
+    padding: 0;
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #6e6f6b;
+  }
+  .choice {
+    display: flex;
+    gap: 22px;
+    margin-top: 10px;
+  }
+  .choice label {
+    position: relative;
+    cursor: pointer;
+    font-size: 15px;
+  }
+  .choice input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .choice span {
+    display: inline-block;
+    padding: 4px 0;
+    color: #6e6f6b;
+    border-bottom: 1px solid transparent;
+  }
+  .choice input:checked + span {
+    color: #1b1d21;
+    border-bottom-color: #1b1d21;
+  }
+  .choice input:focus-visible + span {
+    outline: 2px solid #1237b0;
+    outline-offset: 2px;
+  }
+  .panel-field {
+    margin-top: 14px;
+  }
+  .panel-field[hidden] {
+    display: none;
+  }
+  select {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 6px 0;
+    border: 0;
+    border-bottom: 1px solid #d0d0ca;
+    border-radius: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 15px;
+    color: #1b1d21;
+  }
+  select:focus-visible {
+    outline: none;
+    border-bottom-color: #1237b0;
+  }
+  #download {
+    margin-top: 22px;
+    min-height: 44px;
+    padding: 0 26px;
+    border: 1px solid #1b1d21;
+    background: #1b1d21;
+    color: #fbfaf7;
+    font: inherit;
+    font-size: 15px;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+  }
+  #download:hover:not(:disabled) {
+    background: #1237b0;
+    border-color: #1237b0;
+  }
+  #download:focus-visible {
+    outline: 2px solid #1237b0;
+    outline-offset: 3px;
+  }
+  #download:disabled {
+    cursor: not-allowed;
+    background: transparent;
+    color: #9a9a95;
+    border-color: #d0d0ca;
+  }
+  .note {
+    min-height: 1.5em;
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: #454641;
+  }
+  .small {
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #6e6f6b;
+  }
+</style>

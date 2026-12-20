@@ -1,0 +1,156 @@
+---
+// Resort search (combobox + listbox), the picked resorts as chips, and the editable title.
+// Static shell only: src/lib/atlas/browser/app.mjs fills the lists and enables the inputs.
+---
+<section class="picker" aria-label="Pick resorts">
+  <label class="field-label" for="resort-search">Resorts</label>
+  <div class="search">
+    <input
+      id="resort-search"
+      type="search"
+      role="combobox"
+      aria-autocomplete="list"
+      aria-controls="resort-results"
+      aria-expanded="false"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="Loading resorts…"
+      disabled
+    />
+    <ul id="resort-results" role="listbox" aria-label="Matching resorts" hidden></ul>
+  </div>
+  <p id="pick-note" class="note" aria-live="polite"></p>
+  <ul id="picks" class="chips" aria-label="Picked resorts"></ul>
+
+  <label class="field-label" for="poster-title">Title</label>
+  <input id="poster-title" type="text" maxlength="120" autocomplete="off" placeholder="Pick a resort first" disabled />
+</section>
+
+<style>
+  .picker {
+    display: flex;
+    flex-direction: column;
+  }
+  .field-label {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #6e6f6b;
+  }
+  .field-label + * {
+    margin-top: 6px;
+  }
+  input {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid #d0d0ca;
+    border-radius: 0;
+    background: transparent;
+    padding: 8px 0;
+    font: inherit;
+    font-size: 18px;
+    color: #1b1d21;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input:focus {
+    outline: none;
+    border-bottom-color: #1237b0;
+  }
+  input:focus-visible {
+    box-shadow: 0 1px 0 #1237b0;
+  }
+  input:disabled {
+    color: #6e6f6b;
+  }
+  input::placeholder {
+    color: #9a9a95;
+  }
+  .search {
+    position: relative;
+  }
+  #resort-results {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    top: 100%;
+    max-height: min(60vh, 420px);
+    overflow-y: auto;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    background: #fbfaf7;
+    border: 1px solid #d0d0ca;
+    border-top: 0;
+    box-shadow: 0 10px 24px -16px rgba(27, 29, 33, 0.35);
+  }
+  #resort-results :global(li) {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  #resort-results :global(li[aria-selected="true"]) {
+    background: #f0eee8;
+  }
+  #resort-results :global(li[aria-disabled="true"]) {
+    cursor: default;
+    color: #6e6f6b;
+  }
+  #resort-results :global(.name) {
+    font-size: 15px;
+  }
+  #resort-results :global(li[aria-selected="true"] .name) {
+    color: #1237b0;
+  }
+  #resort-results :global(.where) {
+    font-size: 12px;
+    color: #6e6f6b;
+  }
+  .note {
+    min-height: 1.5em;
+    margin: 6px 0 0;
+    font-size: 13px;
+    color: #b43521;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 32px;
+    padding: 0;
+    list-style: none;
+  }
+  .chips :global(li) {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    padding: 3px 2px 3px 10px;
+    border: 1px solid #d0d0ca;
+    font-size: 14px;
+  }
+  .chips :global(li span) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chips :global(button) {
+    flex: none;
+    min-width: 32px;
+    min-height: 32px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    color: #6e6f6b;
+    cursor: pointer;
+  }
+  .chips :global(button:hover),
+  .chips :global(button:focus-visible) {
+    color: #b43521;
+  }
+</style>

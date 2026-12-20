@@ -1,0 +1,601 @@
+// The /ski/make/ page: search resorts, pick up to nine, preview the poster, download it as SVG or PNG.
+//
+// Pure half (exported, tested in Node): picks, the panel plan, composing the poster or the maps from
+// whatever terrain and piste data has arrived. Browser half (`start`, browser globals only inside
+// functions): the resort index, two serial work queues and the DOM.
+//
+// Work per pick: pistes come from Overpass, one request at a time across all picks (cached per resort as
+// `overpass:<id>`); terrain is drawn per panel frame in the module worker (tiles fetched on the main
+// thread), also one panel at a time. Each result is stored under its own key (resort id or panel frame),
+// and a result only lands if its state object is still the current one, so a late answer for a removed
+// or retried pick never overwrites newer data. The preview recomposes (debounced) whenever picks, title
+// or data change. A failure affects only its panel: the poster composes without it.
+//
+// Dev hook: `?endpoint=<url>` sends every Overpass request to <url> (e.g. `?endpoint=/no-such-path`
+// for a 404) and skips the Overpass cache, to force "Piste data unavailable". With the hook on,
+// `window.__skiPoster.endpoint` can be changed from the console (set it to null for the real server)
+// before pressing Retry.
+import { searchResorts } from '../search.mjs';
+import { overpass } from '../overpass.mjs';
+import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
+import { groupPicks, posterStats, overviewMode, panelScale, overviewScale, outlineSvg } from '../poster.mjs';
+import { tilesFor, elevationGrid } from '../terrain.mjs';
+import { makeProjection } from '../project.mjs';
+import { toPathD } from '../paths.mjs';
+import { linesSvg } from '../lines.mjs';
+import { pickPeaks } from '../labels.mjs';
+import { overviewFrame } from '../overview.mjs';
+import { layoutPoster, layoutMaps } from '../layout.mjs';
+import { composePoster, composeMaps } from '../compose.mjs';
+import { PANEL_FADE, OVERVIEW_FADE, OVERVIEW_PAD, PHONE_CONTOUR } from '../style.mjs';
+import { cached } from './cache.mjs';
+import { fetchTiles } from './tiles.mjs';
+import { pngSize, maxPixels, rasterise } from './raster.mjs';
+
+export const MAX_PICKS = 9;
+export const LIMIT_NOTE = 'Up to nine resorts';
+export const PISTES_FAILED = 'Piste data unavailable, try again';
+const PNG = { w: 4961, h: 7016 };   // A2 at 300 dpi
+
+// ---- picks ---------------------------------------------------------------------------------------------
+/** Adds a pick unless it is already there; a tenth is refused with LIMIT_NOTE. */
+export function addPick(picks, entry) {
+  if (picks.some(p => p.id === entry.id)) return { picks };
+  if (picks.length >= MAX_PICKS) return { picks, note: LIMIT_NOTE };
+  return { picks: [...picks, entry] };
+}
+
+export const defaultTitle = picks => picks.map(p => p.name).join(' · ');
+
+export function toRoman(n) {
+  let s = '';
+  for (const [v, r] of [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) for (; n >= v; n -= v) s += r;
+  return s;
+}
+
+// ---- plan: panels and overview, sized exactly as renderMap / elevationGrid size them ----------------------
+const projFor = m => makeProjection({ lat: m.frame.n, lon: m.frame.w }, m.mPerUnit, m.refLat);
+
+/** Map size in units for a frame, as elevationGrid computes it (so w × h equal the worker's). */
+export function sizeFor(frame, mPerUnit, refLat) {
+  const [W, H] = makeProjection({ lat: frame.n, lon: frame.w }, mPerUnit, refLat).toXY(frame.e, frame.s);
+  return { w: Math.ceil(W), h: Math.ceil(H) };
+}
+
+const frameKey = f => `${f.w},${f.s},${f.e},${f.n}`;
+
+/** Picks → numbered panels (overlapping picks share one), the overview (null for one pick) and the statistics. */
+export function planPoster(picks) {
+  const panels = groupPicks(picks).map((g, i) => {
+    const frame = { w: g.box.w, e: g.box.e, s: g.box.s, n: g.box.n }, refLat = frame.n;
+    const { mPerUnit, zoom, step } = panelScale(frame);
+    return {
+      key: `panel:${frameKey(frame)}`, entries: g.entries, box: g.box, frame, mPerUnit, zoom, step, refLat,
+      ...sizeFor(frame, mPerUnit, refLat),
+      numeral: toRoman(i + 1), name: g.entries.map(e => e.name).join(' · '), country: g.entries[0].country,
+    };
+  });
+  const mode = overviewMode(picks);
+  let overview = null;
+  if (mode !== 'none') {
+    const corners = picks.flatMap(e => [{ lon: e.box[0], lat: e.box[1] }, { lon: e.box[2], lat: e.box[3] }]);
+    const frame = overviewFrame(corners, OVERVIEW_PAD), refLat = (frame.n + frame.s) / 2;
+    const { mPerUnit, zoom, step } = overviewScale(frame);
+    overview = { mode, key: `${mode}:${frameKey(frame)}`, frame, mPerUnit, zoom, step, refLat, ...sizeFor(frame, mPerUnit, refLat) };
+  }
+  return { picks, panels, overview, stats: picks.length ? posterStats(picks) : null };
+}
+
+// ---- panel content -------------------------------------------------------------------------------------
+// Overlapping resorts return the same ways; draw each once.
+const sig = points => points.map(p => `${p.lon},${p.lat}`).join(';');
+function mergeParsed(list) {
+  if (list.length === 1) return list[0];
+  const uniq = items => [...new Map(items.map(it => [sig(it.points ?? [it]), it])).values()];
+  return {
+    pistes: uniq(list.flatMap(p => p.pistes)), lifts: uniq(list.flatMap(p => p.lifts)),
+    peaks: [...new Map(list.flatMap(p => p.peaks).map(pk => [`${pk.name}@${pk.lon},${pk.lat}`, pk])).values()],
+  };
+}
+
+/** The piste and lift layers of a panel, drawn exactly as renderMap draws its lineSets. */
+export function panelLines(panel, parsedList) {
+  const proj = projFor(panel), xy = p => proj.toXY(p.lon, p.lat);
+  const merged = parsedList.length ? mergeParsed(parsedList) : { pistes: [], lifts: [] };
+  const layers = pisteLineSets(merged).map(({ lines, minStep, ...style }) =>
+    ({ ...style, paths: lines.map(l => toPathD(l.map(xy), minStep)).filter(Boolean) }));
+  return linesSvg({ w: panel.w, h: panel.h, layers });
+}
+
+// Resort dots at each pick's position; up to four high, spaced peaks from the Overpass data.
+function panelMarks(panel, parsedList) {
+  const proj = projFor(panel), xy = (lon, lat) => { const [x, y] = proj.toXY(lon, lat); return { x, y }; };
+  const inside = m => m.x >= 0 && m.y >= 0 && m.x <= panel.w && m.y <= panel.h;
+  const resorts = panel.entries.map(e => ({ kind: 'resort', name: e.name, ...xy(e.at[0], e.at[1]) })).filter(inside);
+  const candidates = (parsedList.length ? mergeParsed(parsedList).peaks : [])
+    .map(p => ({ name: p.name, alt: p.alt, ...xy(p.lon, p.lat) })).filter(inside);
+  const peaks = pickPeaks(candidates, { w: panel.w, h: panel.h }, { max: 4, inset: 30 })
+    .map(p => ({ kind: 'peak', name: p.name, alt: p.alt, x: p.x, y: p.y }));
+  return [...resorts, ...peaks];
+}
+
+// A panel whose terrain has not arrived (or failed) is drawn on plain paper: pistes, lifts, dots and labels.
+// Each piste result gets a serial, so the memo never serves lines drawn from an older result for the same resort.
+const serials = new WeakMap();
+let nextSerial = 1;
+const serialOf = o => { if (!serials.has(o)) serials.set(o, nextSerial++); return serials.get(o); };
+
+const blankSvg = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"></svg>`;
+
+function composePanels(plan, terrain, pistes, memo) {
+  const used = new Map();
+  const panels = plan.panels.map(p => {
+    const parsed = p.entries.map(e => pistes.get(e.id)).filter(Boolean);
+    const key = `${p.key}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`;
+    const drawn = memo?.get(key) ?? { linesSvg: panelLines(p, parsed), marks: panelMarks(p, parsed) };
+    used.set(key, drawn);
+    return {
+      numeral: p.numeral, name: p.name, country: p.country, w: p.w, h: p.h, mPerUnit: p.mPerUnit,
+      terrainSvg: terrain.get(p.key) ?? blankSvg(p.w, p.h), ...drawn,
+    };
+  });
+  if (memo) { memo.clear(); for (const [k, v] of used) memo.set(k, v); }
+  return panels;
+}
+
+function composeOverview(plan, terrain) {
+  const ov = plan.overview;
+  if (!ov) return undefined;
+  const proj = projFor(ov);
+  const dots = plan.panels.map(p => {
+    const [x, y] = proj.toXY((p.frame.w + p.frame.e) / 2, (p.frame.s + p.frame.n) / 2);
+    return { x, y, numeral: p.numeral };
+  });
+  const map = terrain.get(ov.key);   // absent while loading or failed: dots and numerals only
+  return { mode: ov.mode, w: ov.w, h: ov.h, dots, ...(map ? { [ov.mode === 'outline' ? 'outlineSvg' : 'terrainSvg']: map } : {}) };
+}
+
+/**
+ * The poster (kind 'poster') or the maps alone (kind 'maps', all panels or panel `only`) as one SVG.
+ * terrain: Map<panel or overview key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
+ * memo (optional Map) keeps each panel's lines and marks between calls.
+ */
+export function posterSvg({ plan, terrain, pistes, title, fonts, kind = 'poster', only, memo }) {
+  if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
+  const panels = composePanels(plan, terrain, pistes, memo), overview = composeOverview(plan, terrain);
+  const boxes = panels.map(p => ({ w: p.w, h: p.h }));
+  const ovBox = overview && { mode: overview.mode, w: overview.w, h: overview.h };
+  if (kind === 'maps') return composeMaps({ layout: layoutMaps({ panels: boxes, overview: ovBox, only }), overview, panels, fonts });
+  return composePoster({ layout: layoutPoster({ panels: boxes, overview: ovBox }), title, stats: plan.stats, overview, panels, fonts });
+}
+
+/** The poster for the page: no embedded fonts (the page declares the same faces), so it stays light. */
+export function previewSvg(args) {
+  return posterSvg({ ...args, fonts: { plex: '', plexExt: '', fondamento: '' } }).replace(/<style>[\s\S]*?<\/style>/, '');
+}
+
+// ---- browser -------------------------------------------------------------------------------------------
+const FONT_FILES = {
+  plex: '/fonts/ibm-plex-sans-latin-wght-normal.woff2',
+  plexExt: '/fonts/ibm-plex-sans-latin-ext-wght-normal.woff2',
+  fondamento: '/fonts/fondamento-latin-400-normal.woff2',
+};
+
+function base64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+// Terrarium tile at -100 m: the land outline treats missing low-zoom tiles as sea.
+let seaTile;
+const sea = () => {
+  if (!seaTile) {
+    seaTile = new Uint8ClampedArray(256 * 256 * 4);
+    for (let k = 0; k < seaTile.length; k += 4) seaTile.set([127, 156, 0, 255], k);
+  }
+  return seaTile;
+};
+
+// Sizes the composed SVG's root to the PNG so the browser rasterises the vectors at full resolution.
+const sizedSvg = (svg, w, h) => svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${w}" height="${h}"`);
+
+export function start(doc = document) {
+  const $ = id => doc.getElementById(id);
+  const ui = {
+    search: $('resort-search'), results: $('resort-results'), note: $('pick-note'), picks: $('picks'),
+    title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
+    download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
+    downloadNote: $('download-note'), phoneNote: $('phone-note'),
+  };
+  const params = new URLSearchParams(location.search);
+  const dev = { endpoint: params.get('endpoint') || null };
+  if (dev.endpoint) window.__skiPoster = dev;
+
+  const state = {
+    index: [], picks: [], plan: planPoster([]), titleEdited: false, results: [], active: -1, busy: false,
+    pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data? }
+    terrain: new Map(),   // panel / overview key → { status, svg? }
+  };
+  const memo = new Map();
+
+  // ---- work queues: one Overpass request and one terrain panel at a time ----
+  const pistesQueue = [], terrainQueue = [];
+  let pistesBusy = false, terrainBusy = false;
+  const isPicked = id => state.picks.some(p => p.id === id);
+  const neededKeys = () => new Set([...state.plan.panels.map(p => p.key), ...(state.plan.overview ? [state.plan.overview.key] : [])]);
+
+  async function loadPistes(entry) {
+    const [w, s, e, n] = entry.box;
+    const query = pisteQuery({ w, e, s, n });
+    const ask = async () => {
+      const json = await overpass(query, { endpoint: dev.endpoint ?? undefined });
+      // a query that ran out of time answers 200 with partial data and a remark: not worth drawing or caching
+      if (/runtime error/i.test(json?.remark ?? '')) throw new Error(`Overpass: ${json.remark}`);
+      return json;
+    };
+    if (dev.endpoint) return parsePistes(await ask());
+    const res = await cached(`overpass:${entry.id}`,
+      async () => new Response(JSON.stringify(await ask()), { headers: { 'content-type': 'application/json' } }));
+    return parsePistes(await res.json());
+  }
+
+  async function pumpPistes() {
+    if (pistesBusy) return;
+    pistesBusy = true;
+    try {
+      while (pistesQueue.length) {
+        const entry = pistesQueue.shift(), job = state.pistes.get(entry.id);
+        if (!job || job.status !== 'queued') continue;
+        if (!isPicked(entry.id)) { state.pistes.delete(entry.id); continue; }
+        job.status = 'loading';
+        renderStatus();
+        try {
+          const data = await loadPistes(entry);
+          if (state.pistes.get(entry.id) === job) Object.assign(job, { status: 'ok', data });
+        } catch (e) {
+          console.warn(`ski poster: pistes for ${entry.name}:`, e);
+          if (state.pistes.get(entry.id) === job) job.status = 'error';
+        }
+        renderStatus();
+        schedulePreview();
+      }
+    } finally { pistesBusy = false; }
+  }
+
+  let worker = null, nextId = 1;
+  const pending = new Map();
+  function terrainWorker() {
+    if (worker) return worker;
+    worker = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => {
+      const p = pending.get(data.id);
+      if (!p) return;   // an answer nobody waits for any more
+      pending.delete(data.id);
+      if (data.error) p.reject(new Error(data.error)); else p.resolve(data);
+    };
+    worker.onerror = e => {
+      e.preventDefault();
+      for (const p of pending.values()) p.reject(new Error(e.message || 'terrain worker failed'));
+      pending.clear();
+      worker.terminate();
+      worker = null;
+    };
+    return worker;
+  }
+  const inWorker = (msg, transfer) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    terrainWorker().postMessage({ id, ...msg }, transfer);
+  });
+
+  async function drawTerrain(job) {
+    const tiles = await fetchTiles(tilesFor(job.frame, job.zoom));
+    if (job.mode === 'outline') {
+      const grid = elevationGrid(job.frame, (tx, ty) => tiles.get(`${job.zoom}/${tx}/${ty}`) ?? sea(), job.zoom,
+        { mPerUnit: job.mPerUnit, refLat: job.refLat });
+      return outlineSvg(grid);
+    }
+    // The Map is not used again, so its buffers can be transferred (detached) rather than copied.
+    const list = [...tiles].map(([k, a]) => [k, a.buffer]);
+    const terrain = job.mode === 'terrain'
+      ? { step: job.step, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE }
+      : { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE };
+    const r = await inWorker({ frame: job.frame, mPerUnit: job.mPerUnit, refLat: job.refLat, zoom: job.zoom, terrain, tiles: list },
+      list.map(([, b]) => b));
+    return r.terrainSvg;
+  }
+
+  async function pumpTerrain() {
+    if (terrainBusy) return;
+    terrainBusy = true;
+    try {
+      while (terrainQueue.length) {
+        const spec = terrainQueue.shift(), job = state.terrain.get(spec.key);
+        if (!job || job.status !== 'queued') continue;
+        if (!neededKeys().has(spec.key)) { state.terrain.delete(spec.key); continue; }
+        job.status = 'loading';
+        renderStatus();
+        try {
+          const svg = await drawTerrain(spec);
+          if (state.terrain.get(spec.key) === job) Object.assign(job, { status: 'ok', svg });
+        } catch (e) {
+          console.warn(`ski poster: terrain ${spec.key}:`, e);
+          if (state.terrain.get(spec.key) === job) job.status = 'error';
+        }
+        renderStatus();
+        schedulePreview();
+      }
+    } finally { terrainBusy = false; }
+  }
+
+  // Queues whatever the current plan lacks; drops finished data nobody needs any more (in-flight work
+  // finishes and is discarded by the identity check above).
+  function ensureWork() {
+    const keys = neededKeys();
+    for (const [k, t] of state.terrain) if (!keys.has(k) && (t.status === 'ok' || t.status === 'error')) state.terrain.delete(k);
+    for (const [id, p] of state.pistes) if (!isPicked(id) && (p.status === 'ok' || p.status === 'error')) state.pistes.delete(id);
+    for (const entry of state.picks) if (!state.pistes.has(entry.id)) {
+      state.pistes.set(entry.id, { status: 'queued' });
+      pistesQueue.push(entry);
+    }
+    const specs = [...state.plan.panels.map(p => ({ ...p, mode: 'panel' })), ...(state.plan.overview ? [state.plan.overview] : [])];
+    for (const spec of specs) if (!state.terrain.has(spec.key)) {
+      state.terrain.set(spec.key, { status: 'queued' });
+      terrainQueue.push(spec);
+    }
+    pumpPistes();
+    pumpTerrain();
+  }
+
+  const okMap = (m, pick) => new Map([...m].filter(([, v]) => v.status === 'ok').map(([k, v]) => [k, pick(v)]));
+  const data = () => ({ plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), memo });
+  const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(state.picks));
+
+  // ---- preview ----
+  let previewTimer = 0;
+  function schedulePreview(delay = 150) {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(renderPreview, delay);
+  }
+  function renderPreview() {
+    const has = state.picks.length > 0;
+    ui.empty.hidden = has;
+    // compose escapes every name, so the markup is safe to insert
+    ui.preview.innerHTML = has ? previewSvg({ ...data(), title: currentTitle() }) : '';
+  }
+
+  // ---- status lines: one per resort, plus the overview ----
+  function line(label, status, onRetry) {
+    const li = doc.createElement('li');
+    const name = doc.createElement('span');
+    name.className = 'who';
+    name.textContent = label;
+    const text = doc.createElement('span');
+    text.className = `state ${status}`;
+    text.textContent = status === 'error' ? (onRetry.text ?? PISTES_FAILED) : status === 'done' ? 'Drawn' : 'Loading…';
+    li.append(name, text);
+    if (status === 'error') {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'retry';
+      b.textContent = 'Retry';
+      b.setAttribute('aria-label', `Retry ${label}`);
+      b.addEventListener('click', onRetry.run);
+      li.append(b);
+    }
+    return li;
+  }
+  const failed = s => s?.status === 'error';
+  function renderStatus() {
+    const items = [];
+    for (const panel of state.plan.panels) {
+      const t = state.terrain.get(panel.key);
+      for (const entry of panel.entries) {
+        const p = state.pistes.get(entry.id);
+        // a panel's terrain failure shows on each of its resorts, with the same note and retry
+        const status = failed(p) || failed(t) ? 'error' : p?.status === 'ok' && t?.status === 'ok' ? 'done' : 'loading';
+        items.push(line(`${panel.numeral} · ${entry.name}`, status, {
+          run: () => {
+            if (failed(state.pistes.get(entry.id))) state.pistes.delete(entry.id);
+            if (failed(state.terrain.get(panel.key))) state.terrain.delete(panel.key);
+            ensureWork();
+            renderStatus();
+          },
+        }));
+      }
+    }
+    const ov = state.plan.overview;
+    if (ov) {
+      const t = state.terrain.get(ov.key);
+      items.push(line('Overview', failed(t) ? 'error' : t?.status === 'ok' ? 'done' : 'loading', {
+        text: 'Overview map unavailable, try again',
+        run: () => { if (failed(state.terrain.get(ov.key))) state.terrain.delete(ov.key); ensureWork(); renderStatus(); },
+      }));
+    }
+    ui.status.replaceChildren(...items);
+  }
+
+  // ---- picks, chips, title, downloads ----
+  function picksChanged() {
+    state.plan = planPoster(state.picks);
+    if (!state.picks.length) state.titleEdited = false;
+    ui.title.placeholder = defaultTitle(state.picks) || 'Pick a resort first';
+    if (!state.titleEdited) ui.title.value = defaultTitle(state.picks);
+    ui.title.disabled = !state.picks.length;
+    renderChips();
+    renderDownloads();
+    ensureWork();
+    renderStatus();
+    schedulePreview(0);
+  }
+
+  function renderChips() {
+    ui.picks.replaceChildren(...state.picks.map(entry => {
+      const li = doc.createElement('li');
+      const name = doc.createElement('span');
+      name.textContent = entry.name;
+      const x = doc.createElement('button');
+      x.type = 'button';
+      x.textContent = '×';
+      x.setAttribute('aria-label', `Remove ${entry.name}`);
+      x.addEventListener('click', () => {
+        state.picks = state.picks.filter(p => p.id !== entry.id);
+        ui.note.textContent = '';
+        picksChanged();
+        // keyboard and mouse users carry on searching; on touch screens focusing would pop the keyboard up
+        if (!matchMedia('(pointer: coarse)').matches) ui.search.focus();
+      });
+      li.append(name, x);
+      return li;
+    }));
+  }
+
+  function renderDownloads() {
+    const kept = ui.panel.value;
+    // values are panel keys, so a kept choice still names the same map after the picks change
+    const options = [['all', 'All'], ...state.plan.panels.map(p => [p.key, `${p.numeral} · ${p.name}`])];
+    ui.panel.replaceChildren(...options.map(([value, label]) => {
+      const o = doc.createElement('option');
+      o.value = value;
+      o.textContent = label;
+      return o;
+    }));
+    ui.panel.value = options.some(([v]) => v === kept) ? kept : 'all';
+    ui.panelField.hidden = doc.querySelector('input[name="dl-kind"]:checked')?.value !== 'maps';
+    ui.download.disabled = !state.picks.length || state.busy;
+  }
+
+  function pick(entry) {
+    const { picks, note } = addPick(state.picks, entry);
+    ui.note.textContent = note ?? '';
+    if (picks === state.picks) return;
+    state.picks = picks;
+    ui.search.value = '';
+    state.results = [];
+    renderResults();
+    picksChanged();
+  }
+
+  // ---- search: a combobox with a keyboard-navigable list ----
+  function renderResults(scroll = false) {
+    ui.results.replaceChildren(...state.results.map((r, i) => {
+      const li = doc.createElement('li');
+      li.id = `resort-option-${i}`;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === state.active));
+      const picked = isPicked(r.id);
+      if (picked) li.setAttribute('aria-disabled', 'true');
+      const name = doc.createElement('span');
+      name.className = 'name';
+      name.textContent = r.name;
+      const where = doc.createElement('span');
+      where.className = 'where';
+      where.textContent = [r.locality ?? r.region, r.country].filter(Boolean).join(', ') + (picked ? ' · added' : '');
+      li.append(name, where);
+      li.addEventListener('click', () => pick(r));
+      return li;
+    }));
+    const open = state.results.length > 0;
+    ui.results.hidden = !open;
+    ui.search.setAttribute('aria-expanded', String(open));
+    if (state.active >= 0 && open) {
+      ui.search.setAttribute('aria-activedescendant', `resort-option-${state.active}`);
+      if (scroll) ui.results.children[state.active]?.scrollIntoView({ block: 'nearest' });
+    } else ui.search.removeAttribute('aria-activedescendant');
+  }
+
+  ui.search.addEventListener('input', () => {
+    state.results = searchResorts(state.index, ui.search.value);
+    state.active = state.results.length ? 0 : -1;
+    renderResults();
+  });
+  ui.search.addEventListener('keydown', e => {
+    const n = state.results.length;
+    if (e.key === 'ArrowDown' && n) { state.active = (state.active + 1) % n; renderResults(true); e.preventDefault(); }
+    else if (e.key === 'ArrowUp' && n) { state.active = (state.active - 1 + n) % n; renderResults(true); e.preventDefault(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (state.active >= 0 && n) pick(state.results[state.active]); }
+    else if (e.key === 'Escape') {
+      if (n) { state.results = []; state.active = -1; renderResults(); } else ui.search.value = '';
+    }
+  });
+  ui.results.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the search box
+  ui.search.addEventListener('blur', () => setTimeout(() => {
+    if (doc.activeElement === ui.search) return;
+    state.results = [];
+    state.active = -1;
+    renderResults();
+  }, 150));
+
+  ui.title.addEventListener('input', () => {
+    state.titleEdited = ui.title.value.trim() !== '';
+    schedulePreview(300);
+  });
+
+  for (const r of doc.querySelectorAll('input[name="dl-kind"]')) r.addEventListener('change', renderDownloads);
+
+  // ---- downloads ----
+  let fontsPromise = null;
+  const loadFonts = () => (fontsPromise ??= Promise.all(Object.entries(FONT_FILES).map(async ([k, url]) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return [k, base64(new Uint8Array(await res.arrayBuffer()))];
+  })).then(Object.fromEntries, e => { fontsPromise = null; throw e; }));
+
+  function save(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = doc.createElement('a');
+    a.href = url;
+    a.download = name;
+    doc.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  ui.download.addEventListener('click', async () => {
+    if (!state.picks.length || state.busy) return;
+    state.busy = true;
+    renderDownloads();
+    ui.downloadNote.textContent = 'Preparing…';
+    try {
+      const kind = doc.querySelector('input[name="dl-kind"]:checked')?.value === 'maps' ? 'maps' : 'poster';
+      const format = doc.querySelector('input[name="dl-format"]:checked')?.value === 'png' ? 'png' : 'svg';
+      const fonts = await loadFonts();
+      const d = data();   // one snapshot after the wait: plan, data and the chosen panel agree
+      const i = d.plan.panels.findIndex(p => p.key === ui.panel.value);
+      const only = kind === 'maps' && i >= 0 ? i : undefined;
+      const svg = posterSvg({ ...d, title: currentTitle(), fonts, kind, only });
+      const name = kind === 'poster' ? 'ski-poster' : only === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[only].numeral}`;
+      if (format === 'svg') save(new Blob([svg], { type: 'image/svg+xml' }), `${name}.svg`);
+      else {
+        const { width, height } = pngSize(PNG.w, PNG.h, { maxPixels: maxPixels() });
+        save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
+      }
+      ui.downloadNote.textContent = '';
+    } catch (e) {
+      console.error('ski poster: download', e);
+      ui.downloadNote.textContent = 'The download could not be made, try again.';
+    } finally {
+      state.busy = false;
+      renderDownloads();
+    }
+  });
+
+  ui.phoneNote.hidden = maxPixels() >= PNG.w * PNG.h;
+
+  // ---- the resort index ----
+  picksChanged();
+  fetch('/ski/make/resorts.json')
+    .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+    .then(json => {
+      state.index = json.resorts;
+      ui.search.disabled = false;
+      ui.search.placeholder = 'Zermatt, Niseko, Les Trois Vallées…';
+    })
+    .catch(e => {
+      console.error('ski poster: resort index', e);
+      ui.search.placeholder = 'Resort list unavailable';
+      ui.note.textContent = 'The resort list could not be loaded. Reload the page to try again.';
+    });
+}
