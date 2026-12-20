@@ -27,9 +27,9 @@ const panel = (numeral, name, country, extra = {}) => ({
 });
 const panels = [panel('I', 'Zermatt', 'Switzerland'), panel('II', 'Verbier', 'Switzerland'), panel('III', 'Méribel', 'France')];
 // One print per panel: the first drawn, the second still loading, the third failed (numerals only).
-const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const PNG = 'data:image/png;base64,iVBORw0KGgo=', PAPER = 'data:image/png;base64,UEFQRVI=';
 const band = [
-  { numeral: 'I', png: PNG, w: 1600, h: 800, name: 'Matterhorn <Cervino> & Co', alt: 4478, peakX: 0.4 },
+  { numeral: 'I', png: PNG, paper: PAPER, w: 1600, h: 800, name: 'Matterhorn <Cervino> & Co', alt: 4478, peakX: 0.4 },
   { numeral: 'II' },
   { numeral: 'III' },
 ];
@@ -158,24 +158,38 @@ test('the poster parses and renders as SVG', async () => {
 const fondamento = svg => [...svg.matchAll(/<text ([^>]*font-family="Fondamento[^"]*"[^>]*)>([^<]*)<\/text>/g)]
   .filter(m => !m[1].includes('stroke=')).map(m => m[2]);
 
-test('the band: one <image> per drawn print, a numeral under every slot, missing prints keep the numeral', () => {
+test('the band: paper then ink per drawn print, a numeral under every slot, missing prints keep the numeral', () => {
   const l = layoutPoster({ panels, band: { count: 3 } });
   const two = [band[0], band[1]];
   const svg = composePoster({ layout: layoutPoster({ panels: panels.slice(0, 2), band: { count: 2 } }), title, stats, band: two, panels: panels.slice(0, 2), fonts });
   // the panels' terrain carries its own (shade) images, base64 AAAA; the band's are the prints
   const images = (svg.match(/<image [^>]*>/g) ?? []).filter(i => !i.includes('AAAA'));
-  assert.equal(images.length, 1, 'one png, one missing');
-  assert.ok(images[0].includes(`xlink:href="${PNG}"`), images[0]);
+  assert.equal(images.length, 2, 'paper and ink for the drawn print, nothing for the missing one');
+  assert.ok(images[0].includes(`xlink:href="${PAPER}"`), `paper first: ${images[0]}`);
+  assert.ok(images[1].includes(`xlink:href="${PNG}"`), `ink on top: ${images[1]}`);
   // two caption numerals and two band numerals
   const set = fondamento(svg);
   assert.deepEqual(set.filter(s => s === 'I').length, 2);
   assert.deepEqual(set.filter(s => s === 'II').length, 2);
-  // the image fills its slot; the numeral sits under the slot centre
+  // both images fill their slot; the numeral sits under the slot centre
   const s0 = layoutPoster({ panels: panels.slice(0, 2), band: { count: 2 } }).band.slots[0];
-  assert.ok(images[0].includes(`x="${s0.x}" y="${s0.y}" width="${s0.w}" height="${s0.h}"`), images[0]);
+  for (const img of images) assert.ok(img.includes(`x="${s0.x}" y="${s0.y}" width="${s0.w}" height="${s0.h}"`), img);
   const num = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-family="Fondamento[^"]*"[^>]*text-anchor="middle"[^>]*>I<\/text>/g)];
   assert.ok(num.some(m => Math.abs(+m[1] - (s0.x + s0.w / 2)) < 0.02 && +m[2] > s0.y + s0.h), 'numeral I under slot I');
   assert.equal(l.band.slots.length, 3);
+});
+
+test('the band lays each slot\'s paper over the slots before it: paper, ink, paper, ink in panel order', () => {
+  const ink = n => `data:image/png;base64,SU5L${n}`, paper = n => `data:image/png;base64,UEFQ${n}`;
+  const entries = [
+    { numeral: 'I', png: ink(1), paper: paper(1), peakX: 0.5 },
+    { numeral: 'II', paper: paper(2) },   // no ink: no paper either
+    { numeral: 'III', png: ink(3), paper: paper(3), peakX: 0.5 },
+  ];
+  const svg = composePoster({ layout: layoutPoster({ panels, band: { count: 3 } }), title, stats, band: entries, panels, fonts });
+  const hrefs = (svg.match(/<image [^>]*>/g) ?? []).filter(i => !i.includes('AAAA')).map(i => i.match(/xlink:href="([^"]*)"/)[1]);
+  assert.deepEqual(hrefs, [paper(1), ink(1), paper(3), ink(3)]);
+  assert.deepEqual(fondamento(svg).filter(s => s === 'II').length, 2, 'the slot without ink keeps its numeral');
 });
 
 test('the band label reads "Name 4 478" with a thin space, escaped, above the summit, in the peak-label style', () => {
@@ -212,7 +226,7 @@ test('band labels: height alone without a name, nothing without either, clamped 
 
 test('the poster without a band draws no band: same structure as before', () => {
   const svg = composePoster({ layout: layoutPoster({ panels }), title, stats, panels, fonts });
-  assert.equal((svg.match(/<image /g) ?? []).length, (poster().match(/<image /g) ?? []).length - 1, 'only the band image goes');
+  assert.equal((svg.match(/<image /g) ?? []).length, (poster().match(/<image /g) ?? []).length - 2, 'only the band images (paper and ink) go');
   assert.deepEqual(fondamento(svg), ['I', 'II', 'III'], 'caption numerals only');
   for (const p of panels) assert.ok(svg.includes(`>${p.name}<`));
   assert.ok(!svg.includes('Matterhorn'));

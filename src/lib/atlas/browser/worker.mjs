@@ -6,12 +6,13 @@
 //   on the main thread.
 // - { id, kind: 'summit', box, z, tiles } → { id, summit: { lat, lon } | null }: summit rule 3, with
 //   z = boxZoom(box) and the box's tiles at z.
-// - { id, kind: 'ridge', choice, summit, seed, tiles, scale } → { id, png, w, h, name, alt, peakX }:
-//   choice from chooseSummit, summit its { lat, lon }, tiles = ridgeTiles(summit, ridgeWidth(choice)).
+// - { id, kind: 'ridge', choice, summit, seed, tiles, scale } → { id, png, paper, w, h, name, alt, elevation, peakX }:
+//   choice from chooseSummit, summit its { lat, lon }, tiles = ridgeTiles(summit, ridgeWidth(choice)). png is the
+//   ink, paper the silhouette in the paper colour (laid under the ink); elevation the summit's terrain height, m.
 //   Missing terrain answers { id, error: 'no terrain' }.
 import { renderMap } from '../render.mjs';
 import { browserPng } from './raster.mjs';
-import { summitFromTiles, ridgeFromTiles, inkRgba } from './ridgeJob.mjs';
+import { summitFromTiles, ridgeFromTiles, inkRgba, paperRgba } from './ridgeJob.mjs';
 
 const tileMap = tiles => new Map(tiles.map(([k, buf]) => [k, new Uint8ClampedArray(buf)]));
 
@@ -28,7 +29,8 @@ async function ridgeJob({ id, choice, summit, seed, tiles, scale }, { encodePng 
   const r = ridgeFromTiles({ choice, summit, seed, tiles: tileMap(tiles), scale });
   if (!r) return { id, error: 'no terrain' };
   const png = await encodePng({ width: r.w, height: r.h, rgba: inkRgba(r.ink) });
-  return { id, png, w: r.w, h: r.h, name: r.name, alt: r.alt, peakX: r.peakX };
+  const paper = await encodePng({ width: r.w, height: r.h, rgba: paperRgba(r.silhouette) });
+  return { id, png, paper, w: r.w, h: r.h, name: r.name, alt: r.alt, elevation: Math.round(r.view.elevation), peakX: r.peakX };
 }
 
 /** One job → its answer. encodePng and render are replaceable for tests. */

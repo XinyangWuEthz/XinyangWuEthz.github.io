@@ -1,5 +1,5 @@
 // The ridge print for one poster panel: the pure half of the worker's 'summit'
-// and 'ridge' jobs (worker.mjs adds the PNG). Tiles arrive as a Map of
+// and 'ridge' jobs (worker.mjs adds the PNGs). Tiles arrive as a Map of
 // 'z/x/y' → Terrarium RGBA bytes, as in the terrain job.
 import { tilesFor, summitGrid } from '../terrain.mjs';
 import { ridgeView, engrave, boxZoom, boxSummit, summitColumn } from '../ridge.mjs';
@@ -25,8 +25,9 @@ export function summitFromTiles(box, z, tiles) {
 
 /**
  * choice: chooseSummit's result; summit: its resolved { lat, lon } (the view's,
- * the peak's, or a 'summit' job's). → { ink, w, h, name, alt, peakX, view } or
- * null when the terrain is missing. peakX: the summit's column as a share of w.
+ * the peak's, or a 'summit' job's). → { ink, silhouette, w, h, name, alt, peakX,
+ * view } or null when the terrain is missing. silhouette: the paper laid under
+ * the ink, as on the Atlas. peakX: the summit's column as a share of w.
  * The grid has radius = width, as the Atlas build draws a hand-set view.
  */
 export function ridgeFromTiles({ choice, summit, seed, tiles, scale = 1 }) {
@@ -34,15 +35,19 @@ export function ridgeFromTiles({ choice, summit, seed, tiles, scale = 1 }) {
   const get = fromMap(tiles), grid = summitGrid(summit, width, (tx, ty) => get(tx, ty, RIDGE_Z), RIDGE_Z);
   const view = ridgeView({ summit: choice, grid, width, seed });
   if (!view) return null;
-  const { ink, width: w, height: h } = engrave(view, { scale });
-  return { ink, w, h, name: view.name, alt: view.alt, peakX: (summitColumn(scale) + 0.5) / w, view };
+  const { ink, silhouette, width: w, height: h } = engrave(view, { scale });
+  return { ink, silhouette, w, h, name: view.name, alt: view.alt, peakX: (summitColumn(scale) + 0.5) / w, view };
 }
 
-const INK = [1, 3, 5].map(i => parseInt(PALETTE.ink.slice(i, i + 2), 16));
-
-/** One alpha byte per pixel → RGBA in PALETTE.ink, for browserPng. */
-export function inkRgba(ink) {
-  const rgba = new Uint8ClampedArray(ink.length * 4);
-  for (let k = 0; k < ink.length; k++) rgba.set([INK[0], INK[1], INK[2], ink[k]], 4 * k);
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+function tint(alpha, [r, g, b]) {
+  const rgba = new Uint8ClampedArray(alpha.length * 4);
+  for (let k = 0; k < alpha.length; k++) rgba.set([r, g, b, alpha[k]], 4 * k);
   return rgba;
 }
+const INK = rgb(PALETTE.ink), PAPER = rgb(PALETTE.paper);
+
+/** One alpha byte per pixel → RGBA in PALETTE.ink, for browserPng. */
+export const inkRgba = ink => tint(ink, INK);
+/** The silhouette → RGBA in PALETTE.paper: the paper under a print, which hides the prints behind it. */
+export const paperRgba = silhouette => tint(silhouette, PAPER);

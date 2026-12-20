@@ -351,13 +351,18 @@ test('focus follows a status row through Retry, and is never taken from elsewher
 });
 
 // ---- the ridge band: one print per panel -------------------------------------------------------------------
-const PRINT = { png: 'data:image/png;base64,UFJJTlQ=', w: 1520, h: 760, name: 'Printhorn', alt: 3333, peakX: 0.4 };
+const PRINT = {
+  png: 'data:image/png;base64,UFJJTlQ=', paper: 'data:image/png;base64,UEFQRVI=', w: 1520, h: 760,
+  name: 'Printhorn', alt: 3333, elevation: 3330, peakX: 0.4,
+};
 
 test('the poster draws the prints that have arrived, with their labels; a single map has none', () => {
   const plan = planPoster(ALPS);
   const ridges = new Map([[ridgeKey(plan.panels[1]), PRINT]]);
   const svg = posterSvg({ plan, terrain: new Map(), pistes: new Map(), ridges, title: 'x', fonts });
   assert.equal((svg.match(/<image [^>]*UFJJTlQ=/g) || []).length, 1, 'one print');
+  assert.equal((svg.match(/<image [^>]*UEFQRVI=/g) || []).length, 1, 'its paper');
+  assert.ok(svg.indexOf('UEFQRVI=') < svg.indexOf('UFJJTlQ='), 'paper under the ink');
   assert.match(svg, /Printhorn<tspan[^>]*>3/);
   const maps = posterSvg({ plan, terrain: new Map(), pistes: new Map(), ridges, title: 'x', fonts, kind: 'maps' });
   assert.equal((maps.match(/UFJJTlQ=/g) || []).length, 1, 'maps All has the band too');
@@ -444,7 +449,7 @@ test('a print waits for every pick of its panel, then draws from their merged pe
   r.sent[0].resolve(PRINT);
   await tick();
   assert.equal(r.job(panel).status, 'ok');
-  assert.deepEqual(r.work.prints(), new Map([[ridgeKey(panel), { png: PRINT.png, name: PRINT.name, alt: PRINT.alt, peakX: PRINT.peakX }]]));
+  assert.deepEqual(r.work.prints(), new Map([[ridgeKey(panel), { png: PRINT.png, paper: PRINT.paper, name: PRINT.name, alt: PRINT.alt, peakX: PRINT.peakX }]]));
 });
 
 test('a hand-set view is drawn at its own summit and width, without a summit job', async () => {
@@ -628,24 +633,26 @@ test('the preview gets object URLs for the prints; downloads keep the data URLs'
   const n = blobs.made.length;
   r.sent[0].resolve(PRINT);
   await tick();
-  assert.equal(blobs.made.length, n + 1, 'one object URL per print');
-  const { u, blob } = blobs.made[n];
-  assert.equal(blob.type, 'image/png');
-  assert.equal(Buffer.from(await blob.arrayBuffer()).toString(), 'PRINT', 'the PNG bytes of the data URL');
+  assert.equal(blobs.made.length, n + 2, 'two object URLs per print: ink and paper');
+  const [ink, paper] = blobs.made.slice(n);
+  for (const b of [ink, paper]) assert.equal(b.blob.type, 'image/png');
+  assert.equal(Buffer.from(await ink.blob.arrayBuffer()).toString(), 'PRINT', 'the PNG bytes of the ink data URL');
+  assert.equal(Buffer.from(await paper.blob.arrayBuffer()).toString(), 'PAPER', 'the PNG bytes of the paper data URL');
   const key = ridgeKey(r.s.plan.panels[0]);
-  assert.equal(r.work.prints({ preview: true }).get(key).png, u);
-  assert.equal(r.work.prints().get(key).png, PRINT.png);
+  assert.deepEqual([r.work.prints({ preview: true }).get(key).png, r.work.prints({ preview: true }).get(key).paper], [ink.u, paper.u]);
+  assert.deepEqual([r.work.prints().get(key).png, r.work.prints().get(key).paper], [PRINT.png, PRINT.paper]);
   const args = { plan: r.s.plan, terrain: new Map(), pistes: new Map(), title: 'x' };
   const preview = previewSvg({ ...args, ridges: r.work.prints({ preview: true }) });
-  assert.ok(preview.includes(`href="${u}"`));
-  assert.ok(!preview.includes('UFJJTlQ='), 'no base64 in the preview');
+  assert.ok(preview.includes(`href="${paper.u}"`) && preview.includes(`href="${ink.u}"`));
+  assert.ok(preview.indexOf(`href="${paper.u}"`) < preview.indexOf(`href="${ink.u}"`), 'paper under the ink');
+  assert.ok(!preview.includes('UFJJTlQ=') && !preview.includes('UEFQRVI='), 'no base64 in the preview');
   // a download (SVG, or the SVG rasterised for PNG) is composed from the data URLs
   const file = posterSvg({ ...args, fonts, ridges: r.work.prints() });
-  assert.ok(file.includes(PRINT.png));
+  assert.ok(file.includes(PRINT.png) && file.includes(PRINT.paper));
   assert.ok(!file.includes('blob:'));
 });
 
-test('a print\'s object URL is revoked when its panel goes or a redraw replaces it', async () => {
+test('a print\'s object URLs (ink and paper) are revoked when its panel goes or a redraw replaces it', async () => {
   // replaced: a rule 3 print redrawn after the pistes succeed
   const r = rig([NISEKO]);
   r.work.sync();
@@ -655,19 +662,21 @@ test('a print\'s object URL is revoked when its panel goes or a redraw replaces 
   await tick();
   r.sent[1].resolve(PRINT);
   await tick();
-  const key = ridgeKey(r.s.plan.panels[0]), old = r.work.prints({ preview: true }).get(key).png;
+  const key = ridgeKey(r.s.plan.panels[0]), hrefs = () => { const p = r.work.prints({ preview: true }).get(key); return [p.png, p.paper]; };
+  const old = hrefs();
+  assert.ok(old.every(u => u.startsWith('blob:')) && old[0] !== old[1]);
   r.pistes(NISEKO.id, 'ok', parsed({ name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 }));
   await tick();
-  assert.ok(!blobs.revoked.includes(old), 'still shown while the redraw runs');
-  r.sent[2].resolve({ ...PRINT, png: 'data:image/png;base64,TkVX' });
+  for (const u of old) assert.ok(!blobs.revoked.includes(u), 'still shown while the redraw runs');
+  r.sent[2].resolve({ ...PRINT, png: 'data:image/png;base64,TkVX', paper: 'data:image/png;base64,TlBBUA==' });
   await tick();
-  const now = r.work.prints({ preview: true }).get(key).png;
-  assert.ok(blobs.revoked.includes(old), 'the replaced print is revoked');
-  assert.notEqual(now, old);
+  const now = hrefs();
+  for (const u of old) assert.ok(blobs.revoked.includes(u), `the replaced print's ${u} is revoked`);
+  for (const u of now) assert.ok(!old.includes(u) && !blobs.revoked.includes(u));
   // removed: the panel's print is revoked with it
   r.s.plan = planPoster([]);
   r.work.sync();
-  assert.ok(blobs.revoked.includes(now));
+  for (const u of now) assert.ok(blobs.revoked.includes(u), `${u} revoked with its panel`);
   assert.equal(r.work.jobs.size, 0);
   // a print that lands after its panel is gone gets no object URL at all
   const g = rig([ZERMATT]);

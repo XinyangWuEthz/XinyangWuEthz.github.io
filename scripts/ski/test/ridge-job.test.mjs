@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ridgeTiles, ridgeWidth, summitFromTiles, ridgeFromTiles, inkRgba } from '../../../src/lib/atlas/browser/ridgeJob.mjs';
+import { ridgeTiles, ridgeWidth, summitFromTiles, ridgeFromTiles, inkRgba, paperRgba } from '../../../src/lib/atlas/browser/ridgeJob.mjs';
 import { handle } from '../../../src/lib/atlas/browser/worker.mjs';
 import { VIEWS, W, H, chooseSummit, boxZoom, boxSummit, project, engrave, columnX, summitColumn } from '../../../src/lib/atlas/ridge.mjs';
 import { summitGrid, tilesFor } from '../../../src/lib/atlas/terrain.mjs';
@@ -112,17 +112,33 @@ test('inkRgba paints PALETTE.ink with the ink as alpha', () => {
   assert.deepEqual([...rgba], [r, g, b, 0, r, g, b, 128, r, g, b, 255]);
 });
 
-test('worker: a ridge job answers a PNG of the print with its label and peakX', async () => {
+test('paperRgba paints PALETTE.paper with the silhouette as alpha', () => {
+  const rgba = paperRgba(Uint8Array.from([0, 77, 255]));
+  assert.ok(rgba instanceof Uint8ClampedArray);
+  assert.equal(PALETTE.paper, '#FBFAF7');
+  assert.deepEqual([...rgba], [0xFB, 0xFA, 0xF7, 0, 0xFB, 0xFA, 0xF7, 77, 0xFB, 0xFA, 0xF7, 255]);
+});
+
+test('worker: a ridge job answers a PNG of the print and one of its paper, with its label and peakX', async () => {
   const tiles = tileMap(ridgeTiles(SUMMIT, 6000), coneAt(SUMMIT));
   const choice = { source: 'peak', ...SUMMIT, name: 'Piz Cone', alt: 3998 };
   const seen = [];
-  const encodePng = async img => { seen.push(img); return 'data:image/png;base64,UklER0U='; };
+  const encodePng = async img => { seen.push(img); return seen.length === 1 ? 'data:image/png;base64,UklER0U=' : 'data:image/png;base64,UEFQRVI='; };
   const msg = { id: 7, kind: 'ridge', choice, summit: SUMMIT, seed: 3, tiles: asPairs(tiles), scale: 2 };
   const answer = await handle(msg, { encodePng });
   const direct = ridgeFromTiles({ choice, summit: SUMMIT, seed: 3, tiles, scale: 2 });
-  assert.deepEqual(answer, { id: 7, png: 'data:image/png;base64,UklER0U=', w: 2 * W, h: 2 * H, name: 'Piz Cone', alt: 3998, peakX: direct.peakX });
-  assert.deepEqual([seen[0].width, seen[0].height], [2 * W, 2 * H]);
+  assert.deepEqual(answer, {
+    id: 7, png: 'data:image/png;base64,UklER0U=', paper: 'data:image/png;base64,UEFQRVI=', w: 2 * W, h: 2 * H,
+    name: 'Piz Cone', alt: 3998, elevation: Math.round(direct.view.elevation), peakX: direct.peakX,
+  });
+  assert.equal(seen.length, 2);
+  for (const img of seen) assert.deepEqual([img.width, img.height], [2 * W, 2 * H]);
   assert.deepEqual(seen[0].rgba, inkRgba(direct.ink));
+  // The paper: PALETTE.paper, alpha exactly the engraving's silhouette.
+  assert.deepEqual(seen[1].rgba, paperRgba(direct.silhouette));
+  assert.deepEqual(direct.silhouette, engrave(direct.view, { scale: 2 }).silhouette);
+  const alpha = seen[1].rgba.filter((_, i) => i % 4 === 3);
+  assert.deepEqual(Uint8Array.from(alpha), direct.silhouette);
 });
 
 test('worker: missing terrain answers "no terrain"; a thrown error answers its message', async () => {

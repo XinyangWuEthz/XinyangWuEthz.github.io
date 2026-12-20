@@ -221,7 +221,9 @@ function drawBand(band, entries) {
   slots.forEach((s, i) => {
     const e = entries?.[i];
     if (!e) return;
-    if (e.png) prints += `<image x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" xlink:href="${esc(e.png)}"/>`;
+    // The paper first, so this mountain hides the slots before it where they overlap; then its ink.
+    const image = href => `<image x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" xlink:href="${esc(href)}"/>`;
+    if (e.png) prints += (e.paper ? image(e.paper) : '') + image(e.png);
     if (e.png) marks += bandLabel(band, s, pitch, e);
     if (e.numeral) marks += numeralUnder(s.x + s.w / 2, s.y + s.h + BAND_NUMERAL, e.numeral);
   });
@@ -287,8 +289,8 @@ function maps(layout, band, panels) {
 }
 
 /** The full poster. stats: posterStats output { resorts, pisteKm, top }. band (with layout.band): one entry per
- *  slot, in panel order, { numeral, png?, name?, alt?, peakX? }; png is a data: URL, peakX the summit's column
- *  as a share of the print's width. */
+ *  slot, in panel order, { numeral, png?, paper?, name?, alt?, peakX? }; png (the ink) and paper (its silhouette,
+ *  drawn under it) are image URLs, peakX the summit's column as a share of the print's width. */
 export function composePoster({ layout, title, stats, band, panels, fonts }) {
   const t = fit(title, 46, layout.title.w, 24, 0.5);
   return page(fonts,
