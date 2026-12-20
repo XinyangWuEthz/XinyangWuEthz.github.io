@@ -9,9 +9,10 @@ import { linesSvg } from './lines.mjs';
 
 // getTile(tx, ty) -> terrarium RGBA tile at `zoom`, or null if missing; encodePng({ width, height, rgba }) -> data URL or a Promise of one.
 // lineSets: { name, lines: { lon, lat }[][], minStep, ...layer style (see linesSvg) }[].
+// phone: false skips the phone terrain (terrainPhoneSvg is null) for callers that only draw desktop.
 // Undefined style values fall through to the defaults of elevationGrid, hillshade and terrainSvg.
 export async function renderMap({ frame, mPerUnit, refLat = frame.n, zoom = 12, getTile, encodePng,
-  terrain: { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }, lineSets = [] }) {
+  terrain: { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }, lineSets = [], phone = true }) {
   const proj = makeProjection({ lat: frame.n, lon: frame.w }, mPerUnit, refLat);
   const grid = elevationGrid(frame, getTile, zoom, { mPerUnit, refLat });
   const { w, h } = grid;
@@ -22,7 +23,7 @@ export async function renderMap({ frame, mPerUnit, refLat = frame.n, zoom = 12, 
     ({ ...style, paths: lines.map(l => toPathD(l.map(xy), lineStep)).filter(Boolean) }));
   return {
     w, h, proj, grid,
-    terrainSvg: terrainFor(step), terrainPhoneSvg: terrainFor(phoneStep, PHONE_LINE),
+    terrainSvg: terrainFor(step), terrainPhoneSvg: phone ? terrainFor(phoneStep, PHONE_LINE) : null,
     linesSvg: linesSvg({ w, h, layers }),
   };
 }
