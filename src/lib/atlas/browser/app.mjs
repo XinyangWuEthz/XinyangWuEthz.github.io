@@ -169,7 +169,7 @@ function composePanels(plan, terrain, pistes, memo) {
 /**
  * The poster (kind 'poster') or the maps alone (kind 'maps', all panels or panel `only`) as one SVG.
  * terrain: Map<panel key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
- * ridges (optional): Map<ridge key, { png, name, alt, peakX }>, the prints drawn so far; the band gets one slot
+ * ridges (optional): Map<ridge key, { png, paper, name, alt, peakX }>, the prints drawn so far; the band gets one slot
  * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
  * between calls.
  */
@@ -336,7 +336,7 @@ function panelPistes(panel, pistes) {
   };
 }
 
-// A data: URL's bytes as a Blob (for an object URL), and the print's object URL revoked.
+// A data: URL's bytes as a Blob (for an object URL), and the print's object URLs (ink and paper) revoked.
 function dataUrlBlob(url) {
   const [head, body] = url.split(',', 2);
   const bin = atob(body);
@@ -344,7 +344,7 @@ function dataUrlBlob(url) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: head.slice(5).split(';')[0] });
 }
-const revoke = print => { if (print.href) URL.revokeObjectURL(print.href); };
+const revoke = print => { for (const u of [print.href, print.paperHref]) if (u) URL.revokeObjectURL(u); };
 
 // Tiles for a worker job: copies of the buffers (posting transfers them, which detaches the originals).
 function tilePairs(tiles) {
@@ -375,9 +375,11 @@ function abortable(p, signal) {
  * onChange() after every state change. jobs: Map<ridge key, { status, print?, fallback? }>, where fallback marks a
  * rule 3 print chosen because the pistes had failed: it is drawn again once they all succeed.
  *
- * Each print that lands also gets an object URL (href) for the page's preview, so a recompose does not carry
- * megabytes of base64; it is revoked when the print is dropped or replaced. Downloads keep the data URL (png):
- * a saved SVG must be self-contained, and an SVG rasterised as an image cannot load blob: URLs.
+ * A print is two PNGs: the ink (png) and the paper laid under it (paper, the silhouette in the paper colour), so a
+ * nearer mountain hides the one behind it. Each print that lands also gets object URLs (href, paperHref) for the
+ * page's preview, so a recompose does not carry megabytes of base64; both are revoked when the print is dropped or
+ * replaced. Downloads keep the data URLs (png, paper): a saved SVG must be self-contained, and an SVG rasterised
+ * as an image cannot load blob: URLs.
  */
 export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, warn = () => {} }) {
   const jobs = new Map();
@@ -399,7 +401,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
       if (!summit) throw new Error('no summit in the box');
     }
     const r = await work({ kind: 'ridge', choice, summit, seed: seedFor(panel.key), scale: 2 }, ridgeTiles(summit, ridgeWidth(choice)));
-    return { png: r.png, name: r.name, alt: r.alt, peakX: r.peakX };
+    return { png: r.png, paper: r.paper, name: r.name, alt: r.alt, elevation: r.elevation, peakX: r.peakX };
   }
 
   // A rule 3 print made because the pistes had failed is queued again once they all succeed (the old print
@@ -425,7 +427,8 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
           const print = await draw(panel, job, ctl.signal);
           if (jobs.get(key) === job) {
             if (job.print) revoke(job.print);   // a redraw replaces the print it carried
-            Object.assign(job, { status: 'ok', print: { ...print, href: URL.createObjectURL(dataUrlBlob(print.png)) } });
+            const href = URL.createObjectURL(dataUrlBlob(print.png)), paperHref = URL.createObjectURL(dataUrlBlob(print.paper));
+            Object.assign(job, { status: 'ok', print: { ...print, href, paperHref } });
           }
         } catch (e) {
           if (!ctl.signal.aborted) warn(key, e);
@@ -452,10 +455,10 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
       for (const [k, j] of jobs) if (j.status === 'error') jobs.set(k, { status: 'queued', print: j.print });
       pump();
     },
-    /** The prints drawn so far: Map<ridge key, { png, name, alt, peakX }>; png is the data URL, or with
-     *  { preview: true } the object URL (for the page only). */
+    /** The prints drawn so far: Map<ridge key, { png, paper, name, alt, peakX }>; png (ink) and paper are the data
+     *  URLs, or with { preview: true } the object URLs (for the page only). */
     prints: ({ preview = false } = {}) => new Map([...jobs].filter(([, j]) => j.print).map(([k, { print: p }]) =>
-      [k, { png: preview ? p.href : p.png, name: p.name, alt: p.alt, peakX: p.peakX }])),
+      [k, { png: preview ? p.href : p.png, paper: preview ? p.paperHref : p.paper, name: p.name, alt: p.alt, peakX: p.peakX }])),
   };
 }
 
