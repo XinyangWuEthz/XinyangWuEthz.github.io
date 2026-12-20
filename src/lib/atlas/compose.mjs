@@ -246,10 +246,8 @@ function legend(box) {
   return out;
 }
 
-// The layout keeps the overview at the left margin; centred in the content width it balances the page.
 function maps(layout, overview, panels) {
-  const ob = layout.overview && { ...layout.overview, x: r2((PAGE.w - layout.overview.w) / 2) };
-  return (ob && overview ? drawOverview(ob, overview) : '')
+  return (layout.overview && overview ? drawOverview(layout.overview, overview) : '')
     + layout.cells.map(c => drawPanel(c, panels[c.index])).join('');
 }
 

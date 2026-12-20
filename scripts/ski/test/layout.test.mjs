@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutPoster, layoutMaps, MARGIN, CAPTION_H, CELL_GAP, ATTRIBUTION_H, ATTRIBUTION_MIN_W } from '../../../src/lib/atlas/layout.mjs';
+import { layoutPoster, layoutMaps, MARGIN, CAPTION_H, CELL_GAP, ATTRIBUTION_H, ATTRIBUTION_MIN_W, OVERVIEW_MAX_SHARE, PAGE } from '../../../src/lib/atlas/layout.mjs';
 
 const ASPECTS = [0.6, 1, 1.6];
 const panelsOf = n => Array.from({ length: n }, (_, i) => { const a = ASPECTS[i % 3]; return { w: 100 * a, h: 100 }; });
@@ -46,7 +46,8 @@ for (const n of [1, 2, 3, 5, 9]) for (const overview of OVERVIEWS) {
     const top = l.overview ?? l.cells[0];
     assert.ok(l.stats.y + l.stats.h <= top.y + EPS);
     if (l.overview) {
-      assert.ok(l.overview.h <= 0.32 * l.page.h + EPS);
+      assert.ok(l.overview.h <= OVERVIEW_MAX_SHARE * l.page.h + EPS);
+      assert.ok(Math.abs(l.overview.x + l.overview.w / 2 - l.page.w / 2) < 0.02, 'overview centred');
       assert.ok(Math.abs(l.overview.w / l.overview.h / (overview.w / overview.h) - 1) < 0.005);
       for (const c of l.cells) assert.ok(l.overview.y + l.overview.h <= c.y + EPS);
     }
@@ -63,7 +64,7 @@ test('one panel without overview fills the width', () => {
 
 test('the overview shrinks before maps fall under the minimum', () => {
   const l = layoutPoster({ panels: panelsOf(9).map(() => ({ w: 60, h: 100 })), overview: { mode: 'x', w: 800, h: 800 } });
-  assert.ok(l.overview.h < 0.32 * l.page.h);
+  assert.ok(l.overview.h < OVERVIEW_MAX_SHARE * l.page.h);
   for (const c of l.cells) assert.ok(Math.max(c.map.w, c.map.h) >= 180);
 });
 
@@ -134,4 +135,27 @@ test('the row block is centred vertically and every map horizontally in its cell
     assert.ok(Math.abs((first - top) - (bottom - last)) <= 1, `${name}: ${first - top} above, ${bottom - last} below`);
     l.cells.forEach((c, i) => assert.ok(Math.abs(c.map.x + c.map.w / 2 - (c.x + c.w / 2)) <= 1, `${name}: map${i} off-centre`));
   }
+});
+
+test('the overview takes at most 22 % of the page height and sits centred', () => {
+  assert.equal(OVERVIEW_MAX_SHARE, 0.22);
+  for (const make of [layoutPoster, layoutMaps]) {
+    const l = make({ panels: panelsOf(3), overview: { mode: 'terrain', w: 800, h: 800 } });
+    assert.ok(l.overview.h <= 0.22 * PAGE.h + EPS, String(l.overview.h));
+    assert.ok(Math.abs(l.overview.x - (PAGE.w - l.overview.w) / 2) < 0.02, JSON.stringify(l.overview));
+  }
+});
+
+// Target was 270: one row of three (277 wide) leaves 46 % of the block blank, over the 35 % limit, and the
+// overview may not shrink while maps stay above the minimum, so two rows of two columns (245.7) is the best.
+test('three 0.75 panels under a square overview are each at least 245 wide', () => {
+  const l = layoutPoster({ panels: Array.from({ length: 3 }, () => ({ w: 75, h: 100 })), overview: { mode: 'terrain', w: 800, h: 800 } });
+  assertDisjoint(l);
+  for (const c of l.cells) assert.ok(c.map.w >= 245, `map ${c.map.w.toFixed(1)} x ${c.map.h.toFixed(1)}`);
+});
+
+test('two 1.3 panels under a square overview are each at least 380 wide', () => {
+  const l = layoutPoster({ panels: Array.from({ length: 2 }, () => ({ w: 130, h: 100 })), overview: { mode: 'terrain', w: 800, h: 800 } });
+  assertDisjoint(l);
+  for (const c of l.cells) assert.ok(c.map.w >= 380, `map ${c.map.w.toFixed(1)} x ${c.map.h.toFixed(1)}`);
 });
