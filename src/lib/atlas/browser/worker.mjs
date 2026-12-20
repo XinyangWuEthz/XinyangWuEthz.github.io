@@ -29,7 +29,7 @@ async function ridgeJob({ id, choice, summit, seed, tiles, scale }, { encodePng 
   const r = ridgeFromTiles({ choice, summit, seed, tiles: tileMap(tiles), scale });
   if (!r) return { id, error: 'no terrain' };
   const png = await encodePng({ width: r.w, height: r.h, rgba: inkRgba(r.ink) });
-  const paper = await encodePng({ width: r.w, height: r.h, rgba: paperRgba(r.silhouette) });
+  const paper = await encodePng({ width: r.w, height: r.h, rgba: paperRgba(r.paper) });
   return { id, png, paper, w: r.w, h: r.h, name: r.name, alt: r.alt, elevation: Math.round(r.view.elevation), peakX: r.peakX };
 }
 

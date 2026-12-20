@@ -112,12 +112,15 @@ export function projectFaces({ height, peak, width, relief }, { scale = 1 } = {}
 
 // Returns the ink and the paper silhouette as one alpha byte per pixel, and the
 // outline: the first drawn row of every column (height when the column is empty).
+// voids marks, one byte per pixel, where the silhouette reaches below the ridge
+// line but no face was drawn: under the terrain's near edge, inside the fade.
+// The Atlas lays paper there too (mist); the poster keeps it clear (ridgeJob).
 export function engrave(view, { scale = 1 } = {}) {
   checkScale(scale);
   const { height, width, relief, seed } = view;
   const w = W * scale, h = H * scale;
   const { depth, outline } = projectFaces(view, { scale });
-  const ink = new Uint8Array(w * h), silhouette = new Uint8Array(w * h);
+  const ink = new Uint8Array(w * h), silhouette = new Uint8Array(w * h), voids = new Uint8Array(w * h);
   const rand = random(21 + seed);
   // Neighbours one and two scale-1 pixels away: above, right, left, two above.
   const neighbours = [-w * scale, scale, -scale, -2 * w * scale];
@@ -126,7 +129,7 @@ export function engrave(view, { scale = 1 } = {}) {
     const x = px / scale, y = py / scale;
     const k = px + w * py, d = depth[k], edge = Math.min(x, W - x) / W;
     silhouette[k] = Math.round(255 * fade(edge / 0.16) * fade((H - y) / (0.26 * H)));
-    if (!Number.isFinite(d)) continue;
+    if (!Number.isFinite(d)) { if (py >= outline[px]) voids[k] = 1; continue; }
     const u = columnX(px, width, scale), v = d * TILT - y * relief / H;
     // Oblique light on the local slope, blended with a broader gradient.
     const slopeX = (height(u + 24, d) - height(u - 24, d)) / 48;
@@ -155,7 +158,7 @@ export function engrave(view, { scale = 1 } = {}) {
     ink[k] = Math.round(255 * opacity);
     silhouette[k] = Math.max(ink[k], silhouette[k]);
   }
-  return { ink, silhouette, outline, width: w, height: h };
+  return { ink, silhouette, voids, outline, width: w, height: h };
 }
 
 // Choosing a view for any resort in the world. A panel's summit comes from a
