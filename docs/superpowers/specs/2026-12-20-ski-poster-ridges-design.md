@@ -140,3 +140,33 @@ of the Atlas, not only the terrain map; and the goal is to make it really usable
 ## Review Focus (see the plan)
 
 The plan's Review Focus lists the inputs most likely to break this for a visitor.
+
+## Addendum (implementation decisions)
+
+Where the build departed from or filled in the spec above.
+
+- **Overpass endpoints:** four are used, in this order: overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems. Each gets one attempt. A page starts later requests at the endpoint that last answered. A 200 response with an HTML body counts as a failure. The spec named three; public mirrors fail independently and three of the four were down when this was built.
+- **Relief rule:** free views pin the top edge at summit + 4 % of relief, with relief = max(300, 0.85 × visible). The valley floor is anchored to the bottom edge, so the summit row sits about 4 % below the top minus texture, not at a hard 4 %. The ×1.15 guard steps (at most 8) apply only when a column would clip.
+- **Hand-set views:** they keep the Atlas framing (180 m refine), so they match the Atlas byte for byte. A curated summit could miss higher ground 180–300 m away; none of the nine do.
+- **Worker messages:** two kinds, 'summit' (rule 3, the highest cell in the box) and 'ridge' (the print). Rule 3 needs z12 tiles that depend on the summit found from box tiles, so one message cannot do both. Prints run in their own worker, so they never delay terrain.
+- **Peak names:** non-Latin peak names fall back to name:en, for example Niseko Annupuri. Without it, Japanese resorts lose rule 2.
+- **Preview images:** the preview shows prints through object URLs. Downloads embed data URLs.
+- **Label rule:** neither name nor height gives no label, height only gives the height, name only gives the name. Labels appear only on slots that have a print.
+- **Single panel:** the slot width is min(content / count × 1.35, content), so one print is centred and never wider than the content. The 1.35 overlap applies from two panels up.
+- **Mobile colophon:** on phones the colophon links stack.
+
+### Verified in the browser
+
+- (a) Zermatt, Verbier and Trois Vallées give Matterhorn 4478, Mont Fort 3329 (hand-set) and Mont du Borgne 3153, with numerals I–III, all rows Drawn and blob: preview URLs.
+- (b) Saas Fee alone at 375 px gives one centred print, no clipping, no horizontal overflow.
+- (c) Nine Alpine picks give 8 panels (Zermatt and Saas Fee merge) and 8 prints, all rows Drawn.
+- (d) `?endpoints=/no-such-path,fr` gets a 404 in 26 ms, then fr answers 200 and pistes draw.
+- (e) Partial. Removals renumber and the queue keeps moving, but the servers answered too fast to catch a removal in flight. Unit tests cover it.
+- (f) The SVG download (intercepted in the page, no file saved) is 3.5 MB with the band print as a data: PNG and no blob: URLs. The PNG was checked earlier: 4961×7016 with ink in the band slots.
+
+### Known limitations
+
+- Very gentle domes can still clip at the top after 8 steps.
+- At scale 2, the Matterhorn tip runs flat along the top edge (inherited Atlas framing).
+- Prints are about 1.5 MB each inside SVG downloads.
+- Search ranking, seen while testing and not caused by this plan: "Davos" adds Bündalift, "Chamonix" adds Petit Chamonix, and St. Anton's place name reads oddly.
