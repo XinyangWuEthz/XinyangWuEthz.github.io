@@ -7,6 +7,16 @@ import { overpass } from '../../../src/lib/atlas/overpass.mjs';
 const { resorts } = JSON.parse(fs.readFileSync(new URL('../../../public/ski/make/resorts.json', import.meta.url), 'utf8'));
 
 test('fold strips accents and case', () => assert.equal(fold('Méribel ÉCOLE'), 'meribel ecole'));
+test('fold spells out letters that have no accent to strip', () => {
+  assert.equal(fold('Beitostølen Æble Œuvre Straße Białka Đakovo'), 'beitostolen aeble oeuvre strasse bialka dakovo');
+  assert.equal(fold('ØÆŒŁĐ'), 'oaeoeld');
+});
+test('beitostolen, grossarl and gubalowka find their resorts', () => {
+  assert.match(searchResorts(resorts, 'beitostolen')[0]?.name ?? '', /^Beitostølen/);
+  assert.match(searchResorts(resorts, 'grossarl')[0]?.name ?? '', /^Großarltal/);
+  assert.ok(searchResorts(resorts, 'gubalowka').some(r => r.name === 'Gubałówka'));
+  assert.ok(searchResorts(resorts, 'beitostølen').length, 'the original spelling still works');
+});
 test('meribel finds Méribel first', () => assert.equal(searchResorts(resorts, 'meribel')[0].name, 'Méribel'));
 test('niseko includes Niseko United', () => assert.ok(searchResorts(resorts, 'niseko').some(r => r.name === 'Niseko United')));
 test('trois vallees finds Les Trois Vallées', () => assert.equal(searchResorts(resorts, 'trois vallees')[0].name, 'Les Trois Vallées'));

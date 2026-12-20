@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
-  shortName, devEndpoint, resortStatus, STATUS_TEXT, pngSizeFor,
+  shortName, devEndpoint, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
+  resultsNote, NO_RESULTS, stillLoading, LOADING_NOTE,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -177,4 +178,49 @@ test('the PNG has a long side of 7016 px on the composed page, capped by the pix
   assert.ok(pngSizeFor(one, 16_000_000).width * pngSizeFor(one, 16_000_000).height <= 16_000_000, 'phone cap');
   const sq = pngSizeFor('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" width="900" height="450"></svg>', 36_000_000);
   assert.deepEqual(sq, { width: 7016, height: 3508 });
+});
+
+test('a failed terrain job says map data, a failed Overpass request says piste data', () => {
+  assert.equal(PISTES_FAILED, 'Piste data unavailable, try again');
+  assert.equal(MAP_FAILED, 'Map data unavailable, try again');
+  assert.equal(statusText({ status: 'ok' }, { status: 'error' }), MAP_FAILED);
+  assert.equal(statusText({ status: 'loading' }, { status: 'error' }), MAP_FAILED);
+  assert.equal(statusText({ status: 'error' }, { status: 'ok' }), PISTES_FAILED);
+  assert.equal(statusText({ status: 'error' }, { status: 'error' }), PISTES_FAILED);
+  assert.equal(statusText({ status: 'ok' }, { status: 'ok' }), 'Drawn');
+  assert.equal(statusText({ status: 'queued' }, { status: 'ok' }), 'Waiting…');
+  assert.equal(statusText({ status: 'loading' }, undefined), 'Loading…');
+});
+
+test('a search with no match says so; an empty one says nothing', () => {
+  assert.equal(NO_RESULTS, 'No resorts found');
+  assert.equal(resultsNote('qqqxx', []), NO_RESULTS);
+  assert.equal(resultsNote('zer', [ZERMATT]), '');
+  assert.equal(resultsNote('', []), '');
+  assert.equal(resultsNote('   ', []), '');
+});
+
+test('a download made while maps are loading says some are missing', () => {
+  assert.equal(LOADING_NOTE, 'Some maps were still loading, so they are missing from this file.');
+  const plan = planPoster(ALPS);
+  const st = s => ({ status: s });
+  const all = s => ({
+    pistes: new Map(ALPS.map(e => [e.id, st(s)])),
+    terrain: new Map([...plan.panels.map(p => [p.key, st(s)]), [plan.overview.key, st(s)]]),
+  });
+  const done = all('ok');
+  assert.equal(stillLoading({ plan, ...done }), false);
+  assert.equal(stillLoading({ plan, ...all('error') }), false, 'failures are shown with Retry, not as loading');
+  for (const s of ['queued', 'loading']) {
+    const p = all('ok'); p.pistes.set(COURCHEVEL.id, st(s));
+    assert.equal(stillLoading({ plan, ...p }), true, `pistes ${s}`);
+  }
+  const ov = all('ok'); ov.terrain.set(plan.overview.key, st('loading'));
+  assert.equal(stillLoading({ plan, ...ov }), true, 'the overview is in the poster');
+  assert.equal(stillLoading({ plan, ...ov, only: 0 }), false, 'a single map has no overview');
+  const t = all('ok'); t.terrain.set(plan.panels[2].key, st('queued'));
+  assert.equal(stillLoading({ plan, ...t, only: 0 }), false, 'only panel I is in the file');
+  assert.equal(stillLoading({ plan, ...t, only: 2 }), true);
+  const gone = all('ok'); gone.pistes.delete(ZERMATT.id);
+  assert.equal(stillLoading({ plan, ...gone }), true, 'not even queued yet');
 });
