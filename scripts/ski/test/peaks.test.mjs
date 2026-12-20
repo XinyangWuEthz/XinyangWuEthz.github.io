@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickPeaks, labelSide } from '../../../src/lib/atlas/labels.mjs';
+import { pickPeaks, labelSide, labelBox } from '../../../src/lib/atlas/labels.mjs';
 import { cacheCovers } from '../peaks.mjs';
 
 const frame = { w: 500, h: 400 };
@@ -84,4 +84,19 @@ test('placeLabels: a label may sit next to its own dot but not over another dot 
   assert.equal(placed[0].side, 'l');        // its right side is blocked by Saas-Fee's dot
   assert.equal(placed[1].side, 'r');
   assert.equal(placed[2].side, 'r');
+});
+
+test('labelBox for side t lies wholly above the mark', () => {
+  const m = { name: 'Dom', x: 100, y: 100 };
+  const b = labelBox(m, 0.5, 't');
+  assert.ok(b.y1 <= m.y && b.y0 < b.y1);
+  assert.ok(Math.abs((b.x0 + b.x1) / 2 - m.x) < 1e-9);
+});
+
+test('labelBox tl ends at the mark, tr starts at it', () => {
+  const m = { name: 'Dom', x: 100, y: 100 };
+  const l = labelBox(m, 0.5, 'tl'), r = labelBox(m, 0.5, 'tr');
+  assert.ok(l.x1 >= m.x && l.x1 <= m.x + 10 / 0.5 && l.x0 < m.x);
+  assert.ok(r.x0 <= m.x && r.x0 >= m.x - 10 / 0.5 && r.x1 > m.x);
+  assert.ok(l.y1 <= m.y && r.y1 <= m.y);
 });

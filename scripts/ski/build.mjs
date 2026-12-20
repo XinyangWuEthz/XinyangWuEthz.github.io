@@ -3,7 +3,7 @@
 //   node scripts/ski/build.mjs [--fit DIR] [--tiles DIR] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
-import { regions as REGIONS, OVERVIEW_CITIES, LOCATOR, DETAIL } from './config.mjs';
+import { regions as REGIONS, OVERVIEW_CITIES, LOCATOR, DETAIL, LABEL_SIDES } from './config.mjs';
 import { OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PANEL_FADE, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
@@ -17,7 +17,7 @@ import { elevationGrid, sampleGrid, landPath } from '../../src/lib/atlas/terrain
 import { ensureTiles, diskTiles, pngDataUrl } from './tiles.mjs';
 import { boundsOf, overviewFrame, placeNumerals, numeralBox } from '../../src/lib/atlas/overview.mjs';
 import { fetchOsmPeaks } from './peaks.mjs';
-import { pickPeaks, labelSide, placeLabels } from '../../src/lib/atlas/labels.mjs';
+import { pickPeaks, labelSide, labelBox, placeLabels } from '../../src/lib/atlas/labels.mjs';
 import { writeRidge } from './ridges.mjs';
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
@@ -149,6 +149,18 @@ for (const r of out) for (const p of r.panels) {
     ? pickPeaks(p.peakCandidates, p, { ...opts, max: 5, inset: 20, minSpacing: 0 })
     : pickPeaks(p.peakCandidates, p, opts);
   if (!p.peaks.length) console.warn(`summary: ${p.id} has no peak labels`);
+  // hand-set sides win over the generated ones (applied after picking, so which peaks are shown is unchanged)
+  const marks = [...p.peaks, ...p.resorts];
+  for (const m of marks) if (LABEL_SIDES[m.name]) m.side = LABEL_SIDES[m.name];
+  const dotR = 4 / PHONE_PX_PER_UNIT;
+  for (const m of marks) {
+    if (!LABEL_SIDES[m.name]) continue;
+    const b = labelBox(m, PHONE_PX_PER_UNIT, m.side);
+    const hit = o => o !== m && b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 && o.y0 < b.y1;
+    const other = marks.find(o => o !== m && (hit(labelBox(o, PHONE_PX_PER_UNIT, o.side))
+      || hit({ x0: o.x - dotR, x1: o.x + dotR, y0: o.y - dotR, y1: o.y + dotR })));
+    if (other) console.warn(`warn label ${m.name}: hand-set side ${m.side} collides`);
+  }
   delete p.peakCandidates; delete p.fixedPeaks;
 }
 // 4. overview of the whole Alps, plus a Europe locator showing where it sits
