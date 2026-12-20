@@ -40,7 +40,7 @@ test('the default title joins the picked names', () => {
 test('roman numerals up to nine', () =>
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(toRoman), ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX']));
 
-test('plan: overlapping picks share a numbered panel, terrain overview for the Alps', () => {
+test('plan: overlapping picks share a numbered panel, one band print per panel', () => {
   const plan = planPoster(ALPS);
   assert.deepEqual(plan.panels.map(p => p.numeral), ['I', 'II', 'III']);
   assert.deepEqual(plan.panels.map(p => p.entries.length), [1, 1, 2]);
@@ -51,17 +51,18 @@ test('plan: overlapping picks share a numbered panel, terrain overview for the A
     assert.deepEqual(p.frame, { w: p.box.w, e: p.box.e, s: p.box.s, n: p.box.n });
   }
   assert.equal(new Set(plan.panels.map(p => p.key)).size, 3);
-  assert.equal(plan.overview.mode, 'terrain');
-  assert.ok(Math.abs(Math.max(plan.overview.w, plan.overview.h) - 1000) <= 2);
+  assert.deepEqual(plan.band, { count: 3 });
+  assert.equal(plan.overview, undefined, 'no overview any more');
   assert.equal(plan.stats.resorts, 3, 'Courchevel lies inside Les Trois Vallées and is not counted twice');
 });
 
-test('plan: a pick far away turns the overview into a land outline; one pick has none', () => {
-  assert.equal(planPoster([...ALPS, NISEKO]).overview.mode, 'outline');
+test('plan: a far pick is one more print; one pick has a band of one; no picks no band', () => {
+  assert.deepEqual(planPoster([...ALPS, NISEKO]).band, { count: 4 });
   const one = planPoster([ZERMATT]);
-  assert.equal(one.overview, null);
+  assert.deepEqual(one.band, { count: 1 });
   assert.equal(one.panels.length, 1);
   assert.equal(planPoster([]).panels.length, 0);
+  assert.equal(planPoster([]).band, undefined);
 });
 
 test('panel sizes and piste lines match what renderMap (the worker) draws for the same frame', async () => {
@@ -88,11 +89,11 @@ test('the poster composes while data is missing: no terrain and no pistes yet', 
 test('a panel with terrain and pistes draws both; a failed neighbour does not stop it', () => {
   const plan = planPoster([ZERMATT, TROIS]);
   const [z, t] = plan.panels;
-  const terrain = new Map([[z.key, flat(z.w, z.h)], [plan.overview.key, flat(plan.overview.w, plan.overview.h)]]);
+  const terrain = new Map([[z.key, flat(z.w, z.h)]]);
   const inFrame = { name: 'Testhorn', alt: 3500, lon: 7.72, lat: 45.96 };
   const pistes = new Map([[ZERMATT.id, { ...fixture, peaks: [...fixture.peaks, inFrame] }]]);   // Les Trois Vallées failed: no entry
   const svg = posterSvg({ plan, terrain, pistes, title: 'Two', fonts });
-  assert.equal((svg.match(/M1 1L9 9/g) || []).length, 2, 'Zermatt terrain and the overview terrain');
+  assert.equal((svg.match(/M1 1L9 9/g) || []).length, 1, 'Zermatt terrain only');
   assert.match(svg, /stroke="#1237B0"/);
   assert.ok(svg.includes(t.name));
   // a peak inside the frame is labelled with its altitude; the fixture's Gornergrat lies north of the frame
@@ -117,13 +118,25 @@ test('the preview leaves the embedded fonts out (the page has them already)', ()
   assert.ok(svg.includes('Zermatt'));
 });
 
-test('one panel made of overlapping picks has no overview either', () => {
+test('one panel made of overlapping picks gets one print slot, and no overview', () => {
   const plan = planPoster([TROIS, COURCHEVEL]);
   assert.equal(plan.panels.length, 1);
   assert.equal(plan.stats.resorts, 1);
-  assert.equal(plan.overview, null);
+  assert.deepEqual(plan.band, { count: 1 });
   const svg = posterSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'x', fonts });
   assert.ok(!svg.includes('poster-ov'));
+});
+
+test('the poster draws a band numeral per panel, in panel order, before any print arrives', () => {
+  const plan = planPoster(ALPS);
+  const fondamento = svg => [...svg.matchAll(/<text ([^>]*font-family="Fondamento[^"]*"[^>]*)>([^<]*)<\/text>/g)]
+    .filter(m => !m[1].includes('stroke=')).map(m => m[2]);
+  const svg = posterSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'x', fonts });
+  // three caption numerals, then three band numerals (the band is drawn after the panels)
+  assert.deepEqual(fondamento(svg).sort(), ['I', 'I', 'II', 'II', 'III', 'III']);
+  assert.ok(!/<image [^>]*data:image\/png/.test(svg), 'no prints yet');
+  const one = posterSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'x', fonts, kind: 'maps', only: 1 });
+  assert.deepEqual(fondamento(one), ['II'], 'a single map has no band');
 });
 
 test('map labels use a short resort name; captions keep the full one', () => {
@@ -274,7 +287,7 @@ test('download notes say what the file is missing: still loading, failed, or bot
   const st = s => ({ status: s });
   const all = s => ({
     pistes: new Map(ALPS.map(e => [e.id, st(s)])),
-    terrain: new Map([...plan.panels.map(p => [p.key, st(s)]), [plan.overview.key, st(s)]]),
+    terrain: new Map(plan.panels.map(p => [p.key, st(s)])),
   });
   const notes = a => downloadNotes({ plan, ...a });
   assert.deepEqual(notes(all('ok')), []);
@@ -287,9 +300,8 @@ test('download notes say what the file is missing: still loading, failed, or bot
   assert.deepEqual(notes(pf), [FAILED_NOTE], 'a failed panel');
   pf.terrain.set(plan.panels[1].key, st('loading'));
   assert.deepEqual(notes(pf), [LOADING_NOTE, FAILED_NOTE], 'loading first, then failed');
-  const ov = all('ok'); ov.terrain.set(plan.overview.key, st('loading'));
-  assert.deepEqual(notes(ov), [LOADING_NOTE], 'the overview is in the poster');
-  assert.deepEqual(notes({ ...ov, only: 0 }), [], 'a single map has no overview');
+  const stale = all('ok'); stale.terrain.set('terrain:7,45,8,46', st('loading'));
+  assert.deepEqual(notes(stale), [], 'terrain for no panel (the old overview key) is not waited for');
   const t = all('ok'); t.terrain.set(plan.panels[2].key, st('queued'));
   assert.deepEqual(notes({ ...t, only: 0 }), [], 'only panel I is in the file');
   assert.deepEqual(notes({ ...t, only: 2 }), [LOADING_NOTE]);

@@ -24,16 +24,15 @@
 import { searchResorts } from '../search.mjs';
 import { overpass, ENDPOINTS } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
-import { groupPicks, posterStats, overviewMode, panelScale, overviewScale, outlineSvg } from '../poster.mjs';
-import { tilesFor, elevationGrid } from '../terrain.mjs';
+import { groupPicks, posterStats, panelScale } from '../poster.mjs';
+import { tilesFor } from '../terrain.mjs';
 import { makeProjection } from '../project.mjs';
 import { toPathD } from '../paths.mjs';
 import { linesSvg } from '../lines.mjs';
 import { pickPeaks } from '../labels.mjs';
-import { overviewFrame } from '../overview.mjs';
 import { layoutPoster, layoutMaps } from '../layout.mjs';
 import { composePoster, composeMaps } from '../compose.mjs';
-import { PANEL_FADE, OVERVIEW_FADE, OVERVIEW_PAD, PHONE_CONTOUR } from '../style.mjs';
+import { PANEL_FADE, PHONE_CONTOUR } from '../style.mjs';
 import { cached } from './cache.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
@@ -66,7 +65,7 @@ export function toRoman(n) {
   return s;
 }
 
-// ---- plan: panels and overview, sized exactly as renderMap / elevationGrid size them ----------------------
+// ---- plan: panels, sized exactly as renderMap / elevationGrid size them, and the ridge band ----------------
 const projFor = m => makeProjection({ lat: m.frame.n, lon: m.frame.w }, m.mPerUnit, m.refLat);
 
 /** Map size in units for a frame, as elevationGrid computes it (so w × h equal the worker's). */
@@ -77,7 +76,8 @@ export function sizeFor(frame, mPerUnit, refLat) {
 
 const frameKey = f => `${f.w},${f.s},${f.e},${f.n}`;
 
-/** Picks → numbered panels (overlapping picks share one), the overview (null for one pick) and the statistics. */
+/** Picks → numbered panels (overlapping picks share one), the ridge band (one print per panel; none without
+ *  panels) and the statistics. */
 export function planPoster(picks) {
   const panels = groupPicks(picks).map((g, i) => {
     const frame = { w: g.box.w, e: g.box.e, s: g.box.s, n: g.box.n }, refLat = frame.n;
@@ -88,16 +88,7 @@ export function planPoster(picks) {
       numeral: toRoman(i + 1), name: g.entries.map(e => e.name).join(' · '), country: [...new Set(g.entries.map(e => e.country).filter(Boolean))].join(' · '),
     };
   });
-  // option A: no overview for one panel, even when several overlapping picks make it up
-  const mode = panels.length > 1 ? overviewMode(picks) : 'none';
-  let overview = null;
-  if (mode !== 'none') {
-    const corners = picks.flatMap(e => [{ lon: e.box[0], lat: e.box[1] }, { lon: e.box[2], lat: e.box[3] }]);
-    const frame = overviewFrame(corners, OVERVIEW_PAD), refLat = (frame.n + frame.s) / 2;
-    const { mPerUnit, zoom, step } = overviewScale(frame);
-    overview = { mode, key: `${mode}:${frameKey(frame)}`, frame, mPerUnit, zoom, step, refLat, ...sizeFor(frame, mPerUnit, refLat) };
-  }
-  return { picks, panels, overview, stats: picks.length ? posterStats(picks) : null };
+  return { picks, panels, ...(panels.length ? { band: { count: panels.length } } : {}), stats: picks.length ? posterStats(picks) : null };
 }
 
 // ---- panel content -------------------------------------------------------------------------------------
@@ -171,30 +162,19 @@ function composePanels(plan, terrain, pistes, memo) {
   return panels;
 }
 
-function composeOverview(plan, terrain) {
-  const ov = plan.overview;
-  if (!ov) return undefined;
-  const proj = projFor(ov);
-  const dots = plan.panels.map(p => {
-    const [x, y] = proj.toXY((p.frame.w + p.frame.e) / 2, (p.frame.s + p.frame.n) / 2);
-    return { x, y, numeral: p.numeral };
-  });
-  const map = terrain.get(ov.key);   // absent while loading or failed: dots and numerals only
-  return { mode: ov.mode, w: ov.w, h: ov.h, dots, ...(map ? { [ov.mode === 'outline' ? 'outlineSvg' : 'terrainSvg']: map } : {}) };
-}
-
 /**
  * The poster (kind 'poster') or the maps alone (kind 'maps', all panels or panel `only`) as one SVG.
- * terrain: Map<panel or overview key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
+ * terrain: Map<panel key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
+ * The band gets one slot per panel, numeral only (prints come later).
  * memo (optional Map) keeps each panel's lines and marks between calls.
  */
 export function posterSvg({ plan, terrain, pistes, title, fonts, kind = 'poster', only, memo }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
-  const panels = composePanels(plan, terrain, pistes, memo), overview = composeOverview(plan, terrain);
+  const panels = composePanels(plan, terrain, pistes, memo);
   const boxes = panels.map(p => ({ w: p.w, h: p.h }));
-  const ovBox = overview && { mode: overview.mode, w: overview.w, h: overview.h };
-  if (kind === 'maps') return composeMaps({ layout: layoutMaps({ panels: boxes, overview: ovBox, only }), overview, panels, fonts });
-  return composePoster({ layout: layoutPoster({ panels: boxes, overview: ovBox }), title, stats: plan.stats, overview, panels, fonts });
+  const band = plan.panels.map(p => ({ numeral: p.numeral }));
+  if (kind === 'maps') return composeMaps({ layout: layoutMaps({ panels: boxes, band: plan.band, only }), band, panels, fonts });
+  return composePoster({ layout: layoutPoster({ panels: boxes, band: plan.band }), title, stats: plan.stats, band, panels, fonts });
 }
 
 /** PNG pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, scaled down to the
@@ -306,13 +286,11 @@ export function focusTarget({ buttonHadFocus, rowHasFocus, hasButtonNow }) {
 /** The note under the search box: NO_RESULTS when a query with letters or digits matched nothing. */
 export const resultsNote = (query, results) => (/[\p{L}\p{N}]/u.test(query ?? '') && !results.length ? NO_RESULTS : '');
 
-/** The download notes for the file being made (all panels and the overview, or panel `only`): what was still
- *  queued or loading, then what failed; empty when complete. pistes / terrain / ridges (optional):
- *  Map<resort id | panel or overview key, { status }>. */
+/** The download notes for the file being made (all panels, or panel `only`): what was still queued or loading,
+ *  then what failed; empty when complete. pistes / terrain / ridges (optional): Map<resort id | panel key, { status }>. */
 export function downloadNotes({ plan, pistes, terrain, ridges, only }) {
   const panels = only === undefined ? plan.panels : [plan.panels[only]];
-  const keys = [...panels.map(p => p.key), ...(only === undefined && plan.overview ? [plan.overview.key] : [])];
-  const jobs = [...panels.flatMap(p => p.entries.map(e => pistes.get(e.id))), ...keys.map(k => terrain.get(k)),
+  const jobs = [...panels.flatMap(p => p.entries.map(e => pistes.get(e.id))), ...panels.map(p => terrain.get(p.key)),
     ...(ridges ? panels.map(p => ridges.get(p.key)) : [])];
   const loading = jobs.some(s => !s || s.status === 'queued' || s.status === 'loading');
   const failed = jobs.some(s => s?.status === 'error');
@@ -331,16 +309,6 @@ function base64(bytes) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-
-// Terrarium tile at -100 m: the land outline treats missing low-zoom tiles as sea.
-let seaTile;
-const sea = () => {
-  if (!seaTile) {
-    seaTile = new Uint8ClampedArray(256 * 256 * 4);
-    for (let k = 0; k < seaTile.length; k += 4) seaTile.set([127, 156, 0, 255], k);
-  }
-  return seaTile;
-};
 
 // Sizes the composed SVG's root to the PNG so the browser rasterises the vectors at full resolution.
 const sizedSvg = (svg, w, h) => svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${w}" height="${h}"`);
@@ -367,7 +335,7 @@ export function start(doc = document) {
   const state = {
     index: [], picks: [], plan: planPoster([]), titleEdited: false, query: '', results: [], active: -1, busy: false,
     pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data?, abort? }
-    terrain: new Map(),   // panel / overview key → { status, svg? }
+    terrain: new Map(),   // panel key → { status, svg? }
   };
   const memo = new Map();
 
@@ -375,7 +343,7 @@ export function start(doc = document) {
   const pistesQueue = [], terrainQueue = [];
   let pistesBusy = false, terrainBusy = false;
   const isPicked = id => state.picks.some(p => p.id === id);
-  const neededKeys = () => new Set([...state.plan.panels.map(p => p.key), ...(state.plan.overview ? [state.plan.overview.key] : [])]);
+  const neededKeys = () => new Set(state.plan.panels.map(p => p.key));
 
   let preferredEndpoint = null; // the server that last answered: tried first next time
   async function loadPistes(entry, signal) {
@@ -422,16 +390,9 @@ export function start(doc = document) {
 
   async function drawTerrain(job) {
     const tiles = await fetchTiles(tilesFor(job.frame, job.zoom));
-    if (job.mode === 'outline') {
-      const grid = elevationGrid(job.frame, (tx, ty) => tiles.get(`${job.zoom}/${tx}/${ty}`) ?? sea(), job.zoom,
-        { mPerUnit: job.mPerUnit, refLat: job.refLat });
-      return outlineSvg(grid);
-    }
     // The Map is not used again, so its buffers can be transferred (detached) rather than copied.
     const list = [...tiles].map(([k, a]) => [k, a.buffer]);
-    const terrain = job.mode === 'terrain'
-      ? { step: job.step, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE }
-      : { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE };
+    const terrain = { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE };
     const r = await terrainJobs.run({ frame: job.frame, mPerUnit: job.mPerUnit, refLat: job.refLat, zoom: job.zoom, terrain, tiles: list },
       list.map(([, b]) => b));
     return r.terrainSvg;
@@ -475,8 +436,7 @@ export function start(doc = document) {
       state.pistes.set(entry.id, { status: 'queued' });
       pistesQueue.push(entry);
     }
-    const specs = [...state.plan.panels.map(p => ({ ...p, mode: 'panel' })), ...(state.plan.overview ? [state.plan.overview] : [])];
-    for (const spec of specs) if (!state.terrain.has(spec.key)) {
+    for (const spec of state.plan.panels) if (!state.terrain.has(spec.key)) {
       state.terrain.set(spec.key, { status: 'queued' });
       terrainQueue.push(spec);
     }
@@ -501,7 +461,7 @@ export function start(doc = document) {
     ui.preview.innerHTML = has ? previewSvg({ ...data(), title: currentTitle() }) : '';
   }
 
-  // ---- status lines: one per resort, plus the overview ----
+  // ---- status lines: one per resort ----
   // Rows are kept by key and updated in place, so a Retry button that stays keeps keyboard focus.
   const rows = new Map();
   function row(key, label) {
@@ -573,15 +533,6 @@ export function start(doc = document) {
           },
         });
       }
-    }
-    const ov = state.plan.overview;
-    if (ov) {
-      const t = state.terrain.get(ov.key);
-      const status = failed(t) ? 'error' : t?.status === 'ok' ? 'done' : t?.status === 'queued' ? 'waiting' : 'loading';
-      add(`overview:${ov.key}`, 'Overview', status, {
-        text: 'Overview map unavailable, try again',
-        run: () => { if (failed(state.terrain.get(ov.key))) state.terrain.delete(ov.key); ensureWork(); renderStatus(); },
-      });
     }
     for (const k of rows.keys()) if (!seen.has(k)) rows.delete(k);
     // replaceChildren moves existing nodes without re-creating them, but a focused node keeps focus only if it

@@ -26,19 +26,22 @@ const panel = (numeral, name, country, extra = {}) => ({
   ...extra,
 });
 const panels = [panel('I', 'Zermatt', 'Switzerland'), panel('II', 'Verbier', 'Switzerland'), panel('III', 'Méribel', 'France')];
-const overview = {
-  mode: 'terrain', terrainSvg: terrain, w: W, h: H,
-  dots: [{ x: 20, y: 20, numeral: 'I' }, { x: 50, y: 40, numeral: 'II' }, { x: 80, y: 60, numeral: 'III' }],
-};
+// One print per panel: the first drawn, the second still loading, the third failed (numerals only).
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const band = [
+  { numeral: 'I', png: PNG, w: 1600, h: 800, name: 'Matterhorn <Cervino> & Co', alt: 4478, peakX: 0.4 },
+  { numeral: 'II' },
+  { numeral: 'III' },
+];
 const stats = { resorts: 3, pisteKm: 1044, top: 3892 };
 const fonts = { plex: 'UExFWA==', plexExt: 'RVhU', fondamento: 'Rk9ORA==' };
 const title = 'Zermatt · Verbier · Méribel';
 const LEGEND = ['Easy', 'Intermediate', 'Advanced', 'Freeride or ungraded', 'Lift'];
 
 const poster = () => composePoster({
-  layout: layoutPoster({ panels, overview }), title, stats, overview, panels, fonts,
+  layout: layoutPoster({ panels, band: { count: 3 } }), title, stats, band, panels, fonts,
 });
-const maps = (only) => composeMaps({ layout: layoutMaps({ panels, overview, only }), overview, panels, fonts });
+const maps = (only) => composeMaps({ layout: layoutMaps({ panels, band: { count: 3 }, only }), band, panels, fonts });
 
 const text = svg => svg.replace(/&amp;/g, '&');
 const ids = svg => [...svg.matchAll(/\sid="([^"]*)"/g)].map(m => m[1]);
@@ -115,7 +118,7 @@ test('the poster names every resort, numeral, statistic, legend entry and the at
 test('Fondamento sets roman numerals and nothing else', () => {
   const svg = poster();
   const set = [...svg.matchAll(/<text [^>]*font-family="Fondamento[^"]*"[^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
-  assert.ok(set.length >= 6, 'panel and overview numerals');
+  assert.ok(set.length >= 6, 'panel and band numerals');
   for (const s of set) assert.match(s, /^[IVXLC]+$/);
 });
 
@@ -138,7 +141,7 @@ test('maps only: no title, statistics or legend, still attributed', () => {
 
 test('one map is drawn on its own page size; the poster and all maps on the poster page', () => {
   const root = svg => svg.match(/^<svg[^>]*>/)[0];
-  const one = layoutMaps({ panels, overview, only: 1 });
+  const one = layoutMaps({ panels, band: { count: 3 }, only: 1 });
   assert.notDeepEqual(one.page, { w: 1000, h: 1414.2 });
   const r = root(maps(1));
   assert.ok(r.includes(`viewBox="0 0 ${one.page.w} ${one.page.h}"`) && r.includes(`width="${one.page.w}" height="${one.page.h}"`), r);
@@ -149,6 +152,70 @@ test('one map is drawn on its own page size; the poster and all maps on the post
 test('the poster parses and renders as SVG', async () => {
   const { width, height } = await sharp(Buffer.from(poster()), { density: 24 }).png().toBuffer({ resolveWithObject: true }).then(r => r.info);
   assert.ok(width > 300 && height / width > 1.4 && height / width < 1.43, `${width}×${height}`);
+});
+
+// Fondamento texts (each band numeral also has a paper halo copy underneath).
+const fondamento = svg => [...svg.matchAll(/<text ([^>]*font-family="Fondamento[^"]*"[^>]*)>([^<]*)<\/text>/g)]
+  .filter(m => !m[1].includes('stroke=')).map(m => m[2]);
+
+test('the band: one <image> per drawn print, a numeral under every slot, missing prints keep the numeral', () => {
+  const l = layoutPoster({ panels, band: { count: 3 } });
+  const two = [band[0], band[1]];
+  const svg = composePoster({ layout: layoutPoster({ panels: panels.slice(0, 2), band: { count: 2 } }), title, stats, band: two, panels: panels.slice(0, 2), fonts });
+  // the panels' terrain carries its own (shade) images, base64 AAAA; the band's are the prints
+  const images = (svg.match(/<image [^>]*>/g) ?? []).filter(i => !i.includes('AAAA'));
+  assert.equal(images.length, 1, 'one png, one missing');
+  assert.ok(images[0].includes(`xlink:href="${PNG}"`), images[0]);
+  // two caption numerals and two band numerals
+  const set = fondamento(svg);
+  assert.deepEqual(set.filter(s => s === 'I').length, 2);
+  assert.deepEqual(set.filter(s => s === 'II').length, 2);
+  // the image fills its slot; the numeral sits under the slot centre
+  const s0 = layoutPoster({ panels: panels.slice(0, 2), band: { count: 2 } }).band.slots[0];
+  assert.ok(images[0].includes(`x="${s0.x}" y="${s0.y}" width="${s0.w}" height="${s0.h}"`), images[0]);
+  const num = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-family="Fondamento[^"]*"[^>]*text-anchor="middle"[^>]*>I<\/text>/g)];
+  assert.ok(num.some(m => Math.abs(+m[1] - (s0.x + s0.w / 2)) < 0.02 && +m[2] > s0.y + s0.h), 'numeral I under slot I');
+  assert.equal(l.band.slots.length, 3);
+});
+
+test('the band label reads "Name 4 478" with a thin space, escaped, above the summit, in the peak-label style', () => {
+  const svg = poster();
+  assert.ok(svg.includes('Matterhorn &lt;Cervino&gt; &amp; Co'), 'names are escaped');
+  assert.ok(!svg.includes('<Cervino>'));
+  const label = svg.match(/<text [^>]*fill="#1B1D21">Matterhorn[^]*?<\/text>/)?.[0];
+  assert.ok(label, 'inked label');
+  assert.match(label, /<tspan dx="[\d.]+" font-size="[\d.]+" font-weight="400" fill="#6e6f6b">4\u2009478<\/tspan>/);
+  assert.match(label, /font-weight="450"/);
+  const slot = layoutPoster({ panels, band: { count: 3 } }).band.slots[0];
+  const [, x, y] = label.match(/x="([\d.]+)" y="([\d.]+)"/);
+  assert.ok(Math.abs(+x - (slot.x + 0.4 * slot.w)) < 0.02, `label x ${x}`);
+  assert.ok(+y <= slot.y, 'label above the print');
+});
+
+test('band labels: height alone without a name, nothing without either, clamped inside the band', () => {
+  const l = layoutPoster({ panels, band: { count: 3 } });
+  const entries = [
+    { numeral: 'I', png: PNG, alt: 2971, peakX: 0.5 },
+    { numeral: 'II', png: PNG, peakX: 0.5 },
+    { numeral: 'III', png: PNG, name: 'Aiguille de la Grande Sassière Ouest', alt: 3747, peakX: 1 },
+  ];
+  const svg = composePoster({ layout: l, title, stats, band: entries, panels, fonts });
+  assert.match(svg, />2\u2009971<\/tspan><\/text>/, 'height alone');
+  assert.ok(!/>2\u2009971<\/tspan>[^<]*Aiguille/.test(svg));
+  const inked = [...svg.matchAll(/<text x="([\d.]+)" y="[\d.]+" font-size="([\d.]+)" font-weight="450" text-anchor="middle" fill="#1B1D21">([^<]*)<tspan[^>]*>([^<]*)<\/tspan>/g)];
+  assert.equal(inked.length, 2, 'two band labels (the second print has neither name nor height)');
+  const long = inked.find(m => m[3].startsWith('Aiguille') || m[3].includes('…'));
+  const size = +long[2], w = long[3].length * size * 0.56 + 0.3 * size + long[4].length * 0.85 * size * 0.56;
+  assert.ok(+long[1] + w / 2 <= l.band.x + l.band.w + 0.5, `label right edge ${+long[1] + w / 2} past the band`);
+  assert.ok(+long[1] - w / 2 >= l.band.x - 0.5);
+});
+
+test('the poster without a band draws no band: same structure as before', () => {
+  const svg = composePoster({ layout: layoutPoster({ panels }), title, stats, panels, fonts });
+  assert.equal((svg.match(/<image /g) ?? []).length, (poster().match(/<image /g) ?? []).length - 1, 'only the band image goes');
+  assert.deepEqual(fondamento(svg), ['I', 'II', 'III'], 'caption numerals only');
+  for (const p of panels) assert.ok(svg.includes(`>${p.name}<`));
+  assert.ok(!svg.includes('Matterhorn'));
 });
 
 test('posterFonts reads the three embedded font files', () => {
