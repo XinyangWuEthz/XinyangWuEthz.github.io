@@ -18,6 +18,7 @@
       disabled
     />
     <ul id="resort-results" role="listbox" aria-label="Matching resorts" hidden></ul>
+    <p id="resort-none" class="none" aria-live="polite"></p>
   </div>
   <p id="pick-note" class="note" aria-live="polite"></p>
   <ul id="picks" class="chips" aria-label="Picked resorts"></ul>
@@ -107,6 +108,24 @@
   #resort-results :global(.where) {
     font-size: 12px;
     color: #6e6f6b;
+  }
+  /* "No resorts found", where the list would open; empty (and not drawn) otherwise */
+  .none {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    font-size: 14px;
+    color: #6e6f6b;
+    background: #fbfaf7;
+    border: 1px solid #d0d0ca;
+    border-top: 0;
+  }
+  .none:empty {
+    display: none;
   }
   .note {
     min-height: 1.5em;

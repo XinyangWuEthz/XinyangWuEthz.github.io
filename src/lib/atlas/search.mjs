@@ -1,5 +1,8 @@
 // Resort search over resorts.json: accent- and case-insensitive prefix matching on name words.
-export const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+// Letters NFD leaves whole (no accent to strip), spelled the way people type them: Beitostølen, Großarl, Białka.
+const SPELL = { ø: 'o', æ: 'ae', œ: 'oe', ß: 'ss', ł: 'l', đ: 'd' };
+export const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()
+  .replace(/[øæœßłđ]/g, c => SPELL[c]);
 
 const words = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const hits = (token, ws) => ws.some(w => w.startsWith(token));

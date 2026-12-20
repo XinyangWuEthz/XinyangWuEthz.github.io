@@ -36,6 +36,9 @@ import { pngSize, maxPixels, rasterise } from './raster.mjs';
 export const MAX_PICKS = 9;
 export const LIMIT_NOTE = 'Up to nine resorts';
 export const PISTES_FAILED = 'Piste data unavailable, try again';
+export const MAP_FAILED = 'Map data unavailable, try again';
+export const NO_RESULTS = 'No resorts found';
+export const LOADING_NOTE = 'Some maps were still loading, so they are missing from this file.';
 const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
 const PNG_LONG = PNG.h;              // every PNG's long side; a single map's page has its own proportions
 
@@ -214,6 +217,25 @@ export function resortStatus(pistes, terrain) {
 }
 export const STATUS_TEXT = { done: 'Drawn', loading: 'Loading…', waiting: 'Waiting…' };
 
+/** The status line's text: a failed Overpass request is about piste data, a failed terrain job about map data. */
+export function statusText(pistes, terrain) {
+  const status = resortStatus(pistes, terrain);
+  if (status !== 'error') return STATUS_TEXT[status];
+  return pistes?.status === 'error' ? PISTES_FAILED : MAP_FAILED;
+}
+
+/** The note under the search box: NO_RESULTS when a query with letters or digits matched nothing. */
+export const resultsNote = (query, results) => (/[\p{L}\p{N}]/u.test(query ?? '') && !results.length ? NO_RESULTS : '');
+
+/** True when part of the file being made (all panels and the overview, or panel `only`) is still queued or
+ *  loading. pistes / terrain: Map<resort id | panel or overview key, { status }>; failures do not count. */
+export function stillLoading({ plan, pistes, terrain, only }) {
+  const panels = only === undefined ? plan.panels : [plan.panels[only]];
+  const keys = [...panels.map(p => p.key), ...(only === undefined && plan.overview ? [plan.overview.key] : [])];
+  const pending = s => !s || s.status === 'queued' || s.status === 'loading';
+  return panels.some(p => p.entries.some(e => pending(pistes.get(e.id)))) || keys.some(k => pending(terrain.get(k)));
+}
+
 // ---- browser -------------------------------------------------------------------------------------------
 const FONT_FILES = {
   plex: '/fonts/ibm-plex-sans-latin-wght-normal.woff2',
@@ -243,10 +265,10 @@ const sizedSvg = (svg, w, h) => svg.replace(/^(<svg[^>]*?) width="[^"]*" height=
 export function start(doc = document) {
   const $ = id => doc.getElementById(id);
   const ui = {
-    search: $('resort-search'), results: $('resort-results'), note: $('pick-note'), picks: $('picks'),
+    search: $('resort-search'), results: $('resort-results'), none: $('resort-none'), note: $('pick-note'), picks: $('picks'),
     title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
-    downloadNote: $('download-note'), phoneNote: $('phone-note'),
+    downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
   };
   const params = new URLSearchParams(location.search);
   const host = location.hostname;
@@ -258,7 +280,7 @@ export function start(doc = document) {
   if (LOCAL_HOSTS.has(host)) window.__skiPoster = dev;
 
   const state = {
-    index: [], picks: [], plan: planPoster([]), titleEdited: false, results: [], active: -1, busy: false,
+    index: [], picks: [], plan: planPoster([]), titleEdited: false, query: '', results: [], active: -1, busy: false,
     pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data? }
     terrain: new Map(),   // panel / overview key → { status, svg? }
   };
@@ -441,6 +463,7 @@ export function start(doc = document) {
         // a panel's terrain failure shows on each of its resorts, with the same note and retry
         const status = resortStatus(p, t);
         items.push(line(`${panel.numeral} · ${entry.name}`, status, {
+          text: statusText(p, t),
           run: () => {
             if (failed(state.pistes.get(entry.id))) state.pistes.delete(entry.id);
             if (failed(state.terrain.get(panel.key))) state.terrain.delete(panel.key);
@@ -509,6 +532,8 @@ export function start(doc = document) {
     }));
     ui.panel.value = options.some(([v]) => v === kept) ? kept : 'all';
     ui.panelField.hidden = doc.querySelector('input[name="dl-kind"]:checked')?.value !== 'maps';
+    // Illustrator and Inkscape ignore the embedded @font-face data, so SVG downloads say which fonts to install
+    ui.fontNote.hidden = doc.querySelector('input[name="dl-format"]:checked')?.value === 'png';
     ui.download.disabled = !state.picks.length || state.busy;
   }
 
@@ -518,6 +543,7 @@ export function start(doc = document) {
     if (picks === state.picks) return;
     state.picks = picks;
     ui.search.value = '';
+    state.query = '';
     state.results = [];
     renderResults();
     picksChanged();
@@ -544,6 +570,7 @@ export function start(doc = document) {
     }));
     const open = state.results.length > 0;
     ui.results.hidden = !open;
+    ui.none.textContent = resultsNote(state.query, state.results);   // a live region: read out when it changes
     ui.search.setAttribute('aria-expanded', String(open));
     if (state.active >= 0 && open) {
       ui.search.setAttribute('aria-activedescendant', `resort-option-${state.active}`);
@@ -552,7 +579,8 @@ export function start(doc = document) {
   }
 
   ui.search.addEventListener('input', () => {
-    state.results = searchResorts(state.index, ui.search.value);
+    state.query = ui.search.value;
+    state.results = searchResorts(state.index, state.query);
     state.active = state.results.length ? 0 : -1;
     renderResults();
   });
@@ -562,12 +590,13 @@ export function start(doc = document) {
     else if (e.key === 'ArrowUp' && n) { state.active = (state.active - 1 + n) % n; renderResults(true); e.preventDefault(); }
     else if (e.key === 'Enter') { e.preventDefault(); if (state.active >= 0 && n) pick(state.results[state.active]); }
     else if (e.key === 'Escape') {
-      if (n) { state.results = []; state.active = -1; renderResults(); } else ui.search.value = '';
+      if (n || state.query) { state.query = ''; state.results = []; state.active = -1; renderResults(); } else ui.search.value = '';
     }
   });
   ui.results.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the search box
   ui.search.addEventListener('blur', () => setTimeout(() => {
     if (doc.activeElement === ui.search) return;
+    state.query = '';
     state.results = [];
     state.active = -1;
     renderResults();
@@ -578,7 +607,7 @@ export function start(doc = document) {
     schedulePreview(300);
   });
 
-  for (const r of doc.querySelectorAll('input[name="dl-kind"]')) r.addEventListener('change', renderDownloads);
+  for (const r of doc.querySelectorAll('input[name="dl-kind"], input[name="dl-format"]')) r.addEventListener('change', renderDownloads);
 
   // ---- downloads ----
   let fontsPromise = null;
@@ -612,13 +641,15 @@ export function start(doc = document) {
       const i = d.plan.panels.findIndex(p => p.key === ui.panel.value);
       const only = kind === 'maps' && i >= 0 ? i : undefined;
       const svg = posterSvg({ ...d, title: currentTitle(), fonts, kind, only });
+      // the same moment as the snapshot: whatever had not arrived is not in the file
+      const missing = stillLoading({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, only });
       const name = kind === 'poster' ? 'ski-poster' : only === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[only].numeral}`;
       if (format === 'svg') save(new Blob([svg], { type: 'image/svg+xml' }), `${name}.svg`);
       else {
         const { width, height } = pngSizeFor(svg, maxPixels());
         save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
       }
-      ui.downloadNote.textContent = '';
+      ui.downloadNote.textContent = missing ? LOADING_NOTE : '';
     } catch (e) {
       console.error('ski poster: download', e);
       ui.downloadNote.textContent = 'The download could not be made, try again.';

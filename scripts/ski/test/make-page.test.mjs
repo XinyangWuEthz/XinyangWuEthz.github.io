@@ -27,10 +27,25 @@ test('it has the editable title, the preview and the downloads', () => {
   for (const label of ['Poster', 'Maps only', 'SVG', 'PNG']) assert.ok(text.includes(`>${label}<`), label);
 });
 
+test('an empty search result has a place to say so, read out when it changes', () => {
+  const none = html.match(/<p[^>]*id="resort-none"[^>]*>/)?.[0];
+  assert.ok(none, 'no-results note');
+  assert.match(none, /aria-live="polite"/);
+});
+
+test('it has a place for the download notes', () => assert.match(html, /<p[^>]*id="download-note"[^>]*aria-live="polite"/));
+
 test('downloads start disabled: nothing is composed without a resort', () => {
   const button = html.match(/<button[^>]*id="download"[^>]*>/)?.[0];
   assert.ok(button, 'download button');
   assert.match(button, /\sdisabled/);
+});
+
+test('for SVG it says how to keep the fonts in an editor', () => {
+  const note = html.match(/<p[^>]*id="font-note"[^>]*>[\s\S]*?<\/p>/)?.[0];
+  assert.ok(note, 'font note');
+  assert.doesNotMatch(note.match(/<p[^>]*>/)[0], /\shidden/, 'shown: SVG is the default format');
+  assert.ok(text.includes('In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.'));
 });
 
 test('it states what the map servers see', () =>

@@ -1,6 +1,7 @@
 ---
 // Download choices: Poster or Maps only (all panels or one), SVG or PNG. The button stays disabled
-// until at least one resort is picked (app.mjs never composes with zero picks).
+// until at least one resort is picked (app.mjs never composes with zero picks). The font note shows for SVG only:
+// editors ignore the embedded fonts.
 ---
 <section class="downloads" aria-label="Download">
   <fieldset>
@@ -20,6 +21,7 @@
   </fieldset>
   <button id="download" type="button" disabled>Download</button>
   <p id="download-note" class="note" aria-live="polite"></p>
+  <p id="font-note" class="small">In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.</p>
   <p id="phone-note" class="small" hidden>On a phone the PNG is smaller (about 16 megapixels). Download the SVG to print it large.</p>
 </section>
 
