@@ -31,7 +31,15 @@ test('an empty search result has a place to say so, read out when it changes', (
   const none = html.match(/<p[^>]*id="resort-none"[^>]*>/)?.[0];
   assert.ok(none, 'no-results note');
   assert.match(none, /aria-live="polite"/);
+  const sheets = [...html.matchAll(/href="(\/_astro\/[^"]+\.css)"/g)].map(m => read(`dist${m[1]}`));
+  const css = [...sheets, ...(html.match(/<style[\s\S]*?<\/style>/g) ?? [])].join('\n');
+  const rule = css.match(/\.none[^{]*:empty\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.ok(rule, 'the empty rule is found');
+  assert.doesNotMatch(rule, /display:\s*none/, 'stays in the accessibility tree while empty');
 });
+
+test('the status list announces changes politely', () =>
+  assert.match(html.match(/<ul[^>]*id="resort-status"[^>]*>/)?.[0] ?? '', /aria-live="polite"/));
 
 test('it has a place for the download notes', () => assert.match(html, /<p[^>]*id="download-note"[^>]*aria-live="polite"/));
 

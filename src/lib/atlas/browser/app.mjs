@@ -44,6 +44,7 @@ export const PISTES_FAILED = 'Piste data unavailable, try again';
 export const MAP_FAILED = 'Map data unavailable, try again';
 export const NO_RESULTS = 'No resorts found';
 export const LOADING_NOTE = 'Some maps were still loading, so they are missing from this file.';
+export const FAILED_NOTE = 'Some maps could not be drawn, so they are missing from this file.';
 export const WORKER_TIMEOUT_MS = 90_000;           // a terrain job with no answer fails after this
 const PISTE_MAX_AGE_MS = 30 * 864e5;                // Overpass answers are refetched after 30 days
 const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
@@ -84,7 +85,7 @@ export function planPoster(picks) {
     return {
       key: `panel:${frameKey(frame)}`, entries: g.entries, box: g.box, frame, mPerUnit, zoom, step, refLat,
       ...sizeFor(frame, mPerUnit, refLat),
-      numeral: toRoman(i + 1), name: g.entries.map(e => e.name).join(' · '), country: g.entries[0].country,
+      numeral: toRoman(i + 1), name: g.entries.map(e => e.name).join(' · '), country: [...new Set(g.entries.map(e => e.country).filter(Boolean))].join(' · '),
     };
   });
   // option A: no overview for one panel, even when several overlapping picks make it up
@@ -278,11 +279,12 @@ export function workerClient(create, { timeoutMs = WORKER_TIMEOUT_MS } = {}) {
   };
 }
 
-/** One status line: 'error', 'done' (pistes and terrain drawn), 'loading' (a request in flight) or 'waiting' (queued). */
+/** One status line: 'error', 'done' (pistes and terrain drawn), 'loading' (a step in flight) or 'waiting' (a step queued, none in flight). */
 export function resortStatus(pistes, terrain) {
   if (pistes?.status === 'error' || terrain?.status === 'error') return 'error';
   if (pistes?.status === 'ok' && terrain?.status === 'ok') return 'done';
-  return pistes?.status === 'queued' ? 'waiting' : 'loading';
+  if (pistes?.status === 'loading' || terrain?.status === 'loading') return 'loading';
+  return pistes?.status === 'queued' || terrain?.status === 'queued' ? 'waiting' : 'loading';
 }
 export const STATUS_TEXT = { done: 'Drawn', loading: 'Loading…', waiting: 'Waiting…' };
 
@@ -296,13 +298,17 @@ export function statusText(pistes, terrain) {
 /** The note under the search box: NO_RESULTS when a query with letters or digits matched nothing. */
 export const resultsNote = (query, results) => (/[\p{L}\p{N}]/u.test(query ?? '') && !results.length ? NO_RESULTS : '');
 
-/** True when part of the file being made (all panels and the overview, or panel `only`) is still queued or
- *  loading. pistes / terrain: Map<resort id | panel or overview key, { status }>; failures do not count. */
-export function stillLoading({ plan, pistes, terrain, only }) {
+/** The download notes for the file being made (all panels and the overview, or panel `only`): what was still
+ *  queued or loading, then what failed; empty when complete. pistes / terrain / ridges (optional):
+ *  Map<resort id | panel or overview key, { status }>. */
+export function downloadNotes({ plan, pistes, terrain, ridges, only }) {
   const panels = only === undefined ? plan.panels : [plan.panels[only]];
   const keys = [...panels.map(p => p.key), ...(only === undefined && plan.overview ? [plan.overview.key] : [])];
-  const pending = s => !s || s.status === 'queued' || s.status === 'loading';
-  return panels.some(p => p.entries.some(e => pending(pistes.get(e.id)))) || keys.some(k => pending(terrain.get(k)));
+  const jobs = [...panels.flatMap(p => p.entries.map(e => pistes.get(e.id))), ...keys.map(k => terrain.get(k)),
+    ...(ridges ? panels.map(p => ridges.get(p.key)) : [])];
+  const loading = jobs.some(s => !s || s.status === 'queued' || s.status === 'loading');
+  const failed = jobs.some(s => s?.status === 'error');
+  return [...(loading ? [LOADING_NOTE] : []), ...(failed ? [FAILED_NOTE] : [])];
 }
 
 // ---- browser -------------------------------------------------------------------------------------------
@@ -488,36 +494,56 @@ export function start(doc = document) {
   }
 
   // ---- status lines: one per resort, plus the overview ----
-  function line(label, status, onRetry) {
-    const li = doc.createElement('li');
-    const name = doc.createElement('span');
-    name.className = 'who';
-    name.textContent = label;
-    const text = doc.createElement('span');
-    text.className = `state ${status}`;
-    text.textContent = status === 'error' ? (onRetry.text ?? PISTES_FAILED) : STATUS_TEXT[status];
-    li.append(name, text);
-    if (status === 'error') {
-      const b = doc.createElement('button');
-      b.type = 'button';
-      b.className = 'retry';
-      b.textContent = 'Retry';
-      b.setAttribute('aria-label', `Retry ${label}`);
-      b.addEventListener('click', onRetry.run);
-      li.append(b);
+  // Rows are kept by key and updated in place, so a Retry button that stays keeps keyboard focus.
+  const rows = new Map();
+  function row(key, label) {
+    let r = rows.get(key);
+    if (!r) {
+      const li = doc.createElement('li');
+      const name = doc.createElement('span');
+      name.className = 'who';
+      const text = doc.createElement('span');
+      li.append(name, text);
+      r = { li, name, text, button: null, run: null };
+      rows.set(key, r);
     }
-    return li;
+    if (r.name.textContent !== label) r.name.textContent = label;
+    return r;
+  }
+  function updateRow(key, label, status, onRetry) {
+    const r = row(key, label);
+    const className = `state ${status}`;
+    const text = status === 'error' ? (onRetry.text ?? PISTES_FAILED) : STATUS_TEXT[status];
+    if (r.text.className !== className) r.text.className = className;
+    if (r.text.textContent !== text) r.text.textContent = text;
+    r.run = onRetry.run;
+    if (status === 'error') {
+      if (!r.button) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'retry';
+        b.textContent = 'Retry';
+        b.addEventListener('click', () => r.run());
+        r.button = b;
+        r.li.append(b);
+      }
+      r.button.setAttribute('aria-label', `Retry ${label}`);
+    } else if (r.button) {
+      r.button.remove();
+      r.button = null;
+    }
+    return r.li;
   }
   const failed = s => s?.status === 'error';
   function renderStatus() {
-    const items = [];
+    const items = [], seen = new Set();
+    const add = (key, ...args) => { seen.add(key); items.push(updateRow(key, ...args)); };
     for (const panel of state.plan.panels) {
       const t = state.terrain.get(panel.key);
       for (const entry of panel.entries) {
         const p = state.pistes.get(entry.id);
         // a panel's terrain failure shows on each of its resorts, with the same note and retry
-        const status = resortStatus(p, t);
-        items.push(line(`${panel.numeral} · ${entry.name}`, status, {
+        add(`${panel.key}|${entry.id}`, `${panel.numeral} · ${entry.name}`, resortStatus(p, t), {
           text: statusText(p, t),
           run: () => {
             if (failed(state.pistes.get(entry.id))) state.pistes.delete(entry.id);
@@ -525,19 +551,23 @@ export function start(doc = document) {
             ensureWork();
             renderStatus();
           },
-        }));
+        });
       }
     }
     const ov = state.plan.overview;
     if (ov) {
       const t = state.terrain.get(ov.key);
       const status = failed(t) ? 'error' : t?.status === 'ok' ? 'done' : t?.status === 'queued' ? 'waiting' : 'loading';
-      items.push(line('Overview', status, {
+      add(`overview:${ov.key}`, 'Overview', status, {
         text: 'Overview map unavailable, try again',
         run: () => { if (failed(state.terrain.get(ov.key))) state.terrain.delete(ov.key); ensureWork(); renderStatus(); },
-      }));
+      });
     }
-    ui.status.replaceChildren(...items);
+    for (const k of rows.keys()) if (!seen.has(k)) rows.delete(k);
+    // replaceChildren moves existing nodes without re-creating them, but a focused node keeps focus only if it
+    // stays attached; only touch the list when the row order or membership changed
+    const now = [...ui.status.children];
+    if (now.length !== items.length || items.some((li, i) => li !== now[i])) ui.status.replaceChildren(...items);
   }
 
   // ---- picks, chips, title, downloads ----
@@ -697,14 +727,14 @@ export function start(doc = document) {
       const only = kind === 'maps' && i >= 0 ? i : undefined;
       const svg = posterSvg({ ...d, title: currentTitle(), fonts, kind, only });
       // the same moment as the snapshot: whatever had not arrived is not in the file
-      const missing = stillLoading({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, only });
+      const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges, only });
       const name = kind === 'poster' ? 'ski-poster' : only === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[only].numeral}`;
       if (format === 'svg') save(new Blob([svg], { type: 'image/svg+xml' }), `${name}.svg`);
       else {
         const { width, height } = pngSizeFor(svg, maxPixels());
         save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
       }
-      ui.downloadNote.textContent = missing ? LOADING_NOTE : '';
+      ui.downloadNote.textContent = notes.join(' ');
     } catch (e) {
       console.error('ski poster: download', e);
       ui.downloadNote.textContent = 'The download could not be made, try again.';
