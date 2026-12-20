@@ -10,7 +10,7 @@ self.onmessage = async ({ data: { id, frame, mPerUnit, refLat, zoom, terrain, ti
   try {
     const byKey = new Map(tiles.map(([k, buf]) => [k, new Uint8ClampedArray(buf)]));
     const r = await renderMap({
-      frame, mPerUnit, refLat, zoom, terrain, encodePng: browserPng,
+      frame, mPerUnit, refLat, zoom, terrain, phone: false, encodePng: browserPng,
       getTile: (tx, ty) => byKey.get(`${zoom}/${tx}/${ty}`) ?? null,
     });
     self.postMessage({ id, w: r.w, h: r.h, terrainSvg: r.terrainSvg });

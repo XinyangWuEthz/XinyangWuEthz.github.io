@@ -44,3 +44,10 @@ test('renderMap works with no line sets and a plain string encoder', async () =>
   assert.match(map.terrainSvg, /<path d="M/);
   assert.ok(!map.linesSvg.includes('<path'));
 });
+
+test('renderMap with phone: false skips the phone terrain and leaves the rest unchanged', async () => {
+  const args = { frame, getTile, encodePng: () => 'data:image/png;base64,eA==', terrain };
+  const both = await renderMap(args), desktopOnly = await renderMap({ ...args, phone: false });
+  assert.equal(desktopOnly.terrainPhoneSvg, null);
+  assert.equal(desktopOnly.terrainSvg, both.terrainSvg);
+});
