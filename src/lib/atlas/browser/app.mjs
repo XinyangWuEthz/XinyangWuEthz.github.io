@@ -325,6 +325,9 @@ export function mountainsStatus(plan, ridges) {
   return jobs.every(j => j?.status === 'ok') ? 'done' : 'waiting';
 }
 
+// Two chooseSummit results that draw the same print: the same rule and the same point (rule 3 finds its own).
+const sameSummit = (a, b) => a.source === b.source && JSON.stringify(summitOf(a)) === JSON.stringify(summitOf(b));
+
 // A panel's piste results: settled once every pick's request has ended (ok or failed); the ok ones' peaks merged.
 function panelPistes(panel, pistes) {
   const jobs = panel.entries.map(e => pistes.get(e.id));
@@ -372,8 +375,10 @@ function abortable(p, signal) {
  *
  * plan() / pistes(): the app's current plan and piste jobs. fetchTiles(list) → Map<'z/x/y', bytes>;
  * run(msg, transfer) → the worker's answer (rejects with its error); cancel() stops the job run is waiting for.
- * onChange() after every state change. jobs: Map<ridge key, { status, print?, fallback? }>, where fallback marks a
- * rule 3 print chosen because the pistes had failed: it is drawn again once they all succeed.
+ * onChange() after every state change. jobs: Map<ridge key, { status, print?, choice?, fallback? }>, where choice is
+ * the chooseSummit result drawn and fallback marks one made while some of the panel's pistes had failed. Once they
+ * all succeed the summit is chosen again: the same one (or rule 3 again) only takes the new name and height, in
+ * place; a different one (say terrain → peak) is drawn again.
  *
  * A print is two PNGs: the ink (png) and the paper laid under it (paper, the silhouette in the paper colour), so a
  * nearer mountain hides the one behind it. Each print that lands also gets object URLs (href, paperHref) for the
@@ -388,7 +393,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
   async function draw(panel, job, signal) {
     const pp = panelPistes(panel, pistes());
     const choice = chooseSummit({ box: panel.box, peaks: pp.peaks });
-    job.fallback = choice.source === 'terrain' && pp.failed;
+    Object.assign(job, { choice, fallback: pp.failed });
     const work = async (msg, tiles) => {
       const { list, transfer } = tilePairs(await abortable(fetchTiles(tiles), signal));
       job.inWorker = true;
@@ -404,18 +409,28 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
     return { png: r.png, paper: r.paper, name: r.name, alt: r.alt, elevation: r.elevation, peakX: r.peakX };
   }
 
-  // A rule 3 print made because the pistes had failed is queued again once they all succeed (the old print
-  // stays on the poster until the new one lands).
+  // A print made while some pistes had failed, once they all succeed: chooseSummit again over the merged peaks.
+  // The same summit keeps its print and takes the new label in place; a different one is queued again (the old
+  // print stays on the poster until the new one lands). → whether a print's label changed.
   function requeue() {
+    let relabelled = false;
     for (const p of plan().panels) {
-      const k = ridgeKey(p), j = jobs.get(k);
-      if (j?.fallback && (j.status === 'ok' || j.status === 'error') && panelPistes(p, pistes()).allOk) jobs.set(k, { status: 'queued', print: j.print });
+      const k = ridgeKey(p), j = jobs.get(k), pp = panelPistes(p, pistes());
+      if (!j?.fallback || (j.status !== 'ok' && j.status !== 'error') || !pp.allOk) continue;
+      const choice = chooseSummit({ box: p.box, peaks: pp.peaks });
+      if (!sameSummit(choice, j.choice)) { jobs.set(k, { status: 'queued', print: j.print }); continue; }
+      Object.assign(j, { choice, fallback: false });
+      if (j.status === 'ok') {
+        j.print = { ...j.print, name: choice.name ?? null, alt: choice.alt ?? j.print.elevation };
+        relabelled = true;
+      }
     }
+    return relabelled;
   }
   const next = () => plan().panels.find(p => jobs.get(ridgeKey(p))?.status === 'queued' && panelPistes(p, pistes()).settled);
 
   async function pump() {
-    requeue();
+    if (requeue()) onChange();
     if (busy) return;
     busy = true;
     try {
