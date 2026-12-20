@@ -91,18 +91,29 @@ export function layoutPoster({ panels, overview }) {
   return { ...out, cells, legend, attribution };
 }
 
-// Maps-only page: same page size, no title/statistics/legend. Without `only` one attribution line sits at
-// the bottom margin; with `only` the overview is dropped, that one panel gets the whole content area and its
-// attribution line (full content width) sits directly under the map.
+// One map on its own page: the map as large as it would be on the poster page's content area (aspect kept),
+// its caption above and its attribution line (at least ATTRIBUTION_MIN_W wide) directly under it, and the page
+// cut to that block plus the margins. A wide map gets a landscape page instead of a mostly blank portrait one.
+function singleMap(p, index) {
+  const s = Math.min((PAGE.w - 2 * MARGIN) / p.w, (PAGE.h - 2 * MARGIN - CAPTION_H - ATTRIBUTION_H) / p.h);
+  const mw = p.w * s, mh = p.h * s, cw = Math.max(mw, ATTRIBUTION_MIN_W);
+  const map = box(MARGIN + (cw - mw) / 2, MARGIN + CAPTION_H, mw, mh);
+  const attribution = box(MARGIN, map.y + map.h, cw, ATTRIBUTION_H);
+  const cell = { index, ...box(MARGIN, MARGIN, cw, CAPTION_H + map.h + ATTRIBUTION_H), map, attribution };
+  return { page: { w: r2(cw + 2 * MARGIN), h: r2(attribution.y + attribution.h + MARGIN) }, cells: [cell] };
+}
+
+// Maps-only page: no title/statistics/legend. Without `only` the poster's page size, with one attribution line
+// at the bottom margin; with `only` the overview is dropped and that one panel gets a page of its own size
+// (singleMap).
 export function layoutMaps({ panels, overview, only }) {
-  const single = only !== undefined && only !== null, contentW = PAGE.w - 2 * MARGIN;
-  const use = single ? [panels[only]] : panels, indices = single ? [only] : panels.map((_, i) => i);
-  const attribution = single ? undefined : box(MARGIN, PAGE.h - MARGIN - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
-  const bottom = single ? PAGE.h - MARGIN : attribution.y - BLOCK_GAP;
-  const { cells, overview: ob } = arrange(use, indices, single ? undefined : overview, MARGIN, bottom, single ? ATTRIBUTION_H : 0);
+  if (only !== undefined && only !== null) return singleMap(panels[only], only);
+  const contentW = PAGE.w - 2 * MARGIN;
+  const attribution = box(MARGIN, PAGE.h - MARGIN - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
+  const { cells, overview: ob } = arrange(panels, panels.map((_, i) => i), overview, MARGIN, attribution.y - BLOCK_GAP, 0);
   const out = { page: { ...PAGE } };
   if (ob) out.overview = ob;
   out.cells = cells;
-  if (attribution) out.attribution = attribution;
+  out.attribution = attribution;
   return out;
 }
