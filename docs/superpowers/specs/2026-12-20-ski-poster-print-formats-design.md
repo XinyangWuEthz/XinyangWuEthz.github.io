@@ -160,3 +160,15 @@ Later, not planned: visitors' own GPS tracks (GPX/FIT drawn in the browser).
 
 - Exact labels and grouping in the Paper select, and where the orientation control sits.
 - JPEG encoding path (canvas `toBlob('image/jpeg')` on the main thread is fine).
+
+## Addendum (built 2026-12-20)
+
+- Phone note: it says "On a phone the PNG and PDF are smaller (about 16 megapixels). Download the SVG to print it
+  large." The PDF is rasterised too, so it has the same pixel cap as the PNG.
+- `ridgeScales` takes the page: `ridgeScales(plan, layout, page, fileDpi)`.
+- Nine square panels on A2 landscape keep three columns (the existing rule picks 3 × 3 there). Four columns win
+  for narrower panels, e.g. eight 0.6 panels give 4 + 4.
+- The download snapshots its kind, format, sheet and map at the click. It finds the chosen map again by key after
+  sharpening. If that map was removed meanwhile, the download ends with the existing "could not be made" note.
+- Browser check: real Alpine resorts fit at 200 units or more even with eight or nine panels on 11 × 14 in landscape, so
+  the portrait hint is rare in practice. Its logic is pinned by unit tests.

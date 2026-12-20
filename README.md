@@ -71,7 +71,7 @@ The site build reads the generated files. Peak heights compare daily distance, d
 
 ## Ski Poster Tool
 
-`/ski/make/` lets a visitor pick resorts and download a poster as SVG or PNG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `https://tiles.openskimap.org/geojson/ski_areas.geojson` (OpenSkiMap) to `data-raw/ski/openskimap/ski_areas.geojson`, then run:
+`/ski/make/` lets a visitor pick resorts and download a poster as PDF (the default), PNG or SVG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `https://tiles.openskimap.org/geojson/ski_areas.geojson` (OpenSkiMap) to `data-raw/ski/openskimap/ski_areas.geojson`, then run:
 
 ```bash
 npm run ski:resorts -- --in data-raw/ski/openskimap/ski_areas.geojson --out public/ski/make/resorts.json --date YYYY-MM-DD
@@ -82,3 +82,5 @@ Use the download date for `--date`. Commit the updated `public/ski/make/resorts.
 Data credits come from the `ATTRIBUTION` constant in `src/lib/atlas/compose.mjs`, which is also printed on the posters: "© OpenStreetMap contributors (ODbL) · OpenSkiMap · Contours and mountain relief from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using Copernicus data) and other public sources". Piste and lift data comes from OpenStreetMap via Overpass.
 
 The poster's top band draws an engraved mountain per map panel from real terrain. The page tries these Overpass servers in order and falls back between them: overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems.
+
+Paper sizes are listed in `src/lib/atlas/paper.mjs`: A4 to A1, 30 × 40 to 60 × 80 cm, and 11 × 14 to 24 × 36 in, each portrait or landscape. The layout is drawn for the chosen sheet, whose short side is always 1000 units. PNG and PDF aim for 300 dpi, capped at 36 megapixels on desktop and 16 on phones. Under the Download button a line gives the pixels and dpi the file will have. The PDF is one page at the sheet's size, holding the rasterised poster as a JPEG (`src/lib/atlas/pdf.mjs`, no dependency). The SVG states its size in millimetres. For downloads, mountain prints are engraved again at up to 4× so they reach 200 dpi on the chosen sheet.
