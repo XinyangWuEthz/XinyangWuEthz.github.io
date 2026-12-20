@@ -11,11 +11,16 @@
 // or retried pick never overwrites newer data. The preview recomposes (debounced) whenever picks, title
 // or data change. A failure affects only its panel: the poster composes without it.
 //
-// Dev hook, honoured only when the page itself runs on localhost / 127.0.0.1 / [::1] (devEndpoint): `?endpoint=<url>`
-// sends every Overpass request to <url> (e.g. `?endpoint=/no-such-path` for a 404) and skips the Overpass cache, to
-// force "Piste data unavailable". On those hosts `window.__skiPoster.endpoint` can be changed from the console (set
-// it to null for the real server) before pressing Retry. On any other host both are ignored, so a crafted link
-// cannot send visitors' picks elsewhere.
+// Every request ends: tiles abort after 30 s (tiles.mjs), Overpass attempts after 30 s each (overpass.mjs), a
+// worker job with no answer after 90 s (the worker is restarted). Removing a pick aborts its Overpass request,
+// so the queue moves on; the aborted result is dropped, not shown. Overpass answers are cached for 30 days.
+//
+// Dev hook, honoured only when the page itself runs on localhost / 127.0.0.1 / [::1] (devEndpoints):
+// `?endpoints=<url>,<url>` sets the Overpass servers tried in turn (`?endpoint=<url>` is a list of one, e.g.
+// `?endpoint=/no-such-path` for a 404) and skips the Overpass cache, to force "Piste data unavailable". On those hosts
+// `window.__skiPoster.endpoints` (an array or "a,b"; `.endpoint` sets one) can be changed from the console (set it to
+// null for the real servers) before pressing Retry. On any other host both are ignored, so a crafted link cannot send
+// visitors' picks elsewhere.
 import { searchResorts } from '../search.mjs';
 import { overpass } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
@@ -39,6 +44,8 @@ export const PISTES_FAILED = 'Piste data unavailable, try again';
 export const MAP_FAILED = 'Map data unavailable, try again';
 export const NO_RESULTS = 'No resorts found';
 export const LOADING_NOTE = 'Some maps were still loading, so they are missing from this file.';
+export const WORKER_TIMEOUT_MS = 90_000;           // a terrain job with no answer fails after this
+const PISTE_MAX_AGE_MS = 30 * 864e5;                // Overpass answers are refetched after 30 days
 const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
 const PNG_LONG = PNG.h;              // every PNG's long side; a single map's page has its own proportions
 
@@ -202,11 +209,67 @@ export function previewSvg(args) {
   return posterSvg({ ...args, fonts: { plex: '', plexExt: '', fondamento: '' } }).replace(/<style>[\s\S]*?<\/style>/, '');
 }
 
-/** The Overpass endpoint override for the dev hook: `value` on a local host, otherwise null. On a local host an
- *  absolute URL on another origin is honoured too (only the developer's own machine runs the page there). */
+/** The Overpass endpoint list for the dev hook: on a local host, `value` ("a,b" or an array of URLs) as a
+ *  non-empty array, otherwise null. On a local host absolute URLs on other origins are honoured too (only the
+ *  developer's own machine runs the page there). */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-export function devEndpoint(hostname, value) {
-  return LOCAL_HOSTS.has(hostname) && value ? value : null;
+export function devEndpoints(hostname, value) {
+  if (!LOCAL_HOSTS.has(hostname) || !value) return null;
+  const list = (Array.isArray(value) ? value : String(value).split(','))
+    .filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean);
+  return list.length ? list : null;
+}
+
+/**
+ * Runs jobs in a lazily created worker: run(msg, transfer) posts { id, ...msg } and resolves with the answer
+ * ({ id, ... }) or rejects with its { error }. A job with no answer after timeoutMs, or a worker error, rejects
+ * every pending job and terminates the worker; the next run creates a new one. Answers from a terminated
+ * worker are ignored. create() returns a Worker (or anything with postMessage / terminate / onmessage / onerror).
+ */
+export function workerClient(create, { timeoutMs = WORKER_TIMEOUT_MS } = {}) {
+  let worker = null, nextId = 1;
+  const pending = new Map();   // id → { resolve, reject, timer }
+  const reset = error => {
+    const w = worker;
+    worker = null;
+    const jobs = [...pending.values()];
+    pending.clear();
+    for (const p of jobs) { clearTimeout(p.timer); p.reject(error); }
+    w?.terminate();
+  };
+  const current = () => {
+    if (worker) return worker;
+    const w = create();
+    w.onmessage = ({ data }) => {
+      if (w !== worker) return;   // a worker already replaced
+      const p = pending.get(data?.id);
+      if (!p) return;             // an answer nobody waits for any more
+      pending.delete(data.id);
+      clearTimeout(p.timer);
+      if (data.error) p.reject(new Error(data.error)); else p.resolve(data);
+    };
+    w.onerror = e => {
+      e?.preventDefault?.();
+      if (w === worker) reset(new Error(e?.message || 'terrain worker failed'));
+    };
+    return (worker = w);
+  };
+  return {
+    run: (msg, transfer) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        if (pending.has(id)) reset(new Error(`terrain worker: timed out after ${timeoutMs / 1000} s`));
+      }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      try { current().postMessage({ id, ...msg }, transfer); } catch (e) {
+        pending.delete(id);
+        clearTimeout(timer);
+        reject(e);
+      }
+    }),
+    get pending() { return pending.size; },
+    terminate: () => reset(new Error('terrain worker stopped')),
+  };
 }
 
 /** One status line: 'error', 'done' (pistes and terrain drawn), 'loading' (a request in flight) or 'waiting' (queued). */
@@ -272,16 +335,18 @@ export function start(doc = document) {
   };
   const params = new URLSearchParams(location.search);
   const host = location.hostname;
-  let override = devEndpoint(host, params.get('endpoint'));
+  let override = devEndpoints(host, params.get('endpoints')) ?? devEndpoints(host, [params.get('endpoint')]);
   const dev = {
-    get endpoint() { return override; },
-    set endpoint(v) { override = devEndpoint(host, v); },
+    get endpoints() { return override; },
+    set endpoints(v) { override = devEndpoints(host, v); },
+    get endpoint() { return override?.[0] ?? null; },
+    set endpoint(v) { override = devEndpoints(host, [v]); },
   };
   if (LOCAL_HOSTS.has(host)) window.__skiPoster = dev;
 
   const state = {
     index: [], picks: [], plan: planPoster([]), titleEdited: false, query: '', results: [], active: -1, busy: false,
-    pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data? }
+    pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data?, abort? }
     terrain: new Map(),   // panel / overview key → { status, svg? }
   };
   const memo = new Map();
@@ -292,18 +357,16 @@ export function start(doc = document) {
   const isPicked = id => state.picks.some(p => p.id === id);
   const neededKeys = () => new Set([...state.plan.panels.map(p => p.key), ...(state.plan.overview ? [state.plan.overview.key] : [])]);
 
-  async function loadPistes(entry) {
+  async function loadPistes(entry, signal) {
     const [w, s, e, n] = entry.box;
     const query = pisteQuery({ w, e, s, n });
-    const ask = async () => {
-      const json = await overpass(query, { endpoint: dev.endpoint ?? undefined });
-      // a query that ran out of time answers 200 with partial data and a remark: not worth drawing or caching
-      if (/runtime error/i.test(json?.remark ?? '')) throw new Error(`Overpass: ${json.remark}`);
-      return json;
-    };
-    if (dev.endpoint) return parsePistes(await ask());
+    const endpoints = dev.endpoints;
+    // overpass() treats a "runtime error" remark (partial data) as a failed attempt, so it is never cached
+    const ask = () => overpass(query, { endpoints: endpoints ?? undefined, signal });
+    if (endpoints) return parsePistes(await ask());
     const res = await cached(`overpass:${entry.id}`,
-      async () => new Response(JSON.stringify(await ask()), { headers: { 'content-type': 'application/json' } }));
+      async () => new Response(JSON.stringify(await ask()), { headers: { 'content-type': 'application/json' } }),
+      { maxAgeMs: PISTE_MAX_AGE_MS });
     return parsePistes(await res.json());
   }
 
@@ -315,46 +378,24 @@ export function start(doc = document) {
         const entry = pistesQueue.shift(), job = state.pistes.get(entry.id);
         if (!job || job.status !== 'queued') continue;
         if (!isPicked(entry.id)) { state.pistes.delete(entry.id); continue; }
-        job.status = 'loading';
+        const ctl = new AbortController();
+        Object.assign(job, { status: 'loading', abort: () => ctl.abort() });
         renderStatus();
         try {
-          const data = await loadPistes(entry);
+          const data = await loadPistes(entry, ctl.signal);
           if (state.pistes.get(entry.id) === job) Object.assign(job, { status: 'ok', data });
         } catch (e) {
-          console.warn(`ski poster: pistes for ${entry.name}:`, e);
-          if (state.pistes.get(entry.id) === job) job.status = 'error';
-        }
+          // a removed pick: its job is already gone, nothing to report
+          if (!ctl.signal.aborted) console.warn(`ski poster: pistes for ${entry.name}:`, e);
+          if (state.pistes.get(entry.id) === job && !ctl.signal.aborted) job.status = 'error';
+        } finally { delete job.abort; }
         renderStatus();
         schedulePreview();
       }
     } finally { pistesBusy = false; }
   }
 
-  let worker = null, nextId = 1;
-  const pending = new Map();
-  function terrainWorker() {
-    if (worker) return worker;
-    worker = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }) => {
-      const p = pending.get(data.id);
-      if (!p) return;   // an answer nobody waits for any more
-      pending.delete(data.id);
-      if (data.error) p.reject(new Error(data.error)); else p.resolve(data);
-    };
-    worker.onerror = e => {
-      e.preventDefault();
-      for (const p of pending.values()) p.reject(new Error(e.message || 'terrain worker failed'));
-      pending.clear();
-      worker.terminate();
-      worker = null;
-    };
-    return worker;
-  }
-  const inWorker = (msg, transfer) => new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    terrainWorker().postMessage({ id, ...msg }, transfer);
-  });
+  const terrainJobs = workerClient(() => new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }));
 
   async function drawTerrain(job) {
     const tiles = await fetchTiles(tilesFor(job.frame, job.zoom));
@@ -368,7 +409,7 @@ export function start(doc = document) {
     const terrain = job.mode === 'terrain'
       ? { step: job.step, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE }
       : { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE };
-    const r = await inWorker({ frame: job.frame, mPerUnit: job.mPerUnit, refLat: job.refLat, zoom: job.zoom, terrain, tiles: list },
+    const r = await terrainJobs.run({ frame: job.frame, mPerUnit: job.mPerUnit, refLat: job.refLat, zoom: job.zoom, terrain, tiles: list },
       list.map(([, b]) => b));
     return r.terrainSvg;
   }
@@ -396,12 +437,17 @@ export function start(doc = document) {
     } finally { terrainBusy = false; }
   }
 
-  // Queues whatever the current plan lacks; drops finished data nobody needs any more (in-flight work
-  // finishes and is discarded by the identity check above).
+  // Queues whatever the current plan lacks; drops finished data nobody needs any more. An in-flight Overpass
+  // request for a removed pick is aborted and dropped at once (re-adding the pick queues a new one); in-flight
+  // terrain work finishes (or times out) and is discarded by the identity check above.
   function ensureWork() {
     const keys = neededKeys();
     for (const [k, t] of state.terrain) if (!keys.has(k) && (t.status === 'ok' || t.status === 'error')) state.terrain.delete(k);
-    for (const [id, p] of state.pistes) if (!isPicked(id) && (p.status === 'ok' || p.status === 'error')) state.pistes.delete(id);
+    for (const [id, p] of state.pistes) {
+      if (isPicked(id) || p.status === 'queued') continue;   // the queue drops unpicked queued jobs itself
+      p.abort?.();
+      state.pistes.delete(id);
+    }
     for (const entry of state.picks) if (!state.pistes.has(entry.id)) {
       state.pistes.set(entry.id, { status: 'queued' });
       pistesQueue.push(entry);
