@@ -1,0 +1,48 @@
+// The ridge print for one poster panel: the pure half of the worker's 'summit'
+// and 'ridge' jobs (worker.mjs adds the PNG). Tiles arrive as a Map of
+// 'z/x/y' → Terrarium RGBA bytes, as in the terrain job.
+import { tilesFor, summitGrid } from '../terrain.mjs';
+import { ridgeView, engrave, boxZoom, boxSummit, summitColumn } from '../ridge.mjs';
+import { PALETTE } from '../style.mjs';
+
+const RIDGE_Z = 12, MARGIN = 1000;
+const fromMap = tiles => (tx, ty, z) => tiles.get(`${z}/${tx}/${ty}`) ?? null;
+
+/** The width a choice draws at: a hand-set view's own, else ridgeView's 6000 m. */
+export const ridgeWidth = choice => (choice.source === 'view' ? choice.view.width : 6000);
+
+/** z12 tiles covering summit ± (width + 1000) m: everything the ridge job's grid reads. */
+export function ridgeTiles({ lat, lon }, width = 6000) {
+  const m = width + MARGIN, dLat = m / 110574, dLon = m / (111320 * Math.cos(lat * Math.PI / 180));
+  return tilesFor({ w: lon - dLon, e: lon + dLon, s: lat - dLat, n: lat + dLat }, RIDGE_Z);
+}
+
+/** Summit rule 3 from the box's tiles at z = boxZoom(box): { lat, lon } or null. */
+export function summitFromTiles(box, z, tiles) {
+  if (z !== boxZoom(box)) throw new Error(`summit tiles must be at z${boxZoom(box)}, got z${z}`);
+  return boxSummit(box, fromMap(tiles));
+}
+
+/**
+ * choice: chooseSummit's result; summit: its resolved { lat, lon } (the view's,
+ * the peak's, or a 'summit' job's). → { ink, w, h, name, alt, peakX, view } or
+ * null when the terrain is missing. peakX: the summit's column as a share of w.
+ * The grid has radius = width, as the Atlas build draws a hand-set view.
+ */
+export function ridgeFromTiles({ choice, summit, seed, tiles, scale = 1 }) {
+  const width = ridgeWidth(choice);
+  const get = fromMap(tiles), grid = summitGrid(summit, width, (tx, ty) => get(tx, ty, RIDGE_Z), RIDGE_Z);
+  const view = ridgeView({ summit: choice, grid, width, seed });
+  if (!view) return null;
+  const { ink, width: w, height: h } = engrave(view, { scale });
+  return { ink, w, h, name: view.name, alt: view.alt, peakX: (summitColumn(scale) + 0.5) / w, view };
+}
+
+const INK = [1, 3, 5].map(i => parseInt(PALETTE.ink.slice(i, i + 2), 16));
+
+/** One alpha byte per pixel → RGBA in PALETTE.ink, for browserPng. */
+export function inkRgba(ink) {
+  const rgba = new Uint8ClampedArray(ink.length * 4);
+  for (let k = 0; k < ink.length; k++) rgba.set([INK[0], INK[1], INK[2], ink[k]], 4 * k);
+  return rgba;
+}

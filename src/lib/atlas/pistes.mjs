@@ -25,7 +25,8 @@ export function parsePistes(json) {
       }
       else if (t.aerialway && !/^(pylon|station|goods)$/.test(t.aerialway)) lifts.push({ points });
     } else if (el.type === 'node' && t.natural === 'peak') {
-      const name = latinName(t.name), alt = Math.round(parseFloat(t.ele));
+      // A name with no Latin part (ニセコアンヌプリ) falls back to name:en.
+      const name = latinName(t.name) ?? latinName(t['name:en']), alt = Math.round(parseFloat(t.ele));
       const prominence = Number.parseFloat(t.prominence);
       if (name && Number.isFinite(alt)) {
         peaks.push({ name, alt, lon: el.lon, lat: el.lat, prominence: Number.isFinite(prominence) ? prominence : null, wikidata: Boolean(t.wikidata) });

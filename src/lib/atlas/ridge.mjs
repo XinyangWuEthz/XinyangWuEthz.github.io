@@ -80,6 +80,11 @@ function texture(x, y) {
     + noise(x * 8.9, y * 8.6) * 0.44 + noise(x * 17, y * 18.6) * 0.29;
 }
 
+// Camera x in metres (0 at the summit, positive to the right) of pixel column
+// px at scale k; summitColumn is where that is 0, the camera's centre.
+export const columnX = (px, width, scale = 1) => (px / scale - (W - 1) / 2) * width / W;
+export const summitColumn = (scale = 1) => scale * (W - 1) / 2;
+
 // Scan from the summit towards the viewer. Nearer faces overwrite farther
 // ones, leaving each pixel's visible depth and the outline of every column.
 export function projectFaces({ height, peak, width, relief }, { scale = 1 } = {}) {
@@ -87,7 +92,7 @@ export function projectFaces({ height, peak, width, relief }, { scale = 1 } = {}
   const w = W * scale, h = H * scale;
   const depth = new Float32Array(w * h).fill(NaN), outline = new Uint16Array(w).fill(h);
   for (let px = 0; px < w; px++) {
-    const u = (px / scale - (W - 1) / 2) * width / W;
+    const u = columnX(px, width, scale);
     let lastY = NaN, lastD;
     for (let j = -0.071 * W; j <= 0.62 * W; j += 0.64 / scale) {
       const d = j * width / W, z = height(u, d);
@@ -122,7 +127,7 @@ export function engrave(view, { scale = 1 } = {}) {
     const k = px + w * py, d = depth[k], edge = Math.min(x, W - x) / W;
     silhouette[k] = Math.round(255 * fade(edge / 0.16) * fade((H - y) / (0.26 * H)));
     if (!Number.isFinite(d)) continue;
-    const u = (x - (W - 1) / 2) * width / W, v = d * TILT - y * relief / H;
+    const u = columnX(px, width, scale), v = d * TILT - y * relief / H;
     // Oblique light on the local slope, blended with a broader gradient.
     const slopeX = (height(u + 24, d) - height(u - 24, d)) / 48;
     const slopeD = (height(u, d + 24) - height(u, d - 24)) / 48;
