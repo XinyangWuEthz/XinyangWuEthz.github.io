@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { latinName } from '../../../src/lib/atlas/names.mjs';
+import { queryBox, indexEntry, buildIndex } from '../resort-index.mjs';
+
+const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/ski-areas-small.geojson', import.meta.url), 'utf8'));
+const byId = id => fixture.features.find(f => f.properties.id === id);
+const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
+const M_LAT = 111320;
+
+test('latinName picks the first Latin part', () => {
+  assert.equal(latinName('白馬八方尾根, Hakuba Happo One'), 'Hakuba Happo One');
+  assert.equal(latinName('Méribel'), 'Méribel');
+  assert.equal(latinName('圣洁摇篮山滑雪场'), null);
+});
+
+test('queryBox of a polygon is its bbox plus 2 km', () => {
+  const b = queryBox(byId('poly1'));
+  const cy = 45.4;
+  near(b.s, 45.35 - 2000 / M_LAT);
+  near(b.n, 45.45 + 2000 / M_LAT);
+  near(b.w, 6.5 - 2000 / (M_LAT * Math.cos(cy * Math.PI / 180)), 1e-6);
+  near(b.e, 6.6 + 2000 / (M_LAT * Math.cos(cy * Math.PI / 180)), 1e-6);
+});
+
+test('queryBox of a point with a hint is a square of the hint diagonal plus 2 km', () => {
+  const b = queryBox(byId('pt-hint'));
+  // hypot(3000, 4000) = 5000 side, + 2 km each side = 9 km north-south
+  near(b.n - b.s, 9000 / M_LAT, 1e-9);
+  near((b.n + b.s) / 2, 47, 1e-9);
+  near((b.e + b.w) / 2, 10, 1e-9);
+});
+
+test('queryBox of a point without a hint is 10 km + 4 km', () => {
+  const b = queryBox(byId('pt-nohint'));
+  near(b.n - b.s, 14000 / M_LAT, 1e-9);
+  near((b.n + b.s) / 2, 46.5, 1e-9);
+});
+
+test('queryBox caps each side at 40 km around the centre', () => {
+  const big = { geometry: { type: 'Polygon', coordinates: [[[0, 45], [1.5, 45], [1.5, 46], [0, 46], [0, 45]]] }, properties: {} };
+  const b = queryBox(big);
+  near(b.n - b.s, 40000 / M_LAT, 1e-9);
+  near((b.n + b.s) / 2, 45.5, 1e-9);
+  near((b.e - b.w) * M_LAT * Math.cos(45.5 * Math.PI / 180), 40000, 1e-3);
+  near((b.e + b.w) / 2, 0.75, 1e-9);
+});
+
+test('buildIndex keeps operating downhill areas with stats and a Latin name', () => {
+  const idx = buildIndex(fixture, '2026-12-20');
+  assert.equal(idx.source, 'OpenSkiMap');
+  assert.equal(idx.downloaded, '2026-12-20');
+  assert.deepEqual(idx.resorts.map(r => r.name), ['Bare Point', 'Hakuba Happo One', 'Hinted Point', 'Méribel']);
+});
+
+test('indexEntry rounds and locates the resort dot', () => {
+  const e = indexEntry(byId('poly1'));
+  assert.equal(e.id, 'poly1');
+  assert.equal(e.name, 'Méribel');
+  assert.equal(e.locality, 'Les Allues');
+  assert.equal(e.region, 'Auvergne-Rhône-Alpes');
+  assert.equal(e.country, 'France');
+  assert.equal(e.conv, 'europe');
+  assert.deepEqual(e.at, [6.55, 45.4]);
+  assert.deepEqual(e.km, { easy: 10, intermediate: 20.1, advanced: 3 });
+  assert.equal(e.top, 2952);
+  assert.equal(e.box.length, 4);
+  for (const v of e.box) assert.equal(v, Math.round(v * 1000) / 1000);
+  assert.ok(e.box[0] < e.box[2] && e.box[1] < e.box[3]);
+
+  const p = indexEntry(byId('pt-hint'));
+  assert.deepEqual(p.at, [10.0, 47.0]);
+  assert.deepEqual(p.km, { novice: 1.3, freeride: 2.3 });
+  assert.equal(p.top, 2151);
+  assert.equal(p.locality, null);
+
+  assert.equal(indexEntry(byId('pt-nohint')).top, 1800);
+});
+
+test('committed resort index is within budget and well formed', () => {
+  const file = new URL('../../../public/ski/make/resorts.json', import.meta.url).pathname;
+  const raw = fs.readFileSync(file);
+  assert.ok(raw.length <= 1024 * 1024, `size ${raw.length}`);
+  const idx = JSON.parse(raw);
+  assert.ok(idx.resorts.length >= 3300 && idx.resorts.length <= 4103, `count ${idx.resorts.length}`);
+  for (const r of idx.resorts) {
+    assert.equal(r.box.length, 4);
+    assert.ok(r.box.every(Number.isFinite));
+    assert.ok(r.box[0] < r.box[2] && r.box[1] < r.box[3], r.name);
+  }
+  assert.ok(idx.resorts.some(r => /Zermatt/.test(r.name)));
+  assert.ok(idx.resorts.some(r => /Niseko United/.test(r.name)));
+  assert.ok(zlib.gzipSync(raw).length > 0);
+});
