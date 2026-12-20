@@ -46,3 +46,16 @@ test('overpass retries network errors', async () => {
   const out = await overpass('q', { fetch: async () => { if (n++ < 2) throw new Error('offline'); return res(200, '{"ok":1}'); }, sleep: async () => {} });
   assert.deepEqual(out, { ok: 1 });
 });
+
+// A fetch that never answers unless its signal aborts.
+const hang = (_url, { signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted'))));
+
+test('overpass times out hanging connections and reports it', async () => {
+  await assert.rejects(overpass('q', { fetch: hang, timeoutMs: 5, sleep: async () => {} }), /timed out/);
+});
+
+test('overpass retries after a timeout and returns the JSON', async () => {
+  let n = 0;
+  const out = await overpass('q', { timeoutMs: 5, sleep: async () => {}, fetch: (u, i) => n++ === 0 ? hang(u, i) : Promise.resolve(res(200, '{"a":1}')) });
+  assert.deepEqual(out, { a: 1 });
+});
