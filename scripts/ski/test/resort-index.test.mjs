@@ -55,9 +55,17 @@ test('buildIndex keeps operating downhill areas with stats and a Latin name', ()
   assert.deepEqual(idx.resorts.map(r => r.name), ['Bare Point', 'Hakuba Happo One', 'Hinted Point', 'Méribel']);
 });
 
+test('buildIndex fails loudly on a short-id collision', () => {
+  const dup = structuredClone(fixture);
+  const a = dup.features.find(f => f.properties.id === 'pt-hint');
+  const b = dup.features.find(f => f.properties.id === 'pt-nohint');
+  a.properties.id = 'abcdefghij0001'; b.properties.id = 'abcdefghij0002';
+  assert.throws(() => buildIndex(dup, '2026-12-20'), /collision/);
+});
+
 test('indexEntry rounds and locates the resort dot', () => {
   const e = indexEntry(byId('poly1'));
-  assert.equal(e.id, 'poly1');
+  assert.equal(e.id, 'poly1');  // shorter than 10 chars: kept whole
   assert.equal(e.name, 'Méribel');
   assert.equal(e.locality, 'Les Allues');
   assert.equal(e.region, 'Auvergne-Rhône-Alpes');
@@ -74,7 +82,8 @@ test('indexEntry rounds and locates the resort dot', () => {
   assert.deepEqual(p.at, [10.0, 47.0]);
   assert.deepEqual(p.km, { novice: 1.3, freeride: 2.3 });
   assert.equal(p.top, 2151);
-  assert.equal(p.locality, null);
+  assert.ok(!('locality' in p));
+  assert.deepEqual(Object.keys(indexEntry(byId('pt-nohint')).km), ['easy']);
 
   assert.equal(indexEntry(byId('pt-nohint')).top, 1800);
 });
@@ -92,5 +101,7 @@ test('committed resort index is within budget and well formed', () => {
   }
   assert.ok(idx.resorts.some(r => /Zermatt/.test(r.name)));
   assert.ok(idx.resorts.some(r => /Niseko United/.test(r.name)));
-  assert.ok(zlib.gzipSync(raw).length > 0);
+  assert.ok(zlib.gzipSync(raw).length <= 400 * 1024, 'gzipped size');
+  assert.equal(new Set(idx.resorts.map(r => r.id)).size, idx.resorts.length, 'ids are unique');
+  assert.ok(idx.resorts.every(r => r.id.length <= 10 && r.km && typeof r.km === 'object'));
 });
