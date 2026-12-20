@@ -11,10 +11,11 @@
 // or retried pick never overwrites newer data. The preview recomposes (debounced) whenever picks, title
 // or data change. A failure affects only its panel: the poster composes without it.
 //
-// Dev hook: `?endpoint=<url>` sends every Overpass request to <url> (e.g. `?endpoint=/no-such-path`
-// for a 404) and skips the Overpass cache, to force "Piste data unavailable". With the hook on,
-// `window.__skiPoster.endpoint` can be changed from the console (set it to null for the real server)
-// before pressing Retry.
+// Dev hook, honoured only when the page itself runs on localhost / 127.0.0.1 / [::1] (devEndpoint): `?endpoint=<url>`
+// sends every Overpass request to <url> (e.g. `?endpoint=/no-such-path` for a 404) and skips the Overpass cache, to
+// force "Piste data unavailable". On those hosts `window.__skiPoster.endpoint` can be changed from the console (set
+// it to null for the real server) before pressing Retry. On any other host both are ignored, so a crafted link
+// cannot send visitors' picks elsewhere.
 import { searchResorts } from '../search.mjs';
 import { overpass } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
@@ -75,7 +76,8 @@ export function planPoster(picks) {
       numeral: toRoman(i + 1), name: g.entries.map(e => e.name).join(' · '), country: g.entries[0].country,
     };
   });
-  const mode = overviewMode(picks);
+  // option A: no overview for one panel, even when several overlapping picks make it up
+  const mode = panels.length > 1 ? overviewMode(picks) : 'none';
   let overview = null;
   if (mode !== 'none') {
     const corners = picks.flatMap(e => [{ lon: e.box[0], lat: e.box[1] }, { lon: e.box[2], lat: e.box[3] }]);
@@ -107,11 +109,25 @@ export function panelLines(panel, parsedList) {
   return linesSvg({ w: panel.w, h: panel.h, layers });
 }
 
-// Resort dots at each pick's position; up to four high, spaced peaks from the Overpass data.
+/** Map label for a resort: the part before the first "/", cut at a word with "…" past max characters
+ *  (26, so a two-part name such as "Zermatt - Breuil-Cervinia" stays whole). */
+export function shortName(name, max = 26) {
+  const s = name.split('/')[0].trim() || name.trim();
+  if (s.length <= max) return s;
+  let out = '';
+  for (const w of s.split(/\s+/)) {
+    const next = out ? `${out} ${w}` : w;
+    if (next.length > max - 1) break;
+    out = next;
+  }
+  return `${(out || s.slice(0, max - 1)).replace(/[\s\-–—·,]+$/, '')}…`;
+}
+
+// Resort dots at each pick's position, labelled with the short name; up to four high, spaced peaks from the Overpass data.
 function panelMarks(panel, parsedList) {
   const proj = projFor(panel), xy = (lon, lat) => { const [x, y] = proj.toXY(lon, lat); return { x, y }; };
   const inside = m => m.x >= 0 && m.y >= 0 && m.x <= panel.w && m.y <= panel.h;
-  const resorts = panel.entries.map(e => ({ kind: 'resort', name: e.name, ...xy(e.at[0], e.at[1]) })).filter(inside);
+  const resorts = panel.entries.map(e => ({ kind: 'resort', name: shortName(e.name), ...xy(e.at[0], e.at[1]) })).filter(inside);
   const candidates = (parsedList.length ? mergeParsed(parsedList).peaks : [])
     .map(p => ({ name: p.name, alt: p.alt, ...xy(p.lon, p.lat) })).filter(inside);
   const peaks = pickPeaks(candidates, { w: panel.w, h: panel.h }, { max: 4, inset: 30 })
@@ -174,6 +190,21 @@ export function previewSvg(args) {
   return posterSvg({ ...args, fonts: { plex: '', plexExt: '', fondamento: '' } }).replace(/<style>[\s\S]*?<\/style>/, '');
 }
 
+/** The Overpass endpoint override for the dev hook: `value` on a local host, otherwise null. On a local host an
+ *  absolute URL on another origin is honoured too (only the developer's own machine runs the page there). */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+export function devEndpoint(hostname, value) {
+  return LOCAL_HOSTS.has(hostname) && value ? value : null;
+}
+
+/** One status line: 'error', 'done' (pistes and terrain drawn), 'loading' (a request in flight) or 'waiting' (queued). */
+export function resortStatus(pistes, terrain) {
+  if (pistes?.status === 'error' || terrain?.status === 'error') return 'error';
+  if (pistes?.status === 'ok' && terrain?.status === 'ok') return 'done';
+  return pistes?.status === 'queued' ? 'waiting' : 'loading';
+}
+export const STATUS_TEXT = { done: 'Drawn', loading: 'Loading…', waiting: 'Waiting…' };
+
 // ---- browser -------------------------------------------------------------------------------------------
 const FONT_FILES = {
   plex: '/fonts/ibm-plex-sans-latin-wght-normal.woff2',
@@ -209,8 +240,13 @@ export function start(doc = document) {
     downloadNote: $('download-note'), phoneNote: $('phone-note'),
   };
   const params = new URLSearchParams(location.search);
-  const dev = { endpoint: params.get('endpoint') || null };
-  if (dev.endpoint) window.__skiPoster = dev;
+  const host = location.hostname;
+  let override = devEndpoint(host, params.get('endpoint'));
+  const dev = {
+    get endpoint() { return override; },
+    set endpoint(v) { override = devEndpoint(host, v); },
+  };
+  if (LOCAL_HOSTS.has(host)) window.__skiPoster = dev;
 
   const state = {
     index: [], picks: [], plan: planPoster([]), titleEdited: false, results: [], active: -1, busy: false,
@@ -373,7 +409,7 @@ export function start(doc = document) {
     name.textContent = label;
     const text = doc.createElement('span');
     text.className = `state ${status}`;
-    text.textContent = status === 'error' ? (onRetry.text ?? PISTES_FAILED) : status === 'done' ? 'Drawn' : 'Loading…';
+    text.textContent = status === 'error' ? (onRetry.text ?? PISTES_FAILED) : STATUS_TEXT[status];
     li.append(name, text);
     if (status === 'error') {
       const b = doc.createElement('button');
@@ -394,7 +430,7 @@ export function start(doc = document) {
       for (const entry of panel.entries) {
         const p = state.pistes.get(entry.id);
         // a panel's terrain failure shows on each of its resorts, with the same note and retry
-        const status = failed(p) || failed(t) ? 'error' : p?.status === 'ok' && t?.status === 'ok' ? 'done' : 'loading';
+        const status = resortStatus(p, t);
         items.push(line(`${panel.numeral} · ${entry.name}`, status, {
           run: () => {
             if (failed(state.pistes.get(entry.id))) state.pistes.delete(entry.id);
@@ -408,7 +444,8 @@ export function start(doc = document) {
     const ov = state.plan.overview;
     if (ov) {
       const t = state.terrain.get(ov.key);
-      items.push(line('Overview', failed(t) ? 'error' : t?.status === 'ok' ? 'done' : 'loading', {
+      const status = failed(t) ? 'error' : t?.status === 'ok' ? 'done' : t?.status === 'queued' ? 'waiting' : 'loading';
+      items.push(line('Overview', status, {
         text: 'Overview map unavailable, try again',
         run: () => { if (failed(state.terrain.get(ov.key))) state.terrain.delete(ov.key); ensureWork(); renderStatus(); },
       }));
