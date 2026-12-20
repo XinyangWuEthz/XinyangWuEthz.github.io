@@ -154,3 +154,10 @@ test('phones get the lighter terrain through <picture>', () => {
   const sources = html.match(/<source media="\(max-width: 767px\)" srcset="\/ski\/[^"]+-m\.svg"/g) || [];
   assert.equal(sources.length, atlas.regions.flatMap(r => r.panels).length + 2);
 });
+
+test('the colophon links to the poster tool, which stays out of the header nav', () => {
+  const colophon = html.slice(html.indexOf('<section class="colophon"'));
+  const nav = colophon.match(/<nav[\s\S]*?<\/nav>/)[0];
+  assert.match(nav, /<a href="\/ski\/make\/"[^>]*>Make one for the resorts you have skied →<\/a>/);
+  assert.doesNotMatch(home.match(/<header[\s\S]*?<\/header>/)[0], /\/ski\/make\//);
+});
