@@ -6,7 +6,8 @@
 //
 // Work per pick: pistes come from Overpass, one request at a time across all picks (cached per resort as
 // `overpass:<id>`); terrain is drawn per panel frame in the module worker (tiles fetched on the main
-// thread), also one panel at a time. Each result is stored under its own key (resort id or panel frame),
+// thread), also one panel at a time. Each panel's ridge print (ridgeWork) waits for that panel's pistes and
+// runs in a second worker, one print at a time, so it never holds up pistes or terrain. Each result is stored under its own key (resort id or panel frame),
 // and a result only lands if its state object is still the current one, so a late answer for a removed
 // or retried pick never overwrites newer data. The preview recomposes (debounced) whenever picks, title
 // or data change. A failure affects only its panel: the poster composes without it.
@@ -33,18 +34,21 @@ import { pickPeaks } from '../labels.mjs';
 import { layoutPoster, layoutMaps } from '../layout.mjs';
 import { composePoster, composeMaps } from '../compose.mjs';
 import { PANEL_FADE, PHONE_CONTOUR } from '../style.mjs';
+import { chooseSummit, boxZoom, seedFor } from '../ridge.mjs';
 import { cached } from './cache.mjs';
 import { fetchTiles } from './tiles.mjs';
+import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
 
 export const MAX_PICKS = 9;
 export const LIMIT_NOTE = 'Up to nine resorts';
 export const PISTES_FAILED = 'Piste data unavailable, try again';
 export const MAP_FAILED = 'Map data unavailable, try again';
+export const RIDGE_FAILED = 'Mountain view unavailable, try again';
 export const NO_RESULTS = 'No resorts found';
 export const LOADING_NOTE = 'Some maps were still loading, so they are missing from this file.';
 export const FAILED_NOTE = 'Some maps could not be drawn, so they are missing from this file.';
-export const WORKER_TIMEOUT_MS = 90_000;           // a terrain job with no answer fails after this
+export const WORKER_TIMEOUT_MS = 90_000;           // a worker job with no answer fails after this
 const PISTE_MAX_AGE_MS = 30 * 864e5;                // Overpass answers are refetched after 30 days
 const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
 const PNG_LONG = PNG.h;              // every PNG's long side; a single map's page has its own proportions
@@ -165,14 +169,15 @@ function composePanels(plan, terrain, pistes, memo) {
 /**
  * The poster (kind 'poster') or the maps alone (kind 'maps', all panels or panel `only`) as one SVG.
  * terrain: Map<panel key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
- * The band gets one slot per panel, numeral only (prints come later).
- * memo (optional Map) keeps each panel's lines and marks between calls.
+ * ridges (optional): Map<ridge key, { png, name, alt, peakX }>, the prints drawn so far; the band gets one slot
+ * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
+ * between calls.
  */
-export function posterSvg({ plan, terrain, pistes, title, fonts, kind = 'poster', only, memo }) {
+export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
   const panels = composePanels(plan, terrain, pistes, memo);
   const boxes = panels.map(p => ({ w: p.w, h: p.h }));
-  const band = plan.panels.map(p => ({ numeral: p.numeral }));
+  const band = plan.panels.map(p => ({ numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
   if (kind === 'maps') return composeMaps({ layout: layoutMaps({ panels: boxes, band: plan.band, only }), band, panels, fonts });
   return composePoster({ layout: layoutPoster({ panels: boxes, band: plan.band }), title, stats: plan.stats, band, panels, fonts });
 }
@@ -287,14 +292,152 @@ export function focusTarget({ buttonHadFocus, rowHasFocus, hasButtonNow }) {
 export const resultsNote = (query, results) => (/[\p{L}\p{N}]/u.test(query ?? '') && !results.length ? NO_RESULTS : '');
 
 /** The download notes for the file being made (all panels, or panel `only`): what was still queued or loading,
- *  then what failed; empty when complete. pistes / terrain / ridges (optional): Map<resort id | panel key, { status }>. */
+ *  then what failed; empty when complete. pistes / terrain / ridges (optional): Map<resort id | panel key | ridge
+ *  key, { status }>. A single map (`only`) has no band, so its prints do not count. */
 export function downloadNotes({ plan, pistes, terrain, ridges, only }) {
   const panels = only === undefined ? plan.panels : [plan.panels[only]];
   const jobs = [...panels.flatMap(p => p.entries.map(e => pistes.get(e.id))), ...panels.map(p => terrain.get(p.key)),
-    ...(ridges ? panels.map(p => ridges.get(p.key)) : [])];
+    ...(ridges && only === undefined ? panels.map(p => ridges.get(ridgeKey(p))) : [])];
   const loading = jobs.some(s => !s || s.status === 'queued' || s.status === 'loading');
   const failed = jobs.some(s => s?.status === 'error');
   return [...(loading ? [LOADING_NOTE] : []), ...(failed ? [FAILED_NOTE] : [])];
+}
+
+// ---- the ridge band: one engraved print per panel ------------------------------------------------------------
+/** A panel's print is kept under this key: a panel whose frame is unchanged keeps its print across re-plans. */
+export const ridgeKey = panel => `ridge:${panel.key}`;
+
+/** Where a chosen view is drawn when no terrain is needed to find it: a hand-set view at its own summit (so the
+ *  print is the Atlas's), a named peak at its own; null for rule 3 (a 'summit' worker job finds it). */
+export function summitOf(choice) {
+  if (choice.source === 'view') return { lat: choice.view.lat, lon: choice.view.lon };
+  if (choice.source === 'peak') return { lat: choice.lat, lon: choice.lon };
+  return null;
+}
+
+/** The Mountains row for the current panels: null (no panels), 'error' (a print failed), 'loading' (one in
+ *  flight), 'done' (all drawn) or 'waiting'. */
+export function mountainsStatus(plan, ridges) {
+  if (!plan.panels.length) return null;
+  const jobs = plan.panels.map(p => ridges.get(ridgeKey(p)));
+  if (jobs.some(j => j?.status === 'error')) return 'error';
+  if (jobs.some(j => j?.status === 'loading')) return 'loading';
+  return jobs.every(j => j?.status === 'ok') ? 'done' : 'waiting';
+}
+
+// A panel's piste results: settled once every pick's request has ended (ok or failed); the ok ones' peaks merged.
+function panelPistes(panel, pistes) {
+  const jobs = panel.entries.map(e => pistes.get(e.id));
+  const ok = jobs.filter(j => j?.status === 'ok').map(j => j.data);
+  return {
+    settled: jobs.every(j => j?.status === 'ok' || j?.status === 'error'),
+    failed: jobs.some(j => j?.status === 'error'), allOk: ok.length === jobs.length,
+    peaks: ok.length ? mergeParsed(ok).peaks : [],
+  };
+}
+
+// Tiles for a worker job: copies of the buffers (posting transfers them, which detaches the originals).
+function tilePairs(tiles) {
+  const list = [...tiles].map(([k, a]) => [k, a.slice().buffer]);
+  return { list, transfer: list.map(([, b]) => b) };
+}
+
+// Rejects as soon as signal aborts; p's own later rejection is swallowed.
+function abortable(p, signal) {
+  p.catch(() => {});
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new Error('aborted'));
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/**
+ * The prints, one at a time, in panel order. A panel's print starts once its pistes have settled (ok or failed),
+ * so it never holds up any panel's pistes or terrain (run is a worker of its own). Per panel: chooseSummit over the
+ * merged peaks of its picks (none when the pistes failed: rule 3); the summit is the view's or peak's own point, or
+ * for rule 3 a 'summit' job on the box tiles at boxZoom (null fails the print); then a 'ridge' job at scale 2
+ * seeded by the panel key.
+ *
+ * plan() / pistes(): the app's current plan and piste jobs. fetchTiles(list) → Map<'z/x/y', bytes>;
+ * run(msg, transfer) → the worker's answer (rejects with its error); cancel() stops the job run is waiting for.
+ * onChange() after every state change. jobs: Map<ridge key, { status, print?, fallback? }>, where fallback marks a
+ * rule 3 print chosen because the pistes had failed: it is drawn again once they all succeed.
+ */
+export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, warn = () => {} }) {
+  const jobs = new Map();
+  let busy = false;
+
+  async function draw(panel, job, signal) {
+    const pp = panelPistes(panel, pistes());
+    const choice = chooseSummit({ box: panel.box, peaks: pp.peaks });
+    job.fallback = choice.source === 'terrain' && pp.failed;
+    const work = async (msg, tiles) => {
+      const { list, transfer } = tilePairs(await abortable(fetchTiles(tiles), signal));
+      job.inWorker = true;
+      try { return await abortable(run({ ...msg, tiles: list }, transfer), signal); } finally { job.inWorker = false; }
+    };
+    let summit = summitOf(choice);
+    if (!summit) {
+      const z = boxZoom(panel.box);
+      summit = (await work({ kind: 'summit', box: panel.box, z }, tilesFor(panel.box, z))).summit;
+      if (!summit) throw new Error('no summit in the box');
+    }
+    const r = await work({ kind: 'ridge', choice, summit, seed: seedFor(panel.key), scale: 2 }, ridgeTiles(summit, ridgeWidth(choice)));
+    return { png: r.png, name: r.name, alt: r.alt, peakX: r.peakX };
+  }
+
+  // A rule 3 print made because the pistes had failed is queued again once they all succeed (the old print
+  // stays on the poster until the new one lands).
+  function requeue() {
+    for (const p of plan().panels) {
+      const k = ridgeKey(p), j = jobs.get(k);
+      if (j?.fallback && (j.status === 'ok' || j.status === 'error') && panelPistes(p, pistes()).allOk) jobs.set(k, { status: 'queued', print: j.print });
+    }
+  }
+  const next = () => plan().panels.find(p => jobs.get(ridgeKey(p))?.status === 'queued' && panelPistes(p, pistes()).settled);
+
+  async function pump() {
+    requeue();
+    if (busy) return;
+    busy = true;
+    try {
+      for (let panel; (panel = next()); ) {
+        const key = ridgeKey(panel), job = jobs.get(key), ctl = new AbortController();
+        Object.assign(job, { status: 'loading', abort: () => { ctl.abort(); if (job.inWorker) cancel(); } });
+        onChange();
+        try {
+          const print = await draw(panel, job, ctl.signal);
+          if (jobs.get(key) === job) Object.assign(job, { status: 'ok', print });
+        } catch (e) {
+          if (!ctl.signal.aborted) warn(key, e);
+          if (jobs.get(key) === job && !ctl.signal.aborted) job.status = 'error';
+        } finally { delete job.abort; }
+        requeue();
+        onChange();
+      }
+    } finally { busy = false; }
+  }
+
+  return {
+    jobs,
+    pump,
+    /** Queues a print for each new panel; aborts and drops the prints of panels that are gone. */
+    sync() {
+      const keys = new Set(plan().panels.map(ridgeKey));
+      for (const [k, j] of jobs) if (!keys.has(k)) { jobs.delete(k); j.abort?.(); }
+      for (const k of keys) if (!jobs.has(k)) jobs.set(k, { status: 'queued' });
+      pump();
+    },
+    /** Queues the failed prints again (only those). */
+    retry() {
+      for (const [k, j] of jobs) if (j.status === 'error') jobs.set(k, { status: 'queued', print: j.print });
+      pump();
+    },
+    /** The prints drawn so far: Map<ridge key, { png, name, alt, peakX }>. */
+    prints: () => new Map([...jobs].filter(([, j]) => j.print).map(([k, j]) => [k, j.print])),
+  };
 }
 
 // ---- browser -------------------------------------------------------------------------------------------
@@ -336,6 +479,7 @@ export function start(doc = document) {
     index: [], picks: [], plan: planPoster([]), titleEdited: false, query: '', results: [], active: -1, busy: false,
     pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data?, abort? }
     terrain: new Map(),   // panel key → { status, svg? }
+    ridges: null,         // ridge key → { status, print? } (ridgeWork's jobs)
   };
   const memo = new Map();
 
@@ -380,6 +524,7 @@ export function start(doc = document) {
           if (!ctl.signal.aborted) console.warn(`ski poster: pistes for ${entry.name}:`, e);
           if (state.pistes.get(entry.id) === job && !ctl.signal.aborted) job.status = 'error';
         } finally { delete job.abort; }
+        ridges.pump();   // a panel whose pistes have all settled can have its print drawn
         renderStatus();
         schedulePreview();
       }
@@ -397,6 +542,17 @@ export function start(doc = document) {
       list.map(([, b]) => b));
     return r.terrainSvg;
   }
+
+  // The prints run in a worker of their own: a print never delays a panel's terrain. Removing a pick stops (and
+  // so restarts) this worker if its print is the one being drawn.
+  const ridgeJobs = workerClient(() => new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }));
+  const ridges = ridgeWork({
+    plan: () => state.plan, pistes: () => state.pistes,
+    fetchTiles: list => fetchTiles(list), run: (msg, transfer) => ridgeJobs.run(msg, transfer), cancel: () => ridgeJobs.terminate(),
+    onChange: () => { renderStatus(); schedulePreview(); },
+    warn: (key, e) => console.warn(`ski poster: ${key}:`, e),
+  });
+  state.ridges = ridges.jobs;
 
   async function pumpTerrain() {
     if (terrainBusy) return;
@@ -442,10 +598,13 @@ export function start(doc = document) {
     }
     pumpPistes();
     pumpTerrain();
+    ridges.sync();
   }
 
   const okMap = (m, pick) => new Map([...m].filter(([, v]) => v.status === 'ok').map(([k, v]) => [k, pick(v)]));
-  const data = () => ({ plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), memo });
+  const data = () => ({
+    plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo,
+  });
   const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(state.picks));
 
   // ---- preview ----
@@ -461,7 +620,7 @@ export function start(doc = document) {
     ui.preview.innerHTML = has ? previewSvg({ ...data(), title: currentTitle() }) : '';
   }
 
-  // ---- status lines: one per resort ----
+  // ---- status lines: one per resort, and one for the band of prints ----
   // Rows are kept by key and updated in place, so a Retry button that stays keeps keyboard focus.
   const rows = new Map();
   function row(key, label) {
@@ -533,6 +692,13 @@ export function start(doc = document) {
           },
         });
       }
+    }
+    const mountains = mountainsStatus(state.plan, state.ridges);
+    if (mountains) {
+      add('mountains', 'Mountains', mountains, {
+        text: RIDGE_FAILED,
+        run: () => { ridges.retry(); renderStatus(); },
+      });
     }
     for (const k of rows.keys()) if (!seen.has(k)) rows.delete(k);
     // replaceChildren moves existing nodes without re-creating them, but a focused node keeps focus only if it

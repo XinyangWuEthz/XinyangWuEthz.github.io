@@ -41,6 +41,11 @@ test('an empty search result has a place to say so, read out when it changes', (
 test('the status list announces changes politely', () =>
   assert.match(html.match(/<ul[^>]*id="resort-status"[^>]*>/)?.[0] ?? '', /aria-live="polite"/));
 
+test('no overview status row: the Mountains row is made by the script', () => {
+  assert.doesNotMatch(text, /Overview/i);
+  assert.doesNotMatch(html, /id="[^"]*overview[^"]*"/i);
+});
+
 test('it has a place for the download notes', () => assert.match(html, /<p[^>]*id="download-note"[^>]*aria-live="polite"/));
 
 test('downloads start disabled: nothing is composed without a resort', () => {

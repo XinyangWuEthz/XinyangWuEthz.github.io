@@ -6,7 +6,11 @@ import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
+  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork,
 } from '../../../src/lib/atlas/browser/app.mjs';
+import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
+import { ridgeTiles } from '../../../src/lib/atlas/browser/ridgeJob.mjs';
+import { tilesFor } from '../../../src/lib/atlas/terrain.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
 import { terrainSvg } from '../../../src/lib/atlas/terrain.mjs';
@@ -308,7 +312,14 @@ test('download notes say what the file is missing: still loading, failed, or bot
   const gone = all('ok'); gone.pistes.delete(ZERMATT.id);
   assert.deepEqual(notes(gone), [LOADING_NOTE], 'not even queued yet');
   const r = all('ok');
-  assert.deepEqual(notes({ ...r, ridges: new Map(plan.panels.map((p, i) => [p.key, st(i ? 'ok' : 'error')])) }), [FAILED_NOTE], 'ridges are optional and counted when given');
+  const ridges = f => new Map(plan.panels.map((p, i) => [ridgeKey(p), st(f(i))]));
+  assert.deepEqual(notes({ ...r, ridges: ridges(i => (i ? 'ok' : 'error')) }), [FAILED_NOTE], 'a failed print');
+  for (const s of ['queued', 'loading']) assert.deepEqual(notes({ ...r, ridges: ridges(i => (i === 2 ? s : 'ok')) }), [LOADING_NOTE], `print ${s}`);
+  assert.deepEqual(notes({ ...r, ridges: new Map() }), [LOADING_NOTE], 'a print not even queued');
+  assert.deepEqual(notes({ ...r, ridges: ridges(i => (i ? 'loading' : 'error')) }), [LOADING_NOTE, FAILED_NOTE]);
+  assert.deepEqual(notes({ ...r, ridges: ridges(() => 'ok') }), []);
+  // a single map has no band: its prints do not matter
+  assert.deepEqual(notes({ ...r, ridges: ridges(i => (i ? 'loading' : 'error')), only: 0 }), [], 'only ignores ridges');
 });
 
 test('a merged panel across two countries names both', () => {
@@ -337,4 +348,269 @@ test('focus follows a status row through Retry, and is never taken from elsewher
   assert.equal(f(false, true, false), null, 'row keeps focus while loading');
   assert.equal(f(false, false, true), null, 'focus is elsewhere');
   assert.equal(f(false, false, false), null);
+});
+
+// ---- the ridge band: one print per panel -------------------------------------------------------------------
+const PRINT = { png: 'data:image/png;base64,UFJJTlQ=', w: 1520, h: 760, name: 'Printhorn', alt: 3333, peakX: 0.4 };
+
+test('the poster draws the prints that have arrived, with their labels; a single map has none', () => {
+  const plan = planPoster(ALPS);
+  const ridges = new Map([[ridgeKey(plan.panels[1]), PRINT]]);
+  const svg = posterSvg({ plan, terrain: new Map(), pistes: new Map(), ridges, title: 'x', fonts });
+  assert.equal((svg.match(/<image [^>]*UFJJTlQ=/g) || []).length, 1, 'one print');
+  assert.match(svg, /Printhorn<tspan[^>]*>3/);
+  const maps = posterSvg({ plan, terrain: new Map(), pistes: new Map(), ridges, title: 'x', fonts, kind: 'maps' });
+  assert.equal((maps.match(/UFJJTlQ=/g) || []).length, 1, 'maps All has the band too');
+  const one = posterSvg({ plan, terrain: new Map(), pistes: new Map(), ridges, title: 'x', fonts, kind: 'maps', only: 1 });
+  assert.ok(!one.includes('UFJJTlQ='), 'a single map has no band');
+  assert.equal(ridgeKey(plan.panels[0]), `ridge:${plan.panels[0].key}`);
+});
+
+test('a view is drawn at its own summit (as on the Atlas), a peak at its own, rule 3 needs the terrain', () => {
+  const view = VIEWS['mattertal-saastal'];
+  assert.deepEqual(summitOf({ source: 'view', view, name: null, alt: null }), { lat: view.lat, lon: view.lon });
+  assert.deepEqual(summitOf({ source: 'peak', lat: 42.86, lon: 140.66, name: 'A', alt: 1 }), { lat: 42.86, lon: 140.66 });
+  assert.equal(summitOf({ source: 'terrain' }), null);
+});
+
+test('the Mountains row: waiting, loading, drawn, or unavailable; no row without panels', () => {
+  assert.equal(RIDGE_FAILED, 'Mountain view unavailable, try again');
+  const plan = planPoster(ALPS);
+  const of = (...s) => new Map(plan.panels.map((p, i) => [ridgeKey(p), { status: s[i] }]));
+  assert.equal(mountainsStatus(planPoster([]), new Map()), null);
+  assert.equal(mountainsStatus(plan, of('queued', 'queued', 'queued')), 'waiting');
+  assert.equal(mountainsStatus(plan, new Map()), 'waiting', 'nothing queued yet');
+  assert.equal(mountainsStatus(plan, of('ok', 'loading', 'queued')), 'loading');
+  assert.equal(mountainsStatus(plan, of('ok', 'ok', 'queued')), 'waiting');
+  assert.equal(mountainsStatus(plan, of('ok', 'ok', 'ok')), 'done');
+  assert.equal(mountainsStatus(plan, of('ok', 'loading', 'error')), 'error');
+  assert.equal(STATUS_TEXT[mountainsStatus(plan, of('ok', 'ok', 'ok'))], 'Drawn');
+  // a print of a panel that is gone does not count
+  const stale = of('ok', 'ok', 'ok'); stale.set('ridge:panel:1,2,3,4', { status: 'error' });
+  assert.equal(mountainsStatus(plan, stale), 'done');
+});
+
+// The ridge pipeline with stubbed tiles and worker: run() calls wait until the test answers them.
+const ALPHA = { id: 'ja', name: 'Alpha', box: [140.6, 42.8, 140.75, 42.9], at: [140.65, 42.85], country: 'Japan', top: 1200, km: { easy: 10 } };
+const BETA = { id: 'jb', name: 'Beta', box: [140.7, 42.85, 140.8, 42.95], at: [140.75, 42.9], country: 'Japan', top: 1100, km: { easy: 5 } };
+const parsed = (...peaks) => ({ pistes: [], lifts: [], peaks });
+const tick = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+
+function rig(picks) {
+  const s = { plan: planPoster(picks), pistes: new Map() };
+  const fetched = [], sent = [], log = { cancels: 0, changes: 0 };
+  const work = ridgeWork({
+    plan: () => s.plan, pistes: () => s.pistes,
+    fetchTiles: async list => { fetched.push(list); return new Map(list.map(t => [`${t.z}/${t.x}/${t.y}`, new Uint8ClampedArray(4)])); },
+    run: msg => new Promise((resolve, reject) => sent.push({ msg, resolve: v => resolve({ id: 0, ...v }), reject })),
+    cancel: () => { log.cancels++; for (const j of sent) j.reject(new Error('stopped')); },   // settled ones ignore it
+    onChange: () => { log.changes++; },
+    warn: () => {},
+  });
+  const pistes = (id, status, data) => { s.pistes.set(id, { status, ...(data ? { data } : {}) }); work.pump(); };
+  const job = picksOrPanel => work.jobs.get(ridgeKey(picksOrPanel));
+  return { s, work, fetched, sent, log, pistes, job };
+}
+
+test('a print waits for every pick of its panel, then draws from their merged peaks', async () => {
+  const r = rig([ALPHA, BETA]);
+  const [panel] = r.s.plan.panels;
+  r.work.sync();
+  assert.equal(r.job(panel).status, 'queued');
+  r.pistes(ALPHA.id, 'ok', parsed({ name: 'Low', alt: 900, lat: 42.82, lon: 140.62 }));
+  r.pistes(BETA.id, 'loading');
+  await tick();
+  assert.equal(r.sent.length + r.fetched.length, 0, 'Beta is still loading');
+  assert.equal(r.job(panel).status, 'queued');
+  const high = { name: 'High', alt: 1300, lat: 42.9, lon: 140.75 };
+  r.pistes(BETA.id, 'ok', parsed(high));
+  await tick();
+  assert.equal(r.job(panel).status, 'loading');
+  assert.equal(r.sent.length, 1);
+  const { msg } = r.sent[0];
+  assert.equal(msg.kind, 'ridge');
+  assert.deepEqual(msg.choice, chooseSummit({ box: panel.box, peaks: [{ name: 'Low', alt: 900, lat: 42.82, lon: 140.62 }, high] }));
+  assert.equal(msg.choice.name, 'High', 'the merged peaks');
+  assert.deepEqual(msg.summit, { lat: high.lat, lon: high.lon });
+  assert.equal(msg.scale, 2);
+  assert.equal(msg.seed, seedFor(panel.key));
+  assert.deepEqual(r.fetched, [ridgeTiles(msg.summit, 6000)]);
+  assert.ok(Array.isArray(msg.tiles) && msg.tiles.every(([k, b]) => typeof k === 'string' && b instanceof ArrayBuffer));
+  r.sent[0].resolve(PRINT);
+  await tick();
+  assert.equal(r.job(panel).status, 'ok');
+  assert.deepEqual(r.work.prints(), new Map([[ridgeKey(panel), { png: PRINT.png, name: PRINT.name, alt: PRINT.alt, peakX: PRINT.peakX }]]));
+});
+
+test('a hand-set view is drawn at its own summit and width, without a summit job', async () => {
+  const r = rig([ZERMATT]);
+  const [panel] = r.s.plan.panels;
+  r.work.sync();
+  r.pistes(ZERMATT.id, 'ok', fixture);
+  await tick();
+  const view = VIEWS['mattertal-saastal'];
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent[0].msg.kind, 'ridge');
+  assert.equal(r.sent[0].msg.choice.source, 'view');
+  assert.deepEqual(r.sent[0].msg.summit, { lat: view.lat, lon: view.lon });
+  assert.deepEqual(r.fetched, [ridgeTiles(view, view.width)]);
+});
+
+test('failed pistes: rule 3 finds the summit in the box terrain first; no summit fails the print', async () => {
+  const r = rig([NISEKO]);
+  const [panel] = r.s.plan.panels;
+  r.work.sync();
+  r.pistes(NISEKO.id, 'error');
+  await tick();
+  const z = boxZoom(panel.box);
+  assert.deepEqual(r.fetched, [tilesFor(panel.box, z)]);
+  assert.equal(r.sent.length, 1);
+  assert.deepEqual({ ...r.sent[0].msg, tiles: undefined }, { kind: 'summit', box: panel.box, z, tiles: undefined });
+  const summit = { lat: 42.87, lon: 140.66 };
+  r.sent[0].resolve({ summit });
+  await tick();
+  assert.equal(r.sent.length, 2);
+  assert.equal(r.sent[1].msg.kind, 'ridge');
+  assert.deepEqual(r.sent[1].msg.choice, { source: 'terrain' });
+  assert.deepEqual(r.sent[1].msg.summit, summit);
+  assert.deepEqual(r.fetched[1], ridgeTiles(summit, 6000));
+  r.sent[1].reject(new Error('no terrain'));
+  await tick();
+  assert.equal(r.job(panel).status, 'error');
+  assert.equal(mountainsStatus(r.s.plan, r.work.jobs), 'error');
+
+  const none = rig([NISEKO]);
+  none.work.sync();
+  none.pistes(NISEKO.id, 'error');
+  await tick();
+  none.sent[0].resolve({ summit: null });
+  await tick();
+  assert.equal(none.job(none.s.plan.panels[0]).status, 'error', 'no terrain in the box');
+  assert.equal(none.sent.length, 1, 'no ridge job without a summit');
+});
+
+test('a re-plan keeps the prints of unchanged panels; a merge draws the merged panel again', async () => {
+  const r = rig([ZERMATT, NISEKO]);
+  r.work.sync();
+  r.pistes(ZERMATT.id, 'ok', fixture);
+  r.pistes(NISEKO.id, 'ok', parsed({ name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 }));
+  await tick();
+  r.sent[0].resolve(PRINT);
+  await tick();
+  r.sent[1].resolve({ ...PRINT, png: 'data:image/png;base64,Tg==' });
+  await tick();
+  const [z, n] = r.s.plan.panels, zJob = r.job(z), nJob = r.job(n);
+  assert.equal(zJob.status, 'ok');
+  assert.equal(nJob.status, 'ok');
+  // Verbier is a new panel; Zermatt and Niseko keep their keys and their prints
+  r.s.plan = planPoster([ZERMATT, NISEKO, VERBIER]);
+  r.work.sync();
+  assert.equal(r.job(z), zJob);
+  assert.equal(r.job(n), nJob);
+  assert.equal(r.job(r.s.plan.panels[2]).status, 'queued');
+  assert.equal(r.work.prints().size, 2);
+  // Niseko's neighbour Alpha merges into one panel with a new key: drawn again, the old print dropped
+  r.s.plan = planPoster([ZERMATT, NISEKO, ALPHA]);
+  r.work.sync();
+  const merged = r.s.plan.panels[1];
+  assert.notEqual(merged.key, n.key);
+  assert.equal(r.work.jobs.has(ridgeKey(n)), false);
+  assert.equal(r.job(merged).status, 'queued');
+  assert.equal(r.work.jobs.size, 2);
+});
+
+test('removing a pick aborts its print in flight and the queue moves on; a late answer is dropped', async () => {
+  const r = rig([NISEKO, ZERMATT]);
+  r.work.sync();
+  r.pistes(NISEKO.id, 'ok', parsed({ name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 }));
+  r.pistes(ZERMATT.id, 'ok', fixture);
+  await tick();
+  assert.equal(r.sent.length, 1, 'one print at a time');
+  const niseko = r.s.plan.panels[0], first = r.sent[0];
+  assert.equal(r.job(niseko).status, 'loading');
+  r.s.plan = planPoster([ZERMATT]);
+  r.work.sync();
+  assert.equal(r.work.jobs.has(ridgeKey(niseko)), false, 'dropped at once');
+  assert.equal(r.log.cancels, 1, 'the worker job is stopped');
+  await tick();
+  assert.equal(r.sent.length, 2, 'Zermatt is drawn next');
+  assert.equal(r.sent[1].msg.choice.source, 'view');
+  first.resolve(PRINT);   // too late: nobody waits for it
+  r.sent[1].resolve(PRINT);
+  await tick();
+  assert.deepEqual([...r.work.jobs.keys()], [ridgeKey(r.s.plan.panels[0])]);
+  assert.equal(r.job(r.s.plan.panels[0]).status, 'ok');
+});
+
+test('Retry on the Mountains row re-runs only the failed prints', async () => {
+  const r = rig([ZERMATT, NISEKO]);
+  r.work.sync();
+  r.pistes(ZERMATT.id, 'ok', fixture);
+  r.pistes(NISEKO.id, 'ok', parsed({ name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 }));
+  await tick();
+  r.sent[0].resolve(PRINT);
+  await tick();
+  r.sent[1].reject(new Error('no terrain'));
+  await tick();
+  const [z, n] = r.s.plan.panels, zJob = r.job(z);
+  assert.equal(r.job(n).status, 'error');
+  r.work.retry();
+  await tick();
+  assert.equal(r.job(z), zJob, 'the drawn print is kept');
+  assert.equal(r.job(n).status, 'loading');
+  assert.equal(r.sent.length, 3);
+  assert.equal(r.sent[2].msg.choice.name, 'Annupuri');
+});
+
+test('retried pistes redraw a print only if it fell back to rule 3 because they had failed', async () => {
+  const annupuri = { name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 };
+  // rule 3 because the pistes failed; they now succeed: drawn again from the peak
+  const r = rig([NISEKO]);
+  const [panel] = r.s.plan.panels;
+  r.work.sync();
+  r.pistes(NISEKO.id, 'error');
+  await tick();
+  r.sent[0].resolve({ summit: { lat: 42.87, lon: 140.66 } });
+  await tick();
+  r.sent[1].resolve(PRINT);
+  await tick();
+  assert.equal(r.job(panel).status, 'ok');
+  r.pistes(NISEKO.id, 'queued');   // Retry
+  await tick();
+  assert.equal(r.job(panel).status, 'ok', 'nothing to redraw yet');
+  r.pistes(NISEKO.id, 'error');    // failed again: keep the rule 3 print
+  await tick();
+  assert.equal(r.sent.length, 2);
+  r.pistes(NISEKO.id, 'ok', parsed(annupuri));
+  await tick();
+  assert.equal(r.sent.length, 3);
+  assert.equal(r.sent[2].msg.choice.source, 'peak');
+  assert.equal(r.work.prints().get(ridgeKey(panel)).png, PRINT.png, 'the old print stays until the new one lands');
+  r.sent[2].resolve({ ...PRINT, png: 'data:image/png;base64,TkVX' });
+  await tick();
+  assert.equal(r.work.prints().get(ridgeKey(panel)).png, 'data:image/png;base64,TkVX');
+
+  // rule 3 with pistes that worked (no named peak): a later piste result changes nothing
+  const t = rig([NISEKO]);
+  t.work.sync();
+  t.pistes(NISEKO.id, 'ok', parsed());
+  await tick();
+  t.sent[0].resolve({ summit: { lat: 42.87, lon: 140.66 } });
+  await tick();
+  t.sent[1].resolve(PRINT);
+  await tick();
+  t.pistes(NISEKO.id, 'ok', parsed(annupuri));
+  await tick();
+  assert.equal(t.sent.length, 2);
+
+  // a hand-set view with failed pistes: not rule 3, not redrawn
+  const v = rig([ZERMATT]);
+  v.work.sync();
+  v.pistes(ZERMATT.id, 'error');
+  await tick();
+  v.sent[0].resolve(PRINT);
+  await tick();
+  v.pistes(ZERMATT.id, 'ok', fixture);
+  await tick();
+  assert.equal(v.sent.length, 1);
 });
