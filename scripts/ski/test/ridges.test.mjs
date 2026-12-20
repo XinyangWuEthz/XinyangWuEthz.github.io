@@ -61,8 +61,45 @@ test('at scale 2 the engraving is the same mountain at twice the resolution', ()
   let close = 0;
   for (let x = 0; x < 760; x++) if (Math.abs(two.outline[2 * x] / 2 - one.outline[x]) <= 2) close++;
   assert.ok(close >= 0.95 * 760, `${close} of 760 columns within 2 rows`);
-  assert.ok(two.ink.some(v => v > 0 && v < 255));
   assert.ok(two.ink.every((v, i) => v <= two.silhouette[i]));
+
+  // Box the 2x print down to 760×380 and compare it with the 1x drawing.
+  // Measured 12/2026: silhouette 0.42, ink 1.27, ink band -0.33, paper band
+  // 6.69. Mutants that skip a divide (texture or noise in device pixels, a
+  // fade, the edge share, outline thickness, neighbour offsets, the paper
+  // floor or the skip margin) land at ≥ 1.76, ≥ 2.64, ≤ -2.26 or -6.28.
+  const down = big => Float32Array.from({ length: 760 * 380 }, (_, k) => {
+    const x = k % 760, i = 2 * x + 3040 * ((k - x) / 760);
+    return (big[i] + big[i + 1] + big[i + 1520] + big[i + 1521]) / 4;
+  });
+  const silhouette = down(two.silhouette), ink = down(two.ink);
+  let silMad = 0;
+  for (let k = 0; k < 760 * 380; k++) silMad += Math.abs(silhouette[k] - one.silhouette[k]) / (760 * 380);
+  assert.ok(silMad < 1, `silhouette differs by ${silMad} on average`);
+  // The paper grain is drawn per device pixel, so compare ink over 8×8 blocks.
+  let inkMad = 0;
+  for (let y = 0; y < 376; y += 8) for (let x = 0; x < 760; x += 8) {
+    let sum = 0;
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) sum += ink[x + i + 760 * (y + j)] - one.ink[x + i + 760 * (y + j)];
+    inkMad += Math.abs(sum / 64) / (95 * 47);
+  }
+  assert.ok(inkMad < 2, `ink differs by ${inkMad} per 8×8 block`);
+  // Along the outline: mean difference in the 8 rows from 2 above it. The 2x
+  // outline sits up to half a row higher, so the paper band is positive.
+  const band = (big, small) => {
+    let sum = 0;
+    for (let x = 0; x < 760; x++) {
+      for (let y = Math.max(0, one.outline[x] - 2); y < Math.min(380, one.outline[x] + 6); y++) sum += big[x + 760 * y] - small[x + 760 * y];
+    }
+    return sum / 760 / 8;
+  };
+  const inkBand = band(ink, one.ink), paperBand = band(silhouette, one.silhouette);
+  assert.ok(Math.abs(inkBand) < 1.3, `outline ink differs by ${inkBand}`);
+  assert.ok(paperBand > 3 && paperBand < 10, `paper above the outline differs by ${paperBand}`);
+});
+
+test('the engraving scale must be a positive integer', () => {
+  for (const scale of [0, -1, 1.5, NaN, '2']) assert.throws(() => engrave(view, { scale }), /positive integer/);
 });
 
 test('the nine hand-set Atlas views keep their framing', () => {
