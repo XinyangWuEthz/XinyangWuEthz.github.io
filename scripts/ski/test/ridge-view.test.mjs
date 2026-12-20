@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEWS, project, sampleFloor, engrave, chooseSummit, ridgeView, boxSummit, boxZoom, seedFor } from '../../../src/lib/atlas/ridge.mjs';
 import { summitGrid } from '../../../src/lib/atlas/terrain.mjs';
+import { terrariumTiles } from './terrarium.mjs';
 
 // A synthetic summit grid: f(east, north) in metres from the centre sample.
 const M = 30, HALF = 221, SIDE = 2 * HALF + 1;
@@ -168,19 +169,7 @@ test('seedFor is a stable 32-bit hash', () => {
   }
 });
 
-// Terrarium tiles for any z from an elevation function of lon/lat.
-function tiles(f) {
-  return (tx, ty, z) => {
-    const n = 256 * 2 ** z, d = new Uint8Array(256 * 256 * 4);
-    for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
-      const lon = (tx * 256 + px + 0.5) / n * 360 - 180;
-      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty * 256 + py + 0.5) / n))) * 180 / Math.PI;
-      const v = f(lon, lat) + 32768, k = (py * 256 + px) * 4;
-      d.set([Math.floor(v / 256), Math.floor(v) % 256, Math.floor((v % 1) * 256), 255], k);
-    }
-    return d;
-  };
-}
+const tiles = terrariumTiles;
 
 test('summitGrid also says where its samples are', () => {
   const g = summitGrid({ lat: 46, lon: 7.6 }, 1000, () => null);
