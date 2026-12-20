@@ -21,6 +21,9 @@ const TILT = 0.16;
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = t => t * t * (3 - 2 * t);
 const fade = t => smooth(Math.max(0, Math.min(1, t)));
+function checkScale(scale) {
+  if (!Number.isInteger(scale) || scale < 1) throw new Error(`ridge scale must be a positive integer, got ${scale}`);
+}
 
 // Locate the highest sample near the labelled summit (or inside the central
 // part of a new region's largest panel). Interpolate in camera coordinates.
@@ -78,6 +81,7 @@ function texture(x, y) {
 // Scan from the summit towards the viewer. Nearer faces overwrite farther
 // ones, leaving each pixel's visible depth and the outline of every column.
 export function projectFaces({ height, peak, width, relief }, { scale = 1 } = {}) {
+  checkScale(scale);
   const w = W * scale, h = H * scale;
   const depth = new Float32Array(w * h).fill(NaN), outline = new Uint16Array(w).fill(h);
   for (let px = 0; px < w; px++) {
@@ -102,6 +106,7 @@ export function projectFaces({ height, peak, width, relief }, { scale = 1 } = {}
 // Returns the ink and the paper silhouette as one alpha byte per pixel, and the
 // outline: the first drawn row of every column (height when the column is empty).
 export function engrave(view, { scale = 1 } = {}) {
+  checkScale(scale);
   const { height, width, relief, seed } = view;
   const w = W * scale, h = H * scale;
   const { depth, outline } = projectFaces(view, { scale });
