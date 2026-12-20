@@ -1,23 +1,65 @@
-// Overpass client: POST form data=<query>, retry on network errors, bad status and non-JSON bodies.
+// Overpass client: POST form data=<query>. Failed attempts (network error, bad status, non-JSON body,
+// timeout, or a "runtime error" remark) are retried, rotating through the endpoints. An aborted signal stops at once.
+export const ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+const abortError = () => Object.assign(new Error('Overpass request aborted'), { name: 'AbortError' });
+
 export async function overpass(query, {
-  fetch = globalThis.fetch, endpoint = 'https://overpass-api.de/api/interpreter', attempts = 3, headers = {}, timeoutMs = 60000,
-  sleep = ms => new Promise(r => setTimeout(r, ms)),
+  fetch = globalThis.fetch, endpoints = ENDPOINTS, endpoint, attempts = 3, headers = {}, timeoutMs = 30000,
+  sleep = ms => new Promise(r => setTimeout(r, ms)), signal,
 } = {}) {
+  const list = endpoint ? [endpoint] : endpoints;
+  // Rejects with AbortError when the caller's signal fires; the returned stop() detaches the listener.
+  const watch = () => {
+    let stop = () => {};
+    const aborted = new Promise((_, reject) => {
+      if (!signal) return;
+      if (signal.aborted) return reject(abortError());
+      const on = () => reject(abortError());
+      signal.addEventListener('abort', on, { once: true });
+      stop = () => signal.removeEventListener('abort', on);
+    });
+    aborted.catch(() => {});
+    return { aborted, stop };
+  };
   let last;
   for (let attempt = 0; attempt < attempts; attempt++) {
+    if (signal?.aborted) throw abortError();
+    const url = list[attempt % list.length];
     const ctl = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
+    let timer;
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; ctl.abort(); reject(new Error(`Overpass ${url}: timed out after ${timeoutMs} ms`)); }, timeoutMs); });
+    timeout.catch(() => {});
+    const w = watch();
     try {
-      const res = await fetch(endpoint, { method: 'POST', headers, body: new URLSearchParams({ data: query }), signal: ctl.signal });
-      const text = await res.text();
-      if (res.ok) {
-        try { return JSON.parse(text); } catch { /* an HTML/XML error page: retry */ }
-      }
-      last = new Error(`Overpass ${endpoint}: HTTP ${res.status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`);
-    } catch (e) { last = timedOut ? new Error(`Overpass ${endpoint}: timed out after ${timeoutMs} ms`) : e; }
-    finally { clearTimeout(timer); }
-    if (attempt < attempts - 1) await sleep(2000 * (attempt + 1));
+      const work = (async () => {
+        const res = await fetch(url, { method: 'POST', headers, body: new URLSearchParams({ data: query }), signal: ctl.signal });
+        const text = await res.text();
+        if (res.ok) {
+          let json;
+          try { json = JSON.parse(text); } catch { /* an HTML/XML error page: retry */ }
+          if (json !== undefined) {
+            if (typeof json?.remark === 'string' && /runtime error/i.test(json.remark)) throw new Error(`Overpass ${url}: ${json.remark}`);
+            return json;
+          }
+        }
+        throw new Error(`Overpass ${url}: HTTP ${res.status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`);
+      })();
+      work.catch(() => {});
+      return await Promise.race([work, timeout, w.aborted]);
+    } catch (e) {
+      if (signal?.aborted) { ctl.abort(); throw abortError(); }
+      last = timedOut ? new Error(`Overpass ${url}: timed out after ${timeoutMs} ms`) : e;
+    } finally { clearTimeout(timer); w.stop(); }
+    if (attempt < attempts - 1) {
+      const w2 = watch();
+      try { await Promise.race([sleep(2000 * (attempt + 1)), w2.aborted]); } finally { w2.stop(); }
+    }
   }
   throw last;
 }
