@@ -83,6 +83,33 @@ test('layoutMaps with only returns exactly that panel, large, with its attributi
   assertDisjoint(l); allLayouts.push(['only', l]);
 });
 
+test('layoutMaps with only sizes the page to that map, its caption and its attribution', () => {
+  for (const a of [1.67, 1, 0.6, 0.3]) {
+    const l = layoutMaps({ panels: [{ w: 100, h: 100 }, { w: 100 * a, h: 100 }], overview: { mode: 'inset', w: 400, h: 300 }, only: 1 });
+    const { map, attribution } = l.cells[0];
+    assert.ok(Math.abs(map.w / map.h - a) < 0.01, `aspect ${a}`);
+    assert.ok(Math.max(map.w, map.h) >= 700, `map ${map.w} x ${map.h}`);
+    assert.ok(Math.abs(l.page.h - (2 * MARGIN + CAPTION_H + map.h + ATTRIBUTION_H)) < 0.02, `page height ${l.page.h} for ${a}`);
+    assert.ok(Math.abs(l.page.w - (2 * MARGIN + Math.max(map.w, ATTRIBUTION_MIN_W))) < 0.02, `page width ${l.page.w} for ${a}`);
+    assert.ok(l.page.w <= PAGE.w + EPS && l.page.h <= PAGE.h + EPS, 'never larger than the poster page');
+    assert.ok(Math.abs(map.x + map.w / 2 - l.page.w / 2) < 0.02, 'map centred');
+    assert.ok(attribution.w >= ATTRIBUTION_MIN_W - EPS && Math.abs(attribution.y + attribution.h + MARGIN - l.page.h) < 0.02);
+    for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), `${a}: ${name}`);
+    assertDisjoint(l); allLayouts.push([`only ${a}`, l]);
+  }
+  // a 1.67 : 1 map is a landscape page the map mostly fills, not a portrait page that is 60 % blank
+  const wide = layoutMaps({ panels: [{ w: 167, h: 100 }], overview: { mode: 'none' }, only: 0 });
+  assert.ok(wide.page.w > wide.page.h);
+  assert.ok(wide.cells[0].map.w * wide.cells[0].map.h >= 0.6 * wide.page.w * wide.page.h);
+});
+
+test('the poster and all maps keep the A-series page', () => {
+  for (const n of [1, 3, 9]) for (const overview of OVERVIEWS) {
+    assert.deepEqual(layoutPoster({ panels: panelsOf(n), overview }).page, PAGE);
+    assert.deepEqual(layoutMaps({ panels: panelsOf(n), overview }).page, PAGE);
+  }
+});
+
 test('layoutMaps without only has one page-level attribution and no per-cell ones', () => {
   for (const n of [1, 2, 5, 9]) for (const overview of OVERVIEWS) {
     const l = layoutMaps({ panels: panelsOf(n), overview });

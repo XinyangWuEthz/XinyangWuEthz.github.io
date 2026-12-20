@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
-  shortName, devEndpoint, resortStatus, STATUS_TEXT,
+  shortName, devEndpoint, resortStatus, STATUS_TEXT, pngSizeFor,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -159,4 +159,22 @@ test('a queued resort waits; the one whose request is out is loading', () => {
   assert.equal(resortStatus({ status: 'error' }, { status: 'ok' }), 'error');
   assert.equal(resortStatus({ status: 'ok' }, { status: 'error' }), 'error');
   assert.deepEqual(STATUS_TEXT, { done: 'Drawn', loading: 'Loading…', waiting: 'Waiting…' });
+});
+
+test('the PNG has a long side of 7016 px on the composed page, capped by the pixel budget', () => {
+  const plan = planPoster(ALPS);
+  const svg = kind => posterSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'x', fonts, kind });
+  assert.deepEqual(pngSizeFor(svg('poster'), 36_000_000), { width: 4961, height: 7016 });
+  assert.deepEqual(pngSizeFor(svg('maps'), 36_000_000), { width: 4961, height: 7016 });
+  // a wide single map: a landscape PNG, 7016 px wide, in the page's proportions
+  const wide = planPoster([{ ...ZERMATT, id: 'wide', box: [7.5, 45.9, 7.9, 46.05] }]);   // about 2 : 1
+  const one = posterSvg({ plan: wide, terrain: new Map(), pistes: new Map(), title: 'x', fonts, kind: 'maps', only: 0 });
+  const [, , pw, ph] = one.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+  const { width, height } = pngSizeFor(one, 36_000_000);
+  assert.equal(Math.max(width, height), 7016);
+  assert.ok(Math.abs(width / height - pw / ph) < 0.001, `${width}×${height} vs page ${pw}×${ph}`);
+  assert.equal(width > height, pw > ph);
+  assert.ok(pngSizeFor(one, 16_000_000).width * pngSizeFor(one, 16_000_000).height <= 16_000_000, 'phone cap');
+  const sq = pngSizeFor('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" width="900" height="450"></svg>', 36_000_000);
+  assert.deepEqual(sq, { width: 7016, height: 3508 });
 });

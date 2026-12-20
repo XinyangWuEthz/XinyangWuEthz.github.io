@@ -136,6 +136,16 @@ test('maps only: no title, statistics or legend, still attributed', () => {
   assert.ok(one.includes('>Méribel<') && !one.includes('>Zermatt<'));
 });
 
+test('one map is drawn on its own page size; the poster and all maps on the poster page', () => {
+  const root = svg => svg.match(/^<svg[^>]*>/)[0];
+  const one = layoutMaps({ panels, overview, only: 1 });
+  assert.notDeepEqual(one.page, { w: 1000, h: 1414.2 });
+  const r = root(maps(1));
+  assert.ok(r.includes(`viewBox="0 0 ${one.page.w} ${one.page.h}"`) && r.includes(`width="${one.page.w}" height="${one.page.h}"`), r);
+  assert.ok(maps(1).includes(`<rect width="${one.page.w}" height="${one.page.h}" fill=`), 'paper covers the page');
+  for (const svg of [poster(), maps()]) assert.ok(root(svg).includes('viewBox="0 0 1000 1414.2" width="1000" height="1414.2"'));
+});
+
 test('the poster parses and renders as SVG', async () => {
   const { width, height } = await sharp(Buffer.from(poster()), { density: 24 }).png().toBuffer({ resolveWithObject: true }).then(r => r.info);
   assert.ok(width > 300 && height / width > 1.4 && height / width < 1.43, `${width}×${height}`);

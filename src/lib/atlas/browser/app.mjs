@@ -36,7 +36,8 @@ import { pngSize, maxPixels, rasterise } from './raster.mjs';
 export const MAX_PICKS = 9;
 export const LIMIT_NOTE = 'Up to nine resorts';
 export const PISTES_FAILED = 'Piste data unavailable, try again';
-const PNG = { w: 4961, h: 7016 };   // A2 at 300 dpi
+const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
+const PNG_LONG = PNG.h;              // every PNG's long side; a single map's page has its own proportions
 
 // ---- picks ---------------------------------------------------------------------------------------------
 /** Adds a pick unless it is already there; a tenth is refused with LIMIT_NOTE. */
@@ -183,6 +184,14 @@ export function posterSvg({ plan, terrain, pistes, title, fonts, kind = 'poster'
   const ovBox = overview && { mode: overview.mode, w: overview.w, h: overview.h };
   if (kind === 'maps') return composeMaps({ layout: layoutMaps({ panels: boxes, overview: ovBox, only }), overview, panels, fonts });
   return composePoster({ layout: layoutPoster({ panels: boxes, overview: ovBox }), title, stats: plan.stats, overview, panels, fonts });
+}
+
+/** PNG pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, scaled down to the
+ *  device's pixel budget. The poster page gives 4961 × 7016. */
+export function pngSizeFor(svg, maxPixels) {
+  const [, , w, h] = svg.match(/^<svg[^>]*viewBox="([^"]+)"/)[1].split(/[\s,]+/).map(Number);
+  const k = PNG_LONG / Math.max(w, h);
+  return pngSize(Math.round(w * k), Math.round(h * k), { maxPixels });
 }
 
 /** The poster for the page: no embedded fonts (the page declares the same faces), so it stays light. */
@@ -606,7 +615,7 @@ export function start(doc = document) {
       const name = kind === 'poster' ? 'ski-poster' : only === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[only].numeral}`;
       if (format === 'svg') save(new Blob([svg], { type: 'image/svg+xml' }), `${name}.svg`);
       else {
-        const { width, height } = pngSize(PNG.w, PNG.h, { maxPixels: maxPixels() });
+        const { width, height } = pngSizeFor(svg, maxPixels());
         save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
       }
       ui.downloadNote.textContent = '';

@@ -1,6 +1,7 @@
 // The poster as one self-contained SVG: paper and grain, nested terrain and line maps, resort dots and peaks
 // with labels, Fondamento numerals, scale bars, title, statistics, legend and attribution, fonts embedded.
-// Draws into the boxes of layoutPoster / layoutMaps (page units, 1000 × 1414.2).
+// Draws into the boxes of layoutPoster / layoutMaps, on the layout's page (1000 × 1414.2 page units for the poster
+// and all maps; a single map's page is cut to that map).
 import { PALETTE, PISTE_COLOURS } from './style.mjs';
 import { LIFT_LAYER } from './lines.mjs';
 import { labelBox, placeLabels } from './labels.mjs';
@@ -207,13 +208,13 @@ const GRAIN = '<filter id="poster-grain" x="0" y="0" width="100%" height="100%">
   + '<feColorMatrix in="m" type="matrix" values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .48  0 0 0 .06 0" result="ma"/>'
   + '<feMerge><feMergeNode in="ma"/><feMergeNode in="ga"/></feMerge></filter>';
 
-function page(fonts, body) {
+function page(fonts, body, size = PAGE) {
   // Plex ships as two subsets (latin, latin-ext) so names like Szczyrk-Białka, Kőszeg or Sinaia-Ștefan keep
   // Plex glyphs; Fondamento only ever sets roman numerals, so latin is enough.
   const css = face('IBM Plex Sans', fonts.plex, '100 700', LATIN)
     + (fonts.plexExt ? face('IBM Plex Sans', fonts.plexExt, '100 700', LATIN_EXT) : '')
     + face('Fondamento', fonts.fondamento, 400);
-  const { w, h } = PAGE;
+  const { w, h } = size;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
     + `<defs><style>${css}</style>${GRAIN}</defs>`
     + `<rect width="${w}" height="${h}" fill="${PALETTE.paper}"/>`
@@ -258,11 +259,11 @@ export function composePoster({ layout, title, stats, overview, panels, fonts })
     text(layout.title.x, layout.title.y + layout.title.h - 14, esc(t.s), { size: r2(t.size), weight: 400, spacing: r2(-0.035 * t.size) })
     + text(layout.stats.x, layout.stats.y + 15, esc(statsLine(stats)), { size: 14, fill: GREY_DARK })
     + maps(layout, overview, panels)
-    + legend(layout.legend) + attribution(layout.attribution));
+    + legend(layout.legend) + attribution(layout.attribution), layout.page);
 }
 
 /** The maps alone (overview and numbered maps), attributed; layoutMaps decides one or all. */
 export function composeMaps({ layout, overview, panels, fonts }) {
   const box = layout.attribution ?? layout.cells[0]?.attribution;
-  return page(fonts, maps(layout, overview, panels) + (box ? attribution(box) : ''));
+  return page(fonts, maps(layout, overview, panels) + (box ? attribution(box) : ''), layout.page);
 }
