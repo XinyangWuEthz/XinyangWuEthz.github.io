@@ -80,3 +80,5 @@ npm run ski:resorts -- --in data-raw/ski/openskimap/ski_areas.geojson --out publ
 Use the download date for `--date`. Commit the updated `public/ski/make/resorts.json`. `data-raw/` is local-only and is never committed.
 
 Data credits come from the `ATTRIBUTION` constant in `src/lib/atlas/compose.mjs`, which is also printed on the posters: "© OpenStreetMap contributors (ODbL) · OpenSkiMap · Contours and mountain relief from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using Copernicus data) and other public sources". Piste and lift data comes from OpenStreetMap via Overpass.
+
+The poster's top band draws an engraved mountain per resort from real terrain. The page tries these Overpass servers in order and falls back between them: overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems.
