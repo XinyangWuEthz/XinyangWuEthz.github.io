@@ -55,6 +55,7 @@ function tileReader(getTile, z, allowMissing = false) {
 
 // Native, unblurred samples for ridge illustrations. The view can extend
 // outside the panel's cached tiles, so leave gaps explicit for the renderer.
+// Sample (i, j) is global pixel (x0 + i, y0 + j) at zoom z.
 export function summitGrid({ lat, lon }, radius, getTile, z = 12) {
   const scale = TILE * 2 ** z;
   const mPerUnit = 40075016.69 * Math.cos(lat * Math.PI / 180) / scale;
@@ -63,7 +64,7 @@ export function summitGrid({ lat, lon }, radius, getTile, z = 12) {
   const at = tileReader(getTile, z, true);
   const data = new Float32Array(w * w);
   for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) data[j * w + i] = at(x0 + i, y0 + j);
-  return { w, h: w, mPerUnit, data };
+  return { w, h: w, mPerUnit, data, x0, y0, z };
 }
 
 export function elevationGrid(frame, getTile, z = 12, { mPerUnit = M_PER_UNIT, refLat = frame.n } = {}) {
