@@ -76,6 +76,22 @@ test('ridgeFromTiles draws a hand-set view exactly as the Atlas does', () => {
   assert.equal(r.view.relief, hand.relief);
 });
 
+test('ridgeFromTiles treats the seabed as sea level: negative samples draw as 0, a void stays a void', () => {
+  // A steep coastal cone: its foot is under the sea in one world and at sea level in the other.
+  const steep = p => (lon, lat) => 4000 - 1.5 * metresFrom(p, lon, lat);
+  const sea = (lon, lat) => Math.max(-900, steep(SUMMIT)(lon, lat)), shore = (lon, lat) => Math.max(0, steep(SUMMIT)(lon, lat));
+  const list = ridgeTiles(SUMMIT, 6000);
+  for (const choice of [{ source: 'terrain' }, { source: 'peak', ...SUMMIT, name: 'Piz Coast', alt: 4000 }]) {
+    const wet = ridgeFromTiles({ choice, summit: SUMMIT, seed: 5, tiles: tileMap(list, sea), scale: 1 });
+    const dry = ridgeFromTiles({ choice, summit: SUMMIT, seed: 5, tiles: tileMap(list, shore), scale: 1 });
+    assert.deepEqual([wet.view.bearing, wet.view.relief, wet.view.peak], [dry.view.bearing, dry.view.relief, dry.view.peak], choice.source);
+    assert.deepEqual(wet.ink, dry.ink, `${choice.source}: ink`);
+    assert.deepEqual(wet.silhouette, dry.silhouette, `${choice.source}: silhouette`);
+  }
+  // Missing tiles are still missing terrain, not sea level.
+  assert.equal(ridgeFromTiles({ choice: { source: 'terrain' }, summit: SUMMIT, seed: 5, tiles: new Map(), scale: 1 }), null);
+});
+
 test('peakX is the summit column (camera x = 0) as a share of the drawn width', () => {
   for (const scale of [1, 2]) {
     assert.equal(columnX(summitColumn(scale), 6000, scale), 0);

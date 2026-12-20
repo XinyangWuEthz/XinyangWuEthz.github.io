@@ -29,10 +29,14 @@ export function summitFromTiles(box, z, tiles) {
  * view } or null when the terrain is missing. silhouette: the paper laid under
  * the ink, as on the Atlas. peakX: the summit's column as a share of w.
  * The grid has radius = width, as the Atlas build draws a hand-set view.
+ * Terrarium tiles carry bathymetry: the seabed is drawn as sea level (negative
+ * samples become 0), so a summit by a fjord or the coast is framed over the
+ * water, not over the sea floor. A missing tile (NaN) stays missing terrain.
  */
 export function ridgeFromTiles({ choice, summit, seed, tiles, scale = 1 }) {
   const width = ridgeWidth(choice);
   const get = fromMap(tiles), grid = summitGrid(summit, width, (tx, ty) => get(tx, ty, RIDGE_Z), RIDGE_Z);
+  for (let k = 0; k < grid.data.length; k++) if (grid.data[k] < 0) grid.data[k] = 0;   // NaN < 0 is false
   const view = ridgeView({ summit: choice, grid, width, seed });
   if (!view) return null;
   const { ink, silhouette, width: w, height: h } = engrave(view, { scale });
