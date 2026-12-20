@@ -159,3 +159,23 @@ test('two 1.3 panels under a square overview are each at least 380 wide', () => 
   assertDisjoint(l);
   for (const c of l.cells) assert.ok(c.map.w >= 380, `map ${c.map.w.toFixed(1)} x ${c.map.h.toFixed(1)}`);
 });
+
+// Cells grouped by row (same y), in order.
+const rowsOf = l => [...new Set(l.cells.map(c => c.y))].map(y => l.cells.filter(c => c.y === y));
+const groupCentre = row => (row[0].x + row[row.length - 1].x + row[row.length - 1].w) / 2;
+
+test('a part-filled last row is centred on the page as a group', () => {
+  const three = { panels: Array.from({ length: 3 }, () => ({ w: 75, h: 100 })), overview: { mode: 'terrain', w: 800, h: 800 } };
+  const five = { panels: Array.from({ length: 5 }, () => ({ w: 100, h: 100 })), overview: { mode: 'terrain', w: 1200, h: 400 } };
+  for (const make of [layoutPoster, layoutMaps]) {
+    const r3 = rowsOf(make(three));
+    assert.deepEqual(r3.map(r => r.length), [2, 1], '3 panels in 2 columns');
+    assert.ok(Math.abs(groupCentre(r3[1]) - PAGE.w / 2) <= 1, `last cell centre ${groupCentre(r3[1])}`);
+    const r5 = rowsOf(make(five));
+    assert.deepEqual(r5.map(r => r.length), [3, 2], '5 panels in 3 columns');
+    assert.ok(Math.abs(groupCentre(r5[1]) - PAGE.w / 2) <= 1, `last row centre ${groupCentre(r5[1])}`);
+    assert.ok(Math.abs(r5[1][1].x - (r5[1][0].x + r5[1][0].w) - CELL_GAP) < 0.02, 'cells keep the gap');
+    assert.ok(Math.abs(r5[1][0].w - r5[0][0].w) < 0.02, 'cells keep the column width');
+    for (const row of [r3[0], r5[0]]) assert.ok(Math.abs(row[0].x - MARGIN) < 0.02, 'a full row starts at the margin');
+  }
+});

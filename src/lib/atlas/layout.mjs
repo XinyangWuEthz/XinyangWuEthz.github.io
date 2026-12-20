@@ -21,7 +21,7 @@ const maxColumns = n => Math.min(n, 3);
 
 // One column count: maps share a height limit Hm (found by bisection so the rows just fit), each map
 // keeps its aspect and is centred in its cell, each row is as tall as its tallest map plus the caption,
-// and the block of rows is centred vertically in [top, bottom].
+// every row is centred horizontally and the block of rows vertically in [top, bottom].
 function gridWith(cols, panels, indices, top, bottom, below) {
   const n = panels.length, rows = Math.ceil(n / cols);
   const cw = (PAGE.w - 2 * MARGIN - CELL_GAP * (cols - 1)) / cols;
@@ -36,7 +36,9 @@ function gridWith(cols, panels, indices, top, bottom, below) {
   let y = top + Math.max(0, (avail - total(lo)) / 2);
   const rowY = rh.map(h => { const v = y; y += h + CELL_GAP; return v; });
   const cells = panels.map((_, i) => {
-    const r = Math.floor(i / cols), x = MARGIN + (i % cols) * (cw + CELL_GAP);
+    // a part-filled last row is centred as a group (its cells keep the column width and gap)
+    const r = Math.floor(i / cols), inRow = Math.min(cols, n - r * cols);
+    const x = MARGIN + (cols - inRow) * (cw + CELL_GAP) / 2 + (i % cols) * (cw + CELL_GAP);
     const map = box(x + (cw - sz[i].w) / 2, rowY[r] + CAPTION_H, sz[i].w, sz[i].h);
     const cell = { index: indices[i], ...box(x, rowY[r], cw, rh[r]), map };
     if (below) cell.attribution = box(MARGIN, map.y + map.h, PAGE.w - 2 * MARGIN, ATTRIBUTION_H);
