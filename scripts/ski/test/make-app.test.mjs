@@ -6,7 +6,7 @@ import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
-  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales,
+  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
@@ -828,4 +828,106 @@ test('ridgeScales gives each panel the scale of its band slot', () => {
   plan.panels.forEach((p, i) => assert.equal(scales.get(ridgeKey(p)), ridgeScale(layout.band.slots[i].w, page, 215)));
   const noBand = layoutFor(plan, { kind: 'maps', only: 0, page });
   assert.equal(ridgeScales(plan, noBand, page, 215).size, 0);
+});
+
+// ---- sharper prints for large paper --------------------------------------------------------------------------
+const PEAK = { name: 'Peak', alt: 1250, lat: 42.85, lon: 140.66 };
+const SHARP3 = { png: 'data:image/png;base64,MzM=', paper: 'data:image/png;base64,cDM=', name: 'Peak', alt: 1250, peakX: 0.5 };
+const SHARP4 = { png: 'data:image/png;base64,NDQ=', paper: 'data:image/png;base64,cDQ=', name: 'Peak', alt: 1250, peakX: 0.5 };
+
+async function drawn(picks = [ALPHA]) {
+  const r = rig(picks);
+  r.work.sync();
+  for (const p of picks) r.pistes(p.id, 'ok', parsed(PEAK));
+  await tick();
+  r.sent.shift().resolve(PRINT);
+  await tick();
+  return { r, key: ridgeKey(r.s.plan.panels[0]) };
+}
+
+test('SHARP_NOTE copy', () => {
+  assert.equal(SHARP_NOTE, 'Some mountains are at screen resolution.');
+});
+
+test('sharp draws a print again at the wanted scale, from the same summit and seed', async () => {
+  const { r, key } = await drawn();
+  const first = r.job(r.s.plan.panels[0]);
+  const done = r.work.sharp(new Map([[key, 3]]));
+  await tick();
+  assert.equal(r.sent.length, 1);
+  const { msg } = r.sent[0];
+  assert.equal(msg.kind, 'ridge');
+  assert.equal(msg.scale, 3);
+  assert.deepEqual(msg.summit, { lat: PEAK.lat, lon: PEAK.lon });
+  assert.equal(msg.seed, seedFor(r.s.plan.panels[0].key));
+  assert.deepEqual(msg.choice, first.choice);
+  r.sent.shift().resolve(SHARP3);
+  const { prints, fellBack } = await done;
+  assert.equal(fellBack, false);
+  assert.equal(prints.get(key).png, SHARP3.png);
+  assert.equal(prints.get(key).paper, SHARP3.paper);
+  assert.equal(r.work.prints().get(key).png, PRINT.png, 'the preview keeps its scale-2 print');
+});
+
+test('sharp keeps prints by scale: 3, 4, then 3 again makes two worker calls', async () => {
+  const { r, key } = await drawn();
+  let calls = 0;
+  const answer = async v => { await tick(); calls++; r.sent.shift().resolve(v); };
+  const a = r.work.sharp(new Map([[key, 3]])); await answer(SHARP3); await a;
+  const b = r.work.sharp(new Map([[key, 4]])); await answer(SHARP4); await b;
+  const c = await r.work.sharp(new Map([[key, 3]]));
+  assert.equal(calls, 2);
+  assert.equal(r.sent.length, 0);
+  assert.equal(c.prints.get(key).png, SHARP3.png);
+});
+
+test('scale 2 needs no worker call', async () => {
+  const { r, key } = await drawn();
+  const { prints } = await r.work.sharp(new Map([[key, 2]]));
+  assert.equal(r.sent.length, 0);
+  assert.equal(prints.get(key).png, PRINT.png);
+});
+
+test('a failed sharp draw keeps the scale-2 print and says so', async () => {
+  const { r, key } = await drawn();
+  const done = r.work.sharp(new Map([[key, 4]]));
+  await tick();
+  r.sent.shift().reject(new Error('worker out of memory'));
+  const { prints, fellBack } = await done;
+  assert.equal(fellBack, true);
+  assert.equal(prints.get(key).png, PRINT.png);
+});
+
+test('a panel removed while its print is sharpened is aborted and left out', async () => {
+  const { r, key } = await drawn();
+  const done = r.work.sharp(new Map([[key, 4]]));
+  await tick();
+  assert.equal(r.sent.length, 1);
+  r.s.plan = planPoster([BETA]);
+  r.work.sync();
+  const { prints } = await done;
+  assert.ok(r.log.cancels >= 1, 'the worker job is cancelled');
+  assert.equal(prints.has(key), false);
+});
+
+test('a print queued while sharp runs waits for the sharp draw to end', async () => {
+  const far = { ...BETA, id: 'jf', box: [141.5, 43.5, 141.6, 43.6], at: [141.55, 43.55] };
+  const r = rig([ALPHA, far]);
+  r.work.sync();
+  r.pistes(ALPHA.id, 'ok', parsed(PEAK));
+  await tick();
+  r.sent.shift().resolve(PRINT);
+  await tick();
+  const key = ridgeKey(r.s.plan.panels[0]);
+  const done = r.work.sharp(new Map([[key, 3]]));
+  await tick();
+  assert.equal(r.sent.length, 1, 'the sharp draw is in the worker');
+  r.pistes(far.id, 'ok', parsed({ name: 'Far', alt: 900, lat: 43.55, lon: 141.55 }));
+  await tick();
+  assert.equal(r.sent.length, 1, 'the far print waits');
+  r.sent.shift().resolve(SHARP3);
+  await done;
+  await tick();
+  assert.equal(r.sent.length, 1, 'now the far print runs');
+  assert.equal(r.sent[0].msg.scale, 2);
 });

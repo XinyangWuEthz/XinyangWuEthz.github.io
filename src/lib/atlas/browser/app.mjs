@@ -49,6 +49,7 @@ export const RIDGE_FAILED = 'Mountain view unavailable, try again';
 export const NO_RESULTS = 'No resorts found';
 export const LOADING_NOTE = 'Some maps were still loading, so they are missing from this file.';
 export const FAILED_NOTE = 'Some maps could not be drawn, so they are missing from this file.';
+export const SHARP_NOTE = 'Some mountains are at screen resolution.';
 export const WORKER_TIMEOUT_MS = 90_000;           // a worker job with no answer fails after this
 const PISTE_MAX_AGE_MS = 30 * 864e5;                // Overpass answers are refetched after 30 days
 const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
@@ -412,27 +413,43 @@ function abortable(p, signal) {
  * page's preview, so a recompose does not carry megabytes of base64; both are revoked when the print is dropped or
  * replaced. Downloads keep the data URLs (png, paper): a saved SVG must be self-contained, and an SVG rasterised
  * as an image cannot load blob: URLs.
+ *
+ * sharp(scales) draws, for a download on large paper, a drawn print again at a higher engraving scale (same choice,
+ * summit and seed), kept by key and scale until the print is replaced or dropped. Worker jobs from pump and sharp
+ * never overlap: each waits its turn (exclusive) before it enters the worker.
  */
 export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, warn = () => {} }) {
   const jobs = new Map();
+  const sharpCache = new Map();   // `${ridge key}@${scale}` → { png, paper, peakX } (data URLs)
   let busy = false;
+  let turn = Promise.resolve();
+  const exclusive = fn => { const p = turn.then(fn, fn); turn = p.catch(() => {}); return p; };
+  const dropSharp = key => { for (const k of sharpCache.keys()) if (k.startsWith(`${key}@`)) sharpCache.delete(k); };
+
+  // One worker job: tiles fetched, then its turn in the worker; holder.inWorker is true only while it runs there, so
+  // an abort cancels the worker only for its own job.
+  async function work(holder, signal, msg, tiles) {
+    const { list, transfer } = tilePairs(await abortable(fetchTiles(tiles), signal));
+    return abortable(exclusive(async () => {
+      if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+      holder.inWorker = true;
+      try { return await run({ ...msg, tiles: list }, transfer); } finally { holder.inWorker = false; }
+    }), signal);
+  }
 
   async function draw(panel, job, signal) {
     const pp = panelPistes(panel, pistes());
     const choice = chooseSummit({ box: panel.box, peaks: pp.peaks });
     Object.assign(job, { choice, fallback: pp.failed });
-    const work = async (msg, tiles) => {
-      const { list, transfer } = tilePairs(await abortable(fetchTiles(tiles), signal));
-      job.inWorker = true;
-      try { return await abortable(run({ ...msg, tiles: list }, transfer), signal); } finally { job.inWorker = false; }
-    };
     let summit = summitOf(choice);
     if (!summit) {
       const z = boxZoom(panel.box);
-      summit = (await work({ kind: 'summit', box: panel.box, z }, tilesFor(panel.box, z))).summit;
+      summit = (await work(job, signal, { kind: 'summit', box: panel.box, z }, tilesFor(panel.box, z))).summit;
       if (!summit) throw new Error('no summit in the box');
     }
-    const r = await work({ kind: 'ridge', choice, summit, seed: seedFor(panel.key), scale: 2 }, ridgeTiles(summit, ridgeWidth(choice)));
+    const seed = seedFor(panel.key);
+    const r = await work(job, signal, { kind: 'ridge', choice, summit, seed, scale: 2 }, ridgeTiles(summit, ridgeWidth(choice)));
+    Object.assign(job, { summit, seed });
     return { png: r.png, paper: r.paper, name: r.name, alt: r.alt, elevation: r.elevation, peakX: r.peakX };
   }
 
@@ -470,6 +487,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
           const print = await draw(panel, job, ctl.signal);
           if (jobs.get(key) === job) {
             if (job.print) revoke(job.print);   // a redraw replaces the print it carried
+            dropSharp(key);
             const href = URL.createObjectURL(dataUrlBlob(print.png)), paperHref = URL.createObjectURL(dataUrlBlob(print.paper));
             Object.assign(job, { status: 'ok', print: { ...print, href, paperHref } });
           }
@@ -489,7 +507,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
     /** Queues a print for each new panel; aborts and drops the prints of panels that are gone. */
     sync() {
       const keys = new Set(plan().panels.map(ridgeKey));
-      for (const [k, j] of jobs) if (!keys.has(k)) { jobs.delete(k); j.abort?.(); if (j.print) revoke(j.print); }
+      for (const [k, j] of jobs) if (!keys.has(k)) { jobs.delete(k); j.abort?.(); j.sharpAbort?.(); dropSharp(k); if (j.print) revoke(j.print); }
       for (const k of keys) if (!jobs.has(k)) jobs.set(k, { status: 'queued' });
       pump();
     },
@@ -502,6 +520,39 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
      *  URLs, or with { preview: true } the object URLs (for the page only). */
     prints: ({ preview = false } = {}) => new Map([...jobs].filter(([, j]) => j.print).map(([k, { print: p }]) =>
       [k, { png: preview ? p.href : p.png, paper: preview ? p.paperHref : p.paper, name: p.name, alt: p.alt, peakX: p.peakX }])),
+    /** The prints for a download: scales Map<ridge key, 2..4>. A drawn print wanted above scale 2 is engraved again
+     *  at that scale (or taken from the cache); one that fails keeps its scale-2 print (fellBack). A panel removed
+     *  meanwhile is aborted and left out. → { prints: Map like prints(), fellBack }. */
+    async sharp(scales, { signal } = {}) {
+      const prints = this.prints();
+      let fellBack = false;
+      for (const [key, scale] of scales) {
+        const job = jobs.get(key);
+        if (!job || job.status !== 'ok' || !job.print || !job.summit || scale <= 2 || signal?.aborted) continue;
+        const ck = `${key}@${scale}`, from = job.print;
+        if (!sharpCache.has(ck)) {
+          const ctl = new AbortController(), holder = {};
+          const stop = () => { ctl.abort(); if (holder.inWorker) cancel(); };
+          job.sharpAbort = stop;
+          signal?.addEventListener('abort', stop, { once: true });
+          try {
+            const r = await work(holder, ctl.signal, { kind: 'ridge', choice: job.choice, summit: job.summit, seed: job.seed, scale },
+              ridgeTiles(job.summit, ridgeWidth(job.choice)));
+            if (jobs.get(key) === job && job.print === from) sharpCache.set(ck, { png: r.png, paper: r.paper, peakX: r.peakX });
+          } catch (e) {
+            if (!ctl.signal.aborted) { warn(key, e); fellBack = true; }
+          } finally {
+            if (job.sharpAbort === stop) delete job.sharpAbort;
+            signal?.removeEventListener('abort', stop);
+          }
+        }
+        if (jobs.get(key) !== job) { prints.delete(key); continue; }
+        const p = sharpCache.get(ck);
+        if (p) prints.set(key, { ...prints.get(key), ...p });
+      }
+      for (const key of [...prints.keys()]) if (!jobs.has(key)) prints.delete(key);
+      return { prints, fellBack };
+    },
   };
 }
 
