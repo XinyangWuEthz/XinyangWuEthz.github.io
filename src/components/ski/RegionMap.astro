@@ -6,30 +6,17 @@ import type { Panel } from "@data/ski/types";
 type Props = { panel: Panel; maxPanelW: number; deskWidth: string; label: string };
 const { panel, maxPanelW, deskWidth, label } = Astro.props;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
-
-// The generator fits the type inside the panel. On these slopes, the opposite
-// side of the marker or the space above it leaves the actual runs clearer.
-const labelSide: Record<string, string> = {
-  Zermatt: "l", "Breuil-Cervinia": "tr", Matterhorn: "b",
-  "Stubai Glacier": "t", "Aperer Pfaff": "b", "Axamer Lizum": "t", Glungezer: "l", Viggarspitze: "b",
-  "Les 3 Vallées": "tl", "Mont du Borgne": "bl", Saulire: "t", Tougnète: "l",
-  Zinal: "l", "Sierre-Anniviers": "l",
-  Leukerbad: "t", Schafberg: "b", Hockenhorn: "t", Belalp: "l",
-  "Le Chamossaire": "t", "Glacier 3000": "t", "Tête aux Chamois": "t", Hornfluh: "b",
-  "Meiringen-Hasliberg": "br", Haupt: "l", Chingstuel: "t",
-  "Fideriser Heuberge": "t", "Verbier · 4 Vallées": "tr", Chassoure: "t",
-};
 ---
 <figure class="panel" style={`--dw:${deskWidth};--mw:${pct(panel.w, maxPanelW)}`}>
   <picture><source media="(max-width: 767px)" srcset={panel.terrainPhone} /><img src={panel.terrain} alt="" width={panel.w} height={panel.h} loading="lazy" decoding="async" /></picture>
   <img class="tracks" src={panel.tracks} alt={label} width={panel.w} height={panel.h} loading="lazy" decoding="async" />
   {panel.peaks.map((p, i) => (
-    <span class:list={["mark", "peak", { secondary: i > 0 }, `side-${labelSide[p.name] ?? p.side}`]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
+    <span class:list={["mark", "peak", { secondary: i > 0 }, `side-${p.side}`]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
       <i aria-hidden="true"></i><b>{p.name}</b><small>{p.alt}</small>
     </span>
   ))}
   {panel.resorts.map((r) => (
-    <span class:list={["mark", "resort", { leader: r.name === "Stubai Glacier" }, `side-${labelSide[r.name] ?? r.side}`]} style={`left:${pct(r.x, panel.w)};top:${pct(r.y, panel.h)}`}>
+    <span class:list={["mark", "resort", { leader: r.name === "Stubai Glacier" }, `side-${r.side}`]} style={`left:${pct(r.x, panel.w)};top:${pct(r.y, panel.h)}`}>
       <i aria-hidden="true"></i><b>{r.name}</b>
     </span>
   ))}

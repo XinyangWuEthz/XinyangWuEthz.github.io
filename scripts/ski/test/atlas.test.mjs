@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { toRoman } from '../stats.mjs';
+import { LABEL_SIDES } from '../config.mjs';
 
 const raw = fs.readFileSync('src/data/ski/atlas.json', 'utf8');
 const atlas = JSON.parse(raw);
@@ -152,4 +153,14 @@ test('detail map names some resorts on phones too, without collisions', async ()
     const a = boxes[i], b = boxes[j];
     assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `${shown[i].name} / ${shown[j].name}`);
   }
+});
+
+test('every hand-set label side from config is used in atlas.json', () => {
+  let used = 0;
+  for (const r of atlas.regions) for (const p of r.panels) for (const m of [...p.peaks, ...p.resorts]) {
+    if (!LABEL_SIDES[m.name]) continue;
+    used++;
+    assert.equal(m.side, LABEL_SIDES[m.name], `${r.id}: ${m.name}`);
+  }
+  assert.ok(used > 0);
 });

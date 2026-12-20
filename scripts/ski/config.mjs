@@ -104,3 +104,17 @@ export const DETAIL = {
   mPerUnit: 150, zoom: 10, contourStep: 100, pad: { lon: 0.1, lat: 0.06 }, labelPx: 700, phonePx: 375,
   fade: { inset: 40, blur: 24 },
 };
+
+// Hand-set label sides. The generator fits the type inside the panel; on these slopes the opposite
+// side of the marker, or the space above it ('t', 'tl', 'tr'), leaves the actual runs clearer.
+// The build uses these over the generated side and warns when one collides with another label or dot.
+export const LABEL_SIDES = {
+  Zermatt: 'l', 'Breuil-Cervinia': 'tr', Matterhorn: 'b',
+  'Stubai Glacier': 't', 'Aperer Pfaff': 'b', 'Axamer Lizum': 't', Glungezer: 'l', Viggarspitze: 'b',
+  'Les 3 Vallées': 'tl', 'Mont du Borgne': 'bl', Saulire: 't', Tougnète: 'l',
+  Zinal: 'l', 'Sierre-Anniviers': 'l',
+  Leukerbad: 't', Schafberg: 'b', Hockenhorn: 't', Belalp: 'l',
+  'Le Chamossaire': 't', 'Glacier 3000': 't', 'Tête aux Chamois': 't', Hornfluh: 'b',
+  'Meiringen-Hasliberg': 'br', Haupt: 'l', Chingstuel: 't',
+  'Fideriser Heuberge': 't', 'Verbier · 4 Vallées': 'tr', Chassoure: 't',
+};

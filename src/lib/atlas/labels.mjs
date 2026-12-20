@@ -3,14 +3,16 @@ import { M_PER_UNIT } from './style.mjs';
 
 // Rough phone label box in map units: 12 px Plex at ~0.56 em per character, 9 px symbol, 4 px gap,
 // as RegionMap draws it. side: 'r' label right of the symbol, 'l' left of it, 'b' centred below,
-// 'br' / 'bl' below and running right / left from the symbol.
+// 'br' / 'bl' below and running right / left from the symbol; 't' / 'tr' / 'tl' the same above it
+// (hand-set only: labelSide and placeLabels never pick them).
 const CHAR_PX = 12 * 0.56;
 export function labelBox(mark, pxPerUnit, side) {
   const u = px => px / pxPerUnit;
   const textPx = mark.name.length * CHAR_PX;
-  if (side[0] === 'b') {
-    // below the symbol: centred ('b'), starting at it ('br') or ending at it ('bl')
-    const x0 = side === 'b' ? mark.x - u(textPx / 2) : side === 'br' ? mark.x - u(5) : mark.x + u(5) - u(textPx);
+  if (side[0] === 'b' || side[0] === 't') {
+    // below / above the symbol: centred, starting at it (…r) or ending at it (…l)
+    const x0 = side.length === 1 ? mark.x - u(textPx / 2) : side[1] === 'r' ? mark.x - u(5) : mark.x + u(5) - u(textPx);
+    if (side[0] === 't') return { x0, x1: x0 + u(textPx), y0: mark.y - u(5 + 3 + 14), y1: mark.y };
     const y0 = mark.y - u(4);
     return { x0, x1: x0 + u(textPx), y0, y1: y0 + u(9 + 3 + 14) };
   }

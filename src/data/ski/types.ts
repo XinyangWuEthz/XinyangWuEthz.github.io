@@ -1,6 +1,6 @@
 // Shape of src/data/ski/atlas.json, written by scripts/ski/build.mjs.
 /** Where a label sits relative to its symbol: right, left, below (centred, running right, running left). */
-export type Side = "r" | "l" | "b" | "br" | "bl";
+export type Side = "r" | "l" | "b" | "br" | "bl" | "t" | "tr" | "tl";
 
 export type Panel = {
   id: string;
