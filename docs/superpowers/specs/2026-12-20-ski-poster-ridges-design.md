@@ -151,8 +151,8 @@ Where the build departed from or filled in the spec above.
 - **Worker messages:** two kinds, 'summit' (rule 3, the highest cell in the box) and 'ridge' (the print). Rule 3 needs z12 tiles that depend on the summit found from box tiles, so one message cannot do both. Prints run in their own worker, so they never delay terrain.
 - **Peak names:** non-Latin peak names fall back to name:en, for example Niseko Annupuri. Without it, Japanese resorts lose rule 2.
 - **Preview images:** the preview shows prints (ink and paper) through object URLs. Downloads embed data URLs.
-- **Paper under prints:** each print comes with its silhouette in the paper colour. The band draws paper, then ink, slot by slot in panel order, so a nearer mountain hides the one behind it, as on the Atlas.
-- **Recovered pistes:** a print made while some pistes had failed chooses its summit again once they all succeed. The same summit (or rule 3 again) only takes the new name and height, in place and without a worker job; a different summit is drawn again.
+- **Paper under prints:** each print comes with its silhouette in the paper colour. The band draws paper, then ink, slot by slot in panel order, so a nearer mountain hides the one behind it, as on the Atlas. Where a hand-set view's nearest terrain stops above the bottom edge, the strip below it has no ink, so the poster leaves the paper clear there too; otherwise it would lay a pale wedge over the print behind. The Atlas keeps its paper there.
+- **Recovered pistes:** a print made while some pistes had failed chooses its summit again once they all succeed. The same summit (or rule 3 again) only takes the new name and height, in place and without a worker job; a different summit, or a print that had failed, is drawn again.
 - **Seabed:** poster prints clamp negative terrain samples to 0, so bathymetry never counts as terrain. Missing tiles stay voids, and the Atlas path is unchanged.
 - **Headroom floor:** free views keep at least 40 m above the summit, since 4 % of the 300 m minimum relief is only 12 m. Hand-set views are unchanged.
 - **Label rule:** neither name nor height gives no label, height only gives the height, name only gives the name. Labels appear only on slots that have a print.
@@ -172,7 +172,7 @@ Where the build departed from or filled in the spec above.
 
 - Domes whose ground behind the summit falls much more gently than the 0.16 tilt (round tops, back slopes near 0.05) still clip at the top after 8 steps. The 40 m floor covers back slopes down to about 0.12.
 - Below 1000 m of relief the 40 m floor does not grow with the guard's steps, so a view that still clips there is flattened by the steps without gaining headroom.
-- A print that failed while the pistes were down, and gets the same summit once they recover, stays failed until Retry.
+- Low in the fade, a nearer print's paper outlasts its ink (as on the Atlas), so where it overlaps a dark face behind it reads as a light band of mist.
 - Land below sea level draws at 0 m in poster prints.
 - At scale 2, the Matterhorn tip runs flat along the top edge (inherited Atlas framing).
 - Prints are about 1.5 MB each inside SVG downloads.

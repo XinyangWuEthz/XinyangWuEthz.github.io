@@ -150,11 +150,35 @@ test('worker: a ridge job answers a PNG of the print and one of its paper, with 
   assert.equal(seen.length, 2);
   for (const img of seen) assert.deepEqual([img.width, img.height], [2 * W, 2 * H]);
   assert.deepEqual(seen[0].rgba, inkRgba(direct.ink));
-  // The paper: PALETTE.paper, alpha exactly the engraving's silhouette.
-  assert.deepEqual(seen[1].rgba, paperRgba(direct.silhouette));
+  // The paper: PALETTE.paper, alpha the print's paper (its silhouette, clear below the terrain front).
+  assert.deepEqual(seen[1].rgba, paperRgba(direct.paper));
   assert.deepEqual(direct.silhouette, engrave(direct.view, { scale: 2 }).silhouette);
   const alpha = seen[1].rgba.filter((_, i) => i % 4 === 3);
-  assert.deepEqual(Uint8Array.from(alpha), direct.silhouette);
+  assert.deepEqual(Uint8Array.from(alpha), direct.paper);
+});
+
+test('the paper is the silhouette, except clear where the terrain stops short of the bottom edge', () => {
+  // A hand-set view keeps its own relief: over a high plateau (3300 m floor) the nearest terrain it scans
+  // lands above the bottom edge, as Verbier's real terrain does, leaving paper with no ink below it.
+  const view = VIEWS.verbier, at = { lat: view.lat, lon: view.lon };
+  const tiles = tileMap(ridgeTiles(at, view.width), (lon, lat) => Math.max(3300, coneAt(at)(lon, lat)));
+  const choice = { source: 'view', view, name: null, alt: null };
+  const r = ridgeFromTiles({ choice, summit: at, seed: 3, tiles, scale: 2 });
+  const { voids, silhouette, ink, outline, width: w } = engrave(r.view, { scale: 2 });
+  let cleared = 0;
+  for (let k = 0; k < silhouette.length; k++) {
+    if (voids[k]) {
+      // a void: below the ridge line, no face drawn, so no ink
+      assert.equal(ink[k], 0, `ink at void ${k}`);
+      assert.ok(Math.floor(k / w) >= outline[k % w], `void ${k} above the outline`);
+      assert.equal(r.paper[k], 0, `paper at void ${k}`);
+      if (silhouette[k] > 0) cleared++;
+    } else assert.equal(r.paper[k], silhouette[k], `paper differs from the silhouette at ${k}`);
+  }
+  // That strip had paper and no ink: a pale wedge over the print behind.
+  assert.ok(cleared > 1000, `${cleared} void pixels cleared`);
+  // The Atlas keeps its silhouette as it was: paper there too.
+  assert.ok(silhouette.some((v, k) => voids[k] && v > 0));
 });
 
 test('worker: missing terrain answers "no terrain"; a thrown error answers its message', async () => {

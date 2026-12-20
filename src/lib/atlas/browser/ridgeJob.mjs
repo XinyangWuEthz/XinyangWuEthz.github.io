@@ -25,9 +25,12 @@ export function summitFromTiles(box, z, tiles) {
 
 /**
  * choice: chooseSummit's result; summit: its resolved { lat, lon } (the view's,
- * the peak's, or a 'summit' job's). → { ink, silhouette, w, h, name, alt, peakX,
- * view } or null when the terrain is missing. silhouette: the paper laid under
- * the ink, as on the Atlas. peakX: the summit's column as a share of w.
+ * the peak's, or a 'summit' job's). → { ink, silhouette, paper, w, h, name, alt,
+ * peakX, view } or null when the terrain is missing. paper: the alpha laid under
+ * the ink so a nearer print hides the one behind, as on the Atlas: the
+ * silhouette, but clear where it reaches below the terrain's near edge (no ink
+ * there, so paper would only whiten the print behind). peakX: the summit's
+ * column as a share of w.
  * The grid has radius = width, as the Atlas build draws a hand-set view.
  * Terrarium tiles carry bathymetry: the seabed is drawn as sea level (negative
  * samples become 0), so a summit by a fjord or the coast is framed over the
@@ -39,8 +42,9 @@ export function ridgeFromTiles({ choice, summit, seed, tiles, scale = 1 }) {
   for (let k = 0; k < grid.data.length; k++) if (grid.data[k] < 0) grid.data[k] = 0;   // NaN < 0 is false
   const view = ridgeView({ summit: choice, grid, width, seed });
   if (!view) return null;
-  const { ink, silhouette, width: w, height: h } = engrave(view, { scale });
-  return { ink, silhouette, w, h, name: view.name, alt: view.alt, peakX: (summitColumn(scale) + 0.5) / w, view };
+  const { ink, silhouette, voids, width: w, height: h } = engrave(view, { scale });
+  const paper = silhouette.map((a, k) => (voids[k] ? 0 : a));
+  return { ink, silhouette, paper, w, h, name: view.name, alt: view.alt, peakX: (summitColumn(scale) + 0.5) / w, view };
 }
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
