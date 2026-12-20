@@ -16,14 +16,16 @@ const cone = (east, north) => Math.max(1000, 4000 - 1.2 * Math.hypot(east, north
 const minOutline = view => Math.min(...engrave(view).outline);
 const terrain = g => ridgeView({ summit: { source: 'terrain' }, grid: g, seed: 1 });
 
-// The rule for a free view: the top edge is the summit plus 4 % of the relief;
-// relief = max(300, 0.85 × visible) unless that clips the top edge, then it
-// grows in 15 % steps (at most 8) and one step fewer would clip. → steps.
+// The rule for a free view: the top edge is the summit plus 4 % of the relief,
+// at least 40 m; relief = max(300, 0.85 × visible) unless that clips the top
+// edge, then it grows in 15 % steps (at most 8) and one step fewer would clip.
+// → steps.
+const headroom = relief => Math.max(0.04 * relief, 40);
 function checkRelief(g, view) {
   const visible = view.elevation - sampleFloor(project(g, 300 / g.mPerUnit, view.bearing).height, view.width);
   const base = Math.max(300, 0.85 * visible);
-  const at = relief => ({ ...view, relief, peak: view.elevation + 0.04 * relief });
-  assert.equal(view.peak, view.elevation + 0.04 * view.relief);
+  const at = relief => ({ ...view, relief, peak: view.elevation + headroom(relief) });
+  assert.equal(view.peak, view.elevation + headroom(view.relief));
   const steps = Math.round(Math.log(view.relief / base) / Math.log(1.15));
   assert.ok(steps >= 0 && steps <= 8, `steps ${steps}`);
   assert.ok(Math.abs(view.relief - base * 1.15 ** steps) < 1e-6 * base, `relief ${view.relief} from ${base}`);
@@ -70,17 +72,31 @@ test('a higher spike beside the summit raises the relief until nothing is clippe
   assert.ok(steps >= 1 && steps < 8, `steps ${steps}`);
 });
 
-test('a small hill starts at the 300 m minimum; the guard stops after 8 steps', () => {
-  // 200 m of relief: 0.85 × 200 < 300. The rock texture overshoots the 12 m
-  // of headroom, so the guard raises the relief.
+test('a small hill starts at the 300 m minimum with 40 m of headroom, and ends unclipped', () => {
+  // 200 m of relief: 0.85 × 200 < 300, and 4 % of 300 m is only 12 m: the
+  // 40 m floor keeps the rock texture under the top edge.
   const hill = grid((e, n) => Math.max(1800, 2000 - 0.3 * Math.hypot(e, n)));
-  const steps = checkRelief(hill, terrain(hill));
-  assert.ok(steps >= 1 && steps < 8, `steps ${steps}`);
-  // A gentler back slope than the 0.16 tilt rises past the top edge at any
-  // relief the guard may reach: it stops at 300 × 1.15^8.
-  const gentle = grid((e, n) => Math.max(1800, 2000 - 0.05 * Math.hypot(e, n)));
+  const view = terrain(hill);
+  const steps = checkRelief(hill, view);
+  assert.ok(steps < 8, `steps ${steps}`);
+  assert.equal(view.peak, 2000 + Math.max(40, 0.04 * view.relief));
+  assert.ok(minOutline(view) >= 1, `outline top ${minOutline(view)}`);
+});
+
+test('a gentle hill ends unclipped: no column is cut flat by the top edge', () => {
+  // Its back slope (0.12) is a little gentler than the 0.16 tilt, so the
+  // ground behind the summit rises up to ~50 m above it on the page. 4 % of
+  // the relief never got there within the guard's 8 steps (36.7 m); 40 m does.
+  const gentle = grid((e, n) => Math.max(1800, 2000 - 0.12 * Math.hypot(e, n)));
   const view = terrain(gentle);
-  assert.equal(checkRelief(gentle, view), 8);
+  const steps = checkRelief(gentle, view);
+  assert.ok(steps < 8, `steps ${steps}: the guard gave up`);
+  const { outline } = engrave(view);
+  assert.equal(outline.filter(row => row < 1).length, 0, 'clipped columns');
+  // A far gentler back slope (0.05) still rises past the top edge at any
+  // relief the guard may reach: it stops at 300 × 1.15^8 (a known limit).
+  const flatter = grid((e, n) => Math.max(1800, 2000 - 0.05 * Math.hypot(e, n)));
+  assert.equal(checkRelief(flatter, terrain(flatter)), 8);
 });
 
 test('free views keep max(300, 0.85 × visible) whenever the guard does not fire', () => {
