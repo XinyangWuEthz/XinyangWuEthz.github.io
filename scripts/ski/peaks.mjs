@@ -1,6 +1,7 @@
 // Named OSM peaks for a panel, cached with the area they cover (committed under scripts/ski/osm-peaks
 // so re-runs need no network). Label placement lives in src/lib/atlas/labels.mjs.
 import fs from 'node:fs';
+import { overpass as libOverpass } from '../../src/lib/atlas/overpass.mjs';
 
 /** True when a cache file was fetched for an area containing the whole frame. */
 export function cacheCovers(cache, frame) {
@@ -25,25 +26,7 @@ export async function fetchOsmPeaks(bbox, cacheFile) {
   return peaks;
 }
 
-const MIRRORS = ['https://overpass-api.de/api/interpreter'];
-export async function overpass(q) {
-  let last;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const url = MIRRORS[attempt % MIRRORS.length];
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'User-Agent': 'ski-atlas-build/1.0', Accept: 'application/json' },
-        body: new URLSearchParams({ data: q }),
-      });
-      const text = await res.text();
-      if (res.ok) {
-        try { return JSON.parse(text); } catch { /* an HTML/XML error page: retry */ }
-      }
-      last = new Error(`Overpass ${url}: HTTP ${res.status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`);
-      console.warn(String(last));
-    } catch (e) { last = e; }
-    await new Promise(r => setTimeout(r, 2000 * (attempt + 1)));
-  }
-  throw last;
-}
+export const overpass = q => libOverpass(q, {
+  headers: { 'User-Agent': 'ski-atlas-build/1.0', Accept: 'application/json' },
+  sleep: ms => new Promise(r => setTimeout(r, ms)),
+});

@@ -1,0 +1,11 @@
+{ "elements": [
+  { "type": "way", "id": 1, "tags": { "piste:type": "downhill", "piste:difficulty": "novice" }, "geometry": [{ "lat": 46.01, "lon": 7.71 }, { "lat": 46.02, "lon": 7.72 }] },
+  { "type": "way", "id": 2, "tags": { "piste:type": "downhill", "piste:difficulty": "intermediate" }, "geometry": [{ "lat": 46.03, "lon": 7.73 }, { "lat": 46.04, "lon": 7.74 }] },
+  { "type": "way", "id": 3, "tags": { "piste:type": "downhill", "piste:difficulty": "extreme" }, "geometry": [{ "lat": 46.05, "lon": 7.75 }, { "lat": 46.06, "lon": 7.76 }] },
+  { "type": "way", "id": 4, "tags": { "piste:type": "downhill", "piste:difficulty": "freeride" }, "geometry": [{ "lat": 46.05, "lon": 7.71 }, { "lat": 46.06, "lon": 7.72 }] },
+  { "type": "way", "id": 5, "tags": { "piste:type": "downhill" }, "geometry": [{ "lat": 46.07, "lon": 7.71 }, { "lat": 46.08, "lon": 7.72 }] },
+  { "type": "way", "id": 6, "tags": { "aerialway": "chair_lift" }, "geometry": [{ "lat": 46.01, "lon": 7.78 }, { "lat": 46.09, "lon": 7.79 }] },
+  { "type": "way", "id": 7, "tags": { "aerialway": "pylon" } },
+  { "type": "node", "id": 8, "lat": 46.09, "lon": 7.75, "tags": { "natural": "peak", "name": "Gornergrat", "ele": "3089" } },
+  { "type": "node", "id": 9, "lat": 46.08, "lon": 7.76, "tags": { "natural": "peak", "name": "白馬岳", "ele": "2932" } }
+] }
