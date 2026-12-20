@@ -3,6 +3,8 @@
 // worker both draw with it. At scale k the drawing has k× the pixels, so every
 // pixel-space quantity below is measured in scale-1 pixels (x/k, y/k).
 
+import { summitGrid } from './terrain.mjs';
+
 // Summit coordinates from the Atlas build config and osm-peaks/. Keep the framing and
 // texture stable even when the regions are reordered by days skied.
 export const VIEWS = {
@@ -149,4 +151,135 @@ export function engrave(view, { scale = 1 } = {}) {
     silhouette[k] = Math.max(ink[k], silhouette[k]);
   }
   return { ink, silhouette, outline, width: w, height: h };
+}
+
+// Choosing a view for any resort in the world. A panel's summit comes from a
+// hand-set Atlas view inside its box, else its best named peak, else the
+// highest terrain in the box (boxSummit). ridgeView then frames it.
+const TILE = 256, LABEL_REACH = 300, REFINE = 300, ATLAS_REFINE = 180;
+const BEARINGS = Array.from({ length: 16 }, (_, i) => i * 22.5);
+const inBox = (p, b) => p.lon >= b.w && p.lon <= b.e && p.lat >= b.s && p.lat <= b.n;
+const metres = (a, b) => Math.hypot((a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180), (a.lat - b.lat) * 110574);
+const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const prominence = p => (Number.isFinite(p.prominence ?? null) ? p.prominence : null);
+
+// Largest prominence first; then wikidata; then the highest ele; then by name.
+function rankPeaks(a, b) {
+  const pa = prominence(a), pb = prominence(b);
+  if ((pa === null) !== (pb === null)) return pa === null ? 1 : -1;
+  if (pa !== pb) return pb - pa;
+  if (Boolean(a.wikidata) !== Boolean(b.wikidata)) return a.wikidata ? -1 : 1;
+  if (a.alt !== b.alt) return b.alt - a.alt;
+  return byName(a.name, b.name);
+}
+
+/**
+ * → { source: 'view', view, name, alt } | { source: 'peak', lat, lon, name, alt } | { source: 'terrain' }.
+ * A view's name and alt come from the nearest named peak within 300 m of it (null if none).
+ */
+export function chooseSummit({ box, peaks, views = VIEWS }) {
+  const named = (peaks ?? []).filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && inBox(p, box));
+  const centre = { lat: (box.s + box.n) / 2, lon: (box.w + box.e) / 2 };
+  const inside = Object.entries(views).filter(([, v]) => inBox(v, box))
+    .sort(([ka, a], [kb, b]) => metres(a, centre) - metres(b, centre) || byName(ka, kb));
+  if (inside.length) {
+    const view = inside[0][1];
+    const label = named.filter(p => metres(p, view) <= LABEL_REACH).sort((a, b) => metres(a, view) - metres(b, view))[0];
+    return { source: 'view', view, name: label?.name ?? null, alt: label?.alt ?? null };
+  }
+  const best = named.filter(p => Number.isFinite(p.alt)).sort(rankPeaks)[0];
+  if (best) return { source: 'peak', lat: best.lat, lon: best.lon, name: best.name, alt: best.alt };
+  return { source: 'terrain' };
+}
+
+// Raise the relief in 15 % steps (at most 8) until the outline's highest point
+// sits at least 4 % below the top edge. The floor stays on the bottom edge, so
+// the height drawn at the top edge is floor + relief.
+function fitRelief(height, floor, visible, width) {
+  const clipped = relief => Math.min(...projectFaces({ height, peak: floor + relief, width, relief }).outline) < 0.04 * H;
+  let relief = Math.max(300, 0.85 * visible);
+  for (let step = 0; step < 8 && clipped(relief); step++) relief *= 1.15;
+  return relief;
+}
+
+// One framing attempt at this width: null when the floor is not finite.
+function frame(grid, summit, width) {
+  const hand = summit.source === 'view' ? summit.view : null;
+  if (hand) {
+    // The Atlas look: its own bearing and relief, summit on the top edge.
+    const camera = project(grid, ATLAS_REFINE / grid.mPerUnit, hand.bearing);
+    if (!camera) return undefined;
+    if (!Number.isFinite(sampleFloor(camera.height, width))) return null;
+    return { height: camera.height, peak: camera.peak, relief: hand.relief, bearing: hand.bearing, elevation: camera.peak };
+  }
+  let best = null;
+  for (const bearing of BEARINGS) {
+    const camera = project(grid, REFINE / grid.mPerUnit, bearing);
+    if (!camera) return undefined;
+    const floor = sampleFloor(camera.height, width), visible = camera.peak - floor;
+    if (Number.isFinite(floor) && (!best || visible > best.visible)) best = { ...camera, bearing, floor, visible };
+  }
+  if (!best) return null;
+  const relief = fitRelief(best.height, best.floor, best.visible, width);
+  return { height: best.height, peak: best.floor + relief, relief, bearing: best.bearing, elevation: best.peak };
+}
+
+/**
+ * The engrave input for one panel, or null when the terrain is missing.
+ * grid: a summitGrid (z12) centred on the summit, radius at least the width.
+ * Returns { height, peak, width, relief, seed, bearing, elevation, name, alt }:
+ * peak is the height drawn at the top edge (engrave's input), elevation the
+ * summit's terrain height, alt the label's height (the peak's ele if named).
+ * A hand-set view keeps its width, bearing, relief and seed; missing terrain
+ * narrows any view by 0.75, at most twice.
+ */
+export function ridgeView({ summit, grid, width = 6000, seed }) {
+  const hand = summit.source === 'view' ? summit.view : null;
+  if (hand) ({ width, seed } = hand);
+  for (let attempt = 0; attempt <= 2; attempt++, width *= 0.75) {
+    const view = frame(grid, summit, width);
+    if (view === undefined) return null;
+    if (view) return { ...view, width, seed, name: summit.name ?? null, alt: summit.alt ?? Math.round(view.elevation) };
+  }
+  return null;
+}
+
+const mercX = (lon, n) => (lon + 180) / 360 * n;
+const mercY = (lat, n) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+const unmercX = (x, n) => x / n * 360 - 180;
+const unmercY = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+const boxHalf = (box, n) => Math.max(mercX(box.e, n) - mercX(box.w, n), mercY(box.s, n) - mercY(box.n, n)) / 2;
+
+/** The finest z ≤ 12 at which a square grid covering the box stays within 512 samples across. */
+export function boxZoom(box) {
+  for (let z = 12; z > 0; z--) if (2 * (Math.ceil(boxHalf(box, TILE * 2 ** z)) + 2) + 1 <= 512) return z;
+  return 0;
+}
+
+/** Summit rule 3: the highest terrain sample inside the box, as { lat, lon }, or null. getTile(tx, ty, z). */
+export function boxSummit(box, getTile) {
+  const z = boxZoom(box), n = TILE * 2 ** z;
+  const lat = unmercY((mercY(box.s, n) + mercY(box.n, n)) / 2, n), lon = (box.w + box.e) / 2;
+  const mPerUnit = 40075016.69 * Math.cos(lat * Math.PI / 180) / n;
+  const grid = summitGrid({ lat, lon }, boxHalf(box, n) * mPerUnit, (tx, ty) => getTile(tx, ty, z), z);
+  let top = -Infinity, best = null;
+  for (let j = 0; j < grid.h; j++) {
+    const la = unmercY(grid.y0 + j + 0.5, n);
+    if (la < box.s || la > box.n) continue;
+    for (let i = 0; i < grid.w; i++) {
+      const lo = unmercX(grid.x0 + i + 0.5, n), v = grid.data[j * grid.w + i];
+      if (lo >= box.w && lo <= box.e && v > top) { top = v; best = { lat: la, lon: lo }; }
+    }
+  }
+  return best;
+}
+
+/** A stable 32-bit hash (FNV-1a) of a panel key: the texture seed. */
+export function seedFor(key) {
+  let h = 2166136261;
+  for (const ch of String(key)) {
+    const c = ch.codePointAt(0);
+    for (const byte of c < 128 ? [c] : new TextEncoder().encode(ch)) h = Math.imul(h ^ byte, 16777619);
+  }
+  return h >>> 0;
 }
