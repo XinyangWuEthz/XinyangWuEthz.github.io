@@ -8,15 +8,16 @@ export const CAPTION_H = 40;      // top of every cell: Fondamento numeral (~26)
 export const ATTRIBUTION_H = 16;  // the attribution line (~10 units of text)
 export const ATTRIBUTION_MIN_W = 520; // ~100 characters at 10-unit type
 export const MIN_MAP_SIDE = 180;  // every map's longer side
-export const OVERVIEW_MAX_SHARE = 0.32;
+export const OVERVIEW_MAX_SHARE = 0.22; // of the page height; the resort maps get the rest
 
 const TITLE_H = 64, STATS_H = 24, LEGEND_H = 22, FOOTER_GAP = 8, BLOCK_GAP = 28;
 const MIN_OVERVIEW_SCALE = 0.3;
+const MAX_BLANK = 0.35;   // share of the map block's height the rows may leave empty
 
 const r2 = v => Math.round(v * 100) / 100;
 const box = (x, y, w, h) => ({ x: r2(x), y: r2(y), w: r2(w), h: r2(h) });
 
-const maxColumns = n => (n <= 1 ? 1 : n <= 4 ? 2 : 3);
+const maxColumns = n => Math.min(n, 3);
 
 // One column count: maps share a height limit Hm (found by bisection so the rows just fit), each map
 // keeps its aspect and is centred in its cell, each row is as tall as its tallest map plus the caption,
@@ -42,24 +43,24 @@ function gridWith(cols, panels, indices, top, bottom, below) {
     return cell;
   });
   const smallest = Math.min(...sz.map(m => m.w * m.h));
-  return { cells, smallest, minSide: Math.min(...sz.map(m => Math.max(m.w, m.h))) };
+  return { cells, smallest, minSide: Math.min(...sz.map(m => Math.max(m.w, m.h))), fills: avail - total(lo) <= MAX_BLANK * avail };
 }
 
-// The column count in 1..max whose smallest map is largest.
+// The column count in 1..min(n, 3) whose smallest map is largest (ties: fewer columns), among the counts whose
+// rows leave at most MAX_BLANK of the height empty (wide maps in many columns can leave half the page blank);
+// when no count fills that much, the largest smallest map regardless.
 function grid(panels, indices, top, bottom, below) {
-  let best;
-  for (let c = 1; c <= maxColumns(panels.length); c++) {
-    const g = gridWith(c, panels, indices, top, bottom, below);
-    if (!best || g.smallest > best.smallest * 1.0001) best = g;
-  }
-  return best;
+  const all = Array.from({ length: maxColumns(panels.length) }, (_, k) => gridWith(k + 1, panels, indices, top, bottom, below));
+  const pool = all.some(g => g.fills) ? all.filter(g => g.fills) : all;
+  return pool.reduce((best, g) => (g.smallest > best.smallest * 1.0001 ? g : best));
 }
 
-// Full-size overview box (aspect kept, at most 32 % of the page height, at most the content width), scaled by s.
+// Full-size overview box (aspect kept, at most OVERVIEW_MAX_SHARE of the page height, at most the content width),
+// scaled by s and centred horizontally.
 function overviewBox(overview, y, s) {
   const contentW = PAGE.w - 2 * MARGIN;
   const w = Math.min(contentW, OVERVIEW_MAX_SHARE * PAGE.h * overview.w / overview.h) * s;
-  return box(MARGIN, y, w, w * overview.h / overview.w);
+  return box((PAGE.w - w) / 2, y, w, w * overview.h / overview.w);
 }
 
 // The overview shrinks first: take the largest scale at which every map still reaches the minimum.
