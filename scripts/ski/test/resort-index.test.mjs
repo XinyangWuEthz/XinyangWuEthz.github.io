@@ -72,7 +72,7 @@ test('indexEntry rounds and locates the resort dot', () => {
   assert.equal(e.country, 'France');
   assert.equal(e.conv, 'europe');
   assert.deepEqual(e.at, [6.55, 45.4]);
-  assert.deepEqual(e.km, { easy: 10, intermediate: 20.1, advanced: 3 });
+  assert.deepEqual(e.km, { easy: 10, intermediate: 20.1, advanced: 3, other: 9 });
   assert.equal(e.top, 2952);
   assert.equal(e.box.length, 4);
   for (const v of e.box) assert.equal(v, Math.round(v * 1000) / 1000);
@@ -104,4 +104,12 @@ test('committed resort index is within budget and well formed', () => {
   assert.ok(zlib.gzipSync(raw).length <= 400 * 1024, 'gzipped size');
   assert.equal(new Set(idx.resorts.map(r => r.id)).size, idx.resorts.length, 'ids are unique');
   assert.ok(idx.resorts.every(r => r.id.length <= 10 && r.km && typeof r.km === 'object'));
+});
+
+test('piste km counts OpenSkiMap extreme and other runs too', () => {
+  const f = structuredClone(byId('pt-nohint'));
+  f.properties.statistics.runs.byActivity.downhill.byDifficulty = { other: { lengthInKm: 4.26 }, extreme: { lengthInKm: 0.9 } };
+  const e = indexEntry(f);
+  assert.deepEqual(e.km, { extreme: 0.9, other: 4.3 });
+  assert.ok(Object.values(e.km).reduce((a, b) => a + b, 0) > 0, 'no "0 km of pistes" for such a resort');
 });
