@@ -684,6 +684,32 @@ test('a rule 3 print whose panel still has no named peak after the pistes recove
   assert.equal(r.sent.length, 2);
 });
 
+test('a print that failed while the pistes were down is drawn again once they recover, even at the same summit', async () => {
+  const r = rig([NISEKO]);
+  const [panel] = r.s.plan.panels, key = ridgeKey(panel);
+  r.work.sync();
+  r.pistes(NISEKO.id, 'error');   // offline: the pistes fail ...
+  await tick();
+  r.sent[0].reject(new Error('offline'));   // ... and so does rule 3's summit job
+  await tick();
+  assert.equal(r.job(panel).status, 'error');
+  assert.equal(r.job(panel).fallback, true);
+  r.pistes(NISEKO.id, 'queued');   // the resort row's Retry
+  await tick();
+  r.pistes(NISEKO.id, 'ok', parsed());   // back online, still no named peak: the same rule 3 summit
+  await tick();
+  assert.equal(r.sent.length, 2, 'the print is drawn again without a Mountains Retry');
+  assert.equal(r.sent[1].msg.kind, 'summit');
+  r.sent[1].resolve({ summit: { lat: 42.87, lon: 140.66 } });
+  await tick();
+  r.sent[2].resolve({ ...PRINT, name: null, alt: 1300, elevation: 1300 });
+  await tick();
+  assert.equal(r.job(panel).status, 'ok');
+  assert.equal(r.job(panel).fallback, false);
+  assert.equal(mountainsStatus(r.s.plan, r.work.jobs), 'done');
+  assert.deepEqual(label(r.work.prints().get(key)), [null, 1300]);
+});
+
 test('the preview gets object URLs for the prints; downloads keep the data URLs', async () => {
   const r = rig([ZERMATT]);
   r.work.sync();

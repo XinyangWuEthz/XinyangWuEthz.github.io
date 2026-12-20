@@ -378,7 +378,7 @@ function abortable(p, signal) {
  * onChange() after every state change. jobs: Map<ridge key, { status, print?, choice?, fallback? }>, where choice is
  * the chooseSummit result drawn and fallback marks one made while some of the panel's pistes had failed. Once they
  * all succeed the summit is chosen again: the same one (or rule 3 again) only takes the new name and height, in
- * place; a different one (say terrain → peak) is drawn again.
+ * place; a different one (say terrain → peak), or a print that had failed, is drawn again.
  *
  * A print is two PNGs: the ink (png) and the paper laid under it (paper, the silhouette in the paper colour), so a
  * nearer mountain hides the one behind it. Each print that lands also gets object URLs (href, paperHref) for the
@@ -410,15 +410,16 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
   }
 
   // A print made while some pistes had failed, once they all succeed: chooseSummit again over the merged peaks.
-  // The same summit keeps its print and takes the new label in place; a different one is queued again (the old
-  // print stays on the poster until the new one lands). → whether a print's label changed.
+  // The same summit keeps its print and takes the new label in place; a different one, or a failed print, is queued
+  // again (an old print stays on the poster until the new one lands). → whether a print's label changed.
   function requeue() {
     let relabelled = false;
     for (const p of plan().panels) {
       const k = ridgeKey(p), j = jobs.get(k), pp = panelPistes(p, pistes());
       if (!j?.fallback || (j.status !== 'ok' && j.status !== 'error') || !pp.allOk) continue;
       const choice = chooseSummit({ box: p.box, peaks: pp.peaks });
-      if (!sameSummit(choice, j.choice)) { jobs.set(k, { status: 'queued', print: j.print }); continue; }
+      // A failed print has nothing to relabel: it is drawn again, at the same summit or a new one.
+      if (j.status === 'error' || !sameSummit(choice, j.choice)) { jobs.set(k, { status: 'queued', print: j.print }); continue; }
       Object.assign(j, { choice, fallback: false });
       if (j.status === 'ok') {
         j.print = { ...j.print, name: choice.name ?? null, alt: choice.alt ?? j.print.elevation };
