@@ -202,6 +202,22 @@ export function pngSizeFor(svg, maxPixels, page) {
   return page ? { ...size, dpi: printDpi(Math.max(size.width, size.height), page) } : size;
 }
 
+/** The band's prints for a file: prints (the current ones, ridgeWork.prints()) with each sharp print (from
+ *  ridgeWork.sharp, tagged `from`: the scale-2 ink it was engraved for) put in where that ink is still the current
+ *  one; the label stays the current one. soft: some print that wanted a scale above 2 goes in at scale 2 (it landed
+ *  or was redrawn while the others were sharpened, or its sharp draw failed). */
+export function bandPrints({ scales, sharp, prints }) {
+  let soft = false;
+  const ridges = new Map([...prints].map(([k, v]) => {
+    if ((scales.get(k) ?? 2) <= 2) return [k, v];
+    const s = sharp.get(k);
+    if (s?.from === v.png) return [k, { ...v, png: s.png, paper: s.paper, peakX: s.peakX }];
+    soft = true;
+    return [k, v];
+  }));
+  return { ridges, soft };
+}
+
 /** What one download is: read(), called once, gives the controls' values { kind, format, paper, orientation,
  *  panelKey }; later changes to the controls cannot reach a download already under way. */
 export function downloadSpec(read, plan) {
@@ -431,7 +447,7 @@ function abortable(p, signal) {
  */
 export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, warn = () => {} }) {
   const jobs = new Map();
-  const sharpCache = new Map();   // `${ridge key}@${scale}` → { png, paper, peakX } (data URLs)
+  const sharpCache = new Map();   // `${ridge key}@${scale}` → { png, paper, peakX, from } (data URLs; from: the scale-2 ink)
   let busy = false;
   let turn = Promise.resolve();
   const exclusive = fn => { const p = turn.then(fn, fn); turn = p.catch(() => {}); return p; };
@@ -540,8 +556,8 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
       for (const [key, scale] of scales) {
         const job = jobs.get(key);
         if (!job || job.status !== 'ok' || !job.print || !job.summit || scale <= 2 || signal?.aborted) continue;
-        const ck = `${key}@${scale}`, from = job.print;
-        if (!sharpCache.has(ck)) {
+        const ck = `${key}@${scale}`, from = job.print.png;
+        if (sharpCache.get(ck)?.from !== from) {
           const ctl = new AbortController(), holder = {};
           const stop = () => { ctl.abort(); if (holder.inWorker) cancel(); };
           job.sharpAbort = stop;
@@ -549,7 +565,8 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
           try {
             const r = await work(holder, ctl.signal, { kind: 'ridge', choice: job.choice, summit: job.summit, seed: job.seed, scale },
               ridgeTiles(job.summit, ridgeWidth(job.choice)));
-            if (jobs.get(key) === job && job.print === from) sharpCache.set(ck, { png: r.png, paper: r.paper, peakX: r.peakX });
+            // a relabelled print keeps its ink, so the sharp one still fits; a redrawn one does not
+            if (jobs.get(key) === job && job.print?.png === from) sharpCache.set(ck, { png: r.png, paper: r.paper, peakX: r.peakX, from });
           } catch (e) {
             if (!ctl.signal.aborted) { warn(key, e); fellBack = true; }
           } finally {
@@ -559,7 +576,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
         }
         if (jobs.get(key) !== job) { prints.delete(key); continue; }
         const p = sharpCache.get(ck);
-        if (p) prints.set(key, { ...prints.get(key), ...p });
+        if (p && p.from === job.print?.png) prints.set(key, { ...prints.get(key), ...p });
       }
       for (const key of [...prints.keys()]) if (!jobs.has(key)) prints.delete(key);
       return { prints, fellBack };
@@ -1005,20 +1022,24 @@ export function start(doc = document) {
       const panelKey = only === undefined ? null : state.plan.panels[only].key;
       const px = format === 'svg' ? null : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page);
       const layout = layoutFor(state.plan, { kind, only, page });
-      let sharp = { prints: ridges.prints(), fellBack: false };
-      if (layout.band) {
-        ui.downloadNote.textContent = 'Sharpening mountains for print…';
-        sharp = await ridges.sharp(ridgeScales(state.plan, layout, page, px?.dpi ?? 300));
-      }
+      const scales = layout.band ? ridgeScales(state.plan, layout, page, px?.dpi ?? 300) : new Map();
       const fonts = await loadFonts();
+      // Sharpen; a print that lands or is redrawn meanwhile gets another pass (at most three in all). The snapshot is
+      // taken right after the last pass, with no wait in between, so what was sharpened is what goes in.
+      let sharp = { prints: new Map(), fellBack: false };
+      for (let pass = 0; pass < 3 && scales.size; pass++) {
+        ui.downloadNote.textContent = 'Sharpening mountains for print…';
+        sharp = await ridges.sharp(scales);
+        if (sharp.fellBack || !bandPrints({ scales, sharp: sharp.prints, prints: ridges.prints() }).soft) break;
+      }
       const d = data();   // one snapshot after the waits: plan, data and the chosen panel agree
       const i = panelKey === null ? undefined : d.plan.panels.findIndex(p => p.key === panelKey);
       if (i === -1) throw new Error('the chosen map was removed');
-      const ridgesNow = new Map([...d.ridges].map(([k, v]) => [k, sharp.prints.get(k) ?? v]));
-      const svg = posterSvg({ ...d, ridges: ridgesNow, title: currentTitle(), fonts, kind, only: i, page });
+      const band = bandPrints({ scales, sharp: sharp.prints, prints: d.ridges });
+      const svg = posterSvg({ ...d, ridges: band.ridges, title: currentTitle(), fonts, kind, only: i, page });
       // the same moment as the snapshot: whatever had not arrived is not in the file
       const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges, only: i });
-      if (sharp.fellBack) notes.push(SHARP_NOTE);
+      if (band.soft) notes.push(SHARP_NOTE);
       const base = kind === 'poster' ? 'ski-poster' : i === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[i].numeral}`;
       const name = base + fileSuffix(page);
       if (format === 'svg') save(new Blob([physicalSvg(svg, page)], { type: 'image/svg+xml' }), `${name}.svg`);

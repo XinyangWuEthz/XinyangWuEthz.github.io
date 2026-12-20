@@ -6,7 +6,7 @@ import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
-  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec,
+  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec, bandPrints,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
@@ -940,4 +940,37 @@ test('downloadSpec reads the controls once and names the sheet and the map', () 
   assert.equal(reads, 1);
   const poster = downloadSpec(() => ({ kind: 'poster', format: 'weird', paper: 'A2', orientation: 'portrait', panelKey: 'all' }), plan);
   assert.deepEqual(poster, { kind: 'poster', format: 'pdf', page: pageFor('A2'), only: undefined });
+});
+
+// ---- review fix: prints that change or land while sharpening ----------------------------------------------------
+test('a print relabelled while it is sharpened keeps its sharp print, tagged with the ink it came from', async () => {
+  const { r, key } = await drawn();
+  const done = r.work.sharp(new Map([[key, 3]]));
+  await tick();
+  const job = r.job(r.s.plan.panels[0]);
+  job.print = { ...job.print, name: 'Renamed' };   // as requeue() relabels: a new object, the same ink
+  r.sent.shift().resolve(SHARP3);
+  const { prints, fellBack } = await done;
+  assert.equal(fellBack, false);
+  assert.equal(prints.get(key).png, SHARP3.png);
+  assert.equal(prints.get(key).from, PRINT.png);
+});
+
+test('bandPrints uses a sharp print only for the ink it was made from, and flags soft ones', () => {
+  const cur = (png, name = 'N') => ({ png, paper: `${png}-paper`, name, alt: 1, peakX: 0.5 });
+  const scales = new Map([['a', 3], ['b', 3], ['c', 3], ['d', 2]]);
+  const prints = new Map([['a', cur('A', 'New name')], ['b', cur('B2')], ['c', cur('C')], ['d', cur('D')]]);
+  const sharp = new Map([
+    ['a', { png: 'A3', paper: 'A3p', peakX: 0.4, from: 'A' }],   // still the same ink: used, with the current label
+    ['b', { png: 'B3', paper: 'B3p', peakX: 0.4, from: 'B1' }],  // redrawn meanwhile: not used
+    ['d', cur('D')],
+  ]);                                                             // c landed after sharpening: none
+  const { ridges, soft } = bandPrints({ scales, sharp, prints });
+  assert.deepEqual(ridges.get('a'), { png: 'A3', paper: 'A3p', name: 'New name', alt: 1, peakX: 0.4 });
+  assert.equal(ridges.get('b').png, 'B2');
+  assert.equal(ridges.get('c').png, 'C');
+  assert.equal(ridges.get('d').png, 'D');
+  assert.equal(soft, true);
+  assert.equal(bandPrints({ scales: new Map([['a', 3]]), sharp, prints: new Map([['a', cur('A')]]) }).soft, false);
+  assert.equal(bandPrints({ scales: new Map([['d', 2]]), sharp: new Map(), prints: new Map([['d', cur('D')]]) }).soft, false);
 });
