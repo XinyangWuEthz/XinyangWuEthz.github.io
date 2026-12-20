@@ -1,9 +1,21 @@
-// Read one Garmin FIT file into positioned points plus session descent.
+// Read one Garmin FIT file into positioned points and ski session totals.
 import fs from 'node:fs';
 import path from 'node:path';
 import FitParserMod from 'fit-file-parser';
 
 const FitParser = FitParserMod.default || FitParserMod;
+
+// A recording can start with an empty session. The watch's ski distance
+// covers the runs before any trimming or simplification for the maps.
+export function skiTotals(sessions = []) {
+  let distance = 0, descent = 0;
+  for (const session of sessions) {
+    if (session.sport && session.sport !== 'alpine_skiing') continue;
+    distance += session.total_distance ?? 0;
+    descent += session.total_descent ?? 0;
+  }
+  return { distance, descent };
+}
 
 export async function readActivity(file) {
   const data = await new Promise((resolve, reject) => {
@@ -18,5 +30,5 @@ export async function readActivity(file) {
       t: Math.round(new Date(r.timestamp).getTime() / 1000),
     }));
   if (!points.length) return null;
-  return { id: path.basename(file).replace(/_ACTIVITY\.fit$/, ''), points, descent: (data.sessions || [])[0]?.total_descent ?? 0 };
+  return { id: path.basename(file).replace(/_ACTIVITY\.fit$/, ''), points, ...skiTotals(data.sessions) };
 }

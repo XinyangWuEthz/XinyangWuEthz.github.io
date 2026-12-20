@@ -14,17 +14,18 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     <h1 id="atlas-title">Ski Atlas</h1>
     <div class="metrics" role="group" aria-label="Peak height" hidden>
       <button type="button" data-view="daily" aria-pressed="false">Daily descent</button>
+      <button type="button" data-view="distance" aria-pressed="false">Daily distance</button>
       <button type="button" data-view="highest" aria-pressed="true">Highest point</button>
     </div>
   </div>
 
   <div class="viewport">
     <div class="ridge" role="toolbar" aria-label="Regions by highest point" style={`min-width:${minWidth}px;--count:${peaks.length}`}>
-      {peaks.map(({ region: r, descent, highest, weight, width, featured }) => (
+      {peaks.map(({ region: r, descent, distance, highest, weight, width, featured }) => (
         <button type="button" class:list={["peak", { active: featured }]} data-id={r.id}
           aria-pressed={featured ? "true" : "false"} aria-label={`${r.numeral} ${r.name}`} tabindex={featured ? 0 : -1}
           style={{
-            "--daily": descent.toFixed(5), "--highest": highest.toFixed(5),
+            "--daily": descent.toFixed(5), "--distance": distance.toFixed(5), "--highest": highest.toFixed(5),
             "--weight": weight.toFixed(3), "--width": (100 * width).toFixed(2) + "%",
             "min-width": slotWidth(r) + "px",
           }}>
@@ -37,7 +38,7 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
   </div>
 
   <div class="readings" aria-live="polite" aria-atomic="true">
-    {peaks.map(({ region: r, mean, featured }) => (
+    {peaks.map(({ region: r, mean, dailyKm, featured }) => (
       <div class:list={["reading", { active: featured }]} data-id={r.id}>
         <a class="chapter" href={`#r-${r.id}`}>
           <TrackPreview panels={r.panels} />
@@ -48,9 +49,11 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
         </a>
         <dl class="stats">
           <div><dt>Days</dt><dd>{r.stats.days}</dd></div>
-          <div><dt>Total descent</dt><dd>{fmt(r.stats.descent)} <small>m</small></dd></div>
-          <div class="highest"><dt>Highest point</dt><dd>{fmt(r.stats.highest)} <small>m</small></dd></div>
-          <div class="daily"><dt>Daily descent</dt><dd>{fmt(mean)} <small>m / day</small></dd></div>
+          <div class="total-descent"><dt>Total descent</dt><dd>{fmt(r.stats.descent)} <small>m</small></dd></div>
+          <div class="distance"><dt>Total distance</dt><dd>{fmt(r.stats.distance / 1000, 1)} <small>km</small></dd></div>
+          <div class="metric highest"><dt>Highest point</dt><dd>{fmt(r.stats.highest)} <small>m</small></dd></div>
+          <div class="metric daily"><dt>Daily descent</dt><dd>{fmt(mean)} <small>m / day</small></dd></div>
+          <div class="metric distance"><dt>Daily distance</dt><dd>{fmt(dailyKm, 1)} <small>km / day</small></dd></div>
         </dl>
       </div>
     ))}
@@ -181,6 +184,7 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     color: #1b1d21;
   }
   [data-metric="daily"] .peak { --level: var(--daily); }
+  [data-metric="distance"] .peak { --level: var(--distance); }
   .art {
     position: absolute;
     pointer-events: none;
@@ -296,8 +300,11 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     white-space: nowrap;
   }
   dd small { font-size: .5em; letter-spacing: 0; }
-  .highest :is(dt, dd), .daily :is(dt, dd) { color: var(--blue); }
-  [data-metric="daily"] .highest, [data-metric="highest"] .daily { display: none; }
+  .metric :is(dt, dd) { color: var(--blue); }
+  [data-metric="distance"] .total-descent,
+  .index:not([data-metric="distance"]) .distance,
+  .index:not([data-metric="highest"]) .highest,
+  .index:not([data-metric="daily"]) .daily { display: none; }
   .explore {
     align-self: center;
     color: #55564f;
@@ -313,14 +320,19 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     .reading { grid-template-columns: 1fr; gap: 24px; }
     .chapter { gap: 4cqw; }
     .stats { grid-template-columns: auto auto auto; justify-content: space-between; text-align: left; }
-    .stats div:last-child, .stats .highest { text-align: right; }
+    .stats .metric { text-align: right; }
     .name { font-size: clamp(21px, 5.7cqw, 28px); }
     dd { font-size: clamp(23px, 6.8cqw, 30px); }
     dt { font-size: clamp(10px, 2.8cqw, 12px); }
   }
   @container (max-width: 540px) {
     .topline { flex-direction: column; }
-    .metrics { gap: 24px; }
+    .metrics:not([hidden]) {
+      width: min(100%, 360px);
+      justify-content: space-between;
+      gap: 8px;
+      font-size: clamp(12px, 4.3cqw, 14px);
+    }
     .peak {
       --height: calc(18px + (var(--ridge-height) - 54px) * var(--level));
       height: calc(var(--height) + 36px);

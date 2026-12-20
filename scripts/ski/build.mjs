@@ -36,7 +36,7 @@ for (const f of fs.readdirSync(FIT_DIR).filter(f => f.endsWith('.fit')).sort()) 
   acts.push({
     id: a.id, regionId, resort, points, runs, lifts,
     // maxAlt is filled from the terrain model once the panel grid exists (step 2)
-    day: { date: localDate(a.points[0].t), descent: a.descent, runs: countRuns(runs), maxAlt: NaN },
+    day: { date: localDate(a.points[0].t), distance: a.distance, descent: a.descent, runs: countRuns(runs), maxAlt: NaN },
   });
 }
 console.log(`${acts.length} activities`);
@@ -121,8 +121,16 @@ for (const region of REGIONS) {
 // 3. order, number, totals, write
 out.sort((a, b) => b.stats.days - a.stats.days || b.stats.descent - a.stats.descent);
 out.forEach((r, k) => { r.numeral = toRoman(k + 1); });
-const allDays = acts.map(a => a.day);
-const total = summarise(allDays);
+// Count a day spent in two regions only once on their shared map.
+function mapTotals(activities) {
+  const { days, distance, descent, highest } = summarise(activities.map(a => a.day));
+  return {
+    days,
+    regions: new Set(activities.map(a => a.regionId)).size,
+    resorts: new Set(activities.map(a => a.resort)).size,
+    distance, descent, highest,
+  };
+}
 // Peak labels: phone is the tightest case (12 px labels on a ~335 px map column).
 const maxPanelW = Math.max(...out.flatMap(r => r.panels.map(p => p.w)));
 const PHONE_PX_PER_UNIT = 335 / maxPanelW;
@@ -201,9 +209,9 @@ const detResorts = placeLabels(detMarks, detGrid, DET_PX).map(({ name, regionId,
 const [dbx0, dby0] = ovXY({ lon: detFrame.w, lat: detFrame.n }), [dbx1, dby1] = ovXY({ lon: detFrame.e, lat: detFrame.s });
 
 const atlas = {
-  firstMonth: allDays.map(d => d.date).sort()[0].slice(0, 7),
+  firstMonth: acts.map(a => a.day.date).sort()[0].slice(0, 7),
   maxPanelW,
-  totals: { days: total.days, regions: out.length, resorts: new Set(acts.map(a => a.resort)).size, descent: total.descent, highest: Math.max(...out.map(r => r.stats.highest)) },
+  totals: mapTotals(acts),
   overview: {
     w: ovGrid.w, h: ovGrid.h, mPerUnit: OVERVIEW_M_PER_UNIT, locatorAspect: r1(locGrid.w / locGrid.h * 100) / 100,
     ...ovTerrain, tracks: '/ski/overview.tracks.svg', locator: '/ski/locator.svg',
@@ -213,6 +221,7 @@ const atlas = {
   },
   detail: {
     id: DETAIL.id, name: DETAIL.name, regions: DETAIL.regions.filter(id => out.some(r => r.id === id)),
+    totals: mapTotals(detActs),
     w: detGrid.w, h: detGrid.h, mPerUnit: DETAIL.mPerUnit, labelPxPerUnit: r1(DET_PX * 1000) / 1000, phonePxPerUnit: r1(DET_PHONE * 1000) / 1000,
     ...detTerrain, tracks: `/ski/${DETAIL.id}.tracks.svg`, resorts: detResorts,
   },

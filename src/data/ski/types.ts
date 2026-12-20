@@ -19,7 +19,7 @@ export type Region = {
   name: string;
   area: string;
   resorts: string[];
-  stats: { days: number; runs: number; descent: number; highest: number; seasons: string[] };
+  stats: { days: number; runs: number; distance: number; descent: number; highest: number; seasons: string[] };
   panels: Panel[];
 };
 
@@ -40,10 +40,20 @@ export type Overview = {
   detailBox: { x: number; y: number; w: number; h: number };
 };
 
+export type MapTotals = {
+  days: number;
+  regions: number;
+  resorts: number;
+  distance: number;
+  descent: number;
+  highest: number;
+};
+
 export type Detail = {
   id: string;
   name: string;
   regions: string[];
+  totals: MapTotals;
   w: number;
   h: number;
   mPerUnit: number;
@@ -61,11 +71,12 @@ export type Atlas = {
   maxPanelW: number;
   overview: Overview;
   detail: Detail;
-  totals: { days: number; regions: number; resorts: number; descent: number; highest: number };
+  totals: MapTotals;
   regions: Region[];
 };
 
 export const M_PER_UNIT = 28;
 
-/** 211405 -> "211 405" with a thin space. */
-export const fmt = (n: number) => n.toLocaleString("en-US").replace(/,/g, "\u2009");
+/** Separate thousands with a thin space and keep optional decimal places. */
+export const fmt = (n: number, digits?: number) =>
+  n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace(/,/g, "\u2009");

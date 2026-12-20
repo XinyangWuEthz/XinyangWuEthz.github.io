@@ -6,6 +6,7 @@ import { toRoman } from '../stats.mjs';
 
 const raw = fs.readFileSync('src/data/ski/atlas.json', 'utf8');
 const atlas = JSON.parse(raw);
+const detailRegions = atlas.regions.filter(r => atlas.detail.regions.includes(r.id));
 
 test('regions have stable unique ids and are numbered by days, then descent', () => {
   assert.ok(atlas.regions.length > 0);
@@ -22,21 +23,34 @@ test('each visited region has complete statistics', () => {
   for (const { id, stats: s } of atlas.regions) {
     assert.ok(Number.isInteger(s.days) && s.days > 0, id);
     assert.ok(Number.isInteger(s.runs) && s.runs >= 0, id);
+    assert.ok(Number.isInteger(s.distance) && s.distance > 0, id);
     assert.ok(Number.isInteger(s.descent) && s.descent >= 0, id);
     assert.ok(Number.isFinite(s.highest) && s.highest > 0, id);
   }
 });
 
-test('totals agree with the current regions', () => {
-  const { totals, regions } = atlas;
+function assertTotals(totals, regions) {
   assert.equal(totals.regions, regions.length);
   assert.equal(totals.resorts, new Set(regions.flatMap(r => r.resorts)).size);
   assert.equal(totals.highest, Math.max(...regions.map(r => r.stats.highest)));
-  // A skier can visit multiple regions on the same day. Descent is rounded per region.
+  // A skier can visit multiple regions on the same day. Totals are rounded per region.
+  assert.ok(Number.isInteger(totals.days));
   assert.ok(totals.days >= Math.max(...regions.map(r => r.stats.days)));
   assert.ok(totals.days <= regions.reduce((n, r) => n + r.stats.days, 0));
-  const descent = regions.reduce((n, r) => n + r.stats.descent, 0);
-  assert.ok(Math.abs(totals.descent - descent) <= regions.length / 2);
+  for (const field of ['distance', 'descent']) {
+    const sum = regions.reduce((n, r) => n + r.stats[field], 0);
+    assert.ok(Number.isInteger(totals[field]), field);
+    assert.ok(Math.abs(totals[field] - sum) <= regions.length / 2, field);
+  }
+}
+
+test('totals agree with the current regions', () => {
+  assertTotals(atlas.totals, atlas.regions);
+});
+
+test('Western Swiss Alps totals cover only the regions on the detail map', () => {
+  assert.equal(detailRegions.length, atlas.detail.regions.length);
+  assertTotals(atlas.detail.totals, detailRegions);
 });
 
 test('altitude spikes removed', () => {
@@ -104,7 +118,7 @@ test('detail map of the western Swiss cluster: files, every resort of its region
   assert.ok(d && d.w > 400 && d.h > 400, d && `${d.w}x${d.h}`);
   for (const f of [d.terrain, d.tracks]) assert.ok(fs.statSync(`public${f}`).size > 0, f);
   assert.ok(fs.statSync(`public${d.terrain}`).size < 1.5e6, 'terrain size');
-  const want = atlas.regions.filter(r => d.regions.includes(r.id)).flatMap(r => r.resorts).sort();
+  const want = detailRegions.flatMap(r => r.resorts).sort();
   assert.deepEqual(d.resorts.map(r => r.name).sort(), want);
   assert.ok(!d.regions.includes('praettigau') && !d.regions.includes('innsbruck') && !d.regions.includes('trois-vallees'));
   for (const r of d.resorts) assert.ok(r.x >= 0 && r.x <= d.w && r.y >= 0 && r.y <= d.h, r.name);

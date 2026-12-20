@@ -2,6 +2,7 @@
 import BaseLayout from "@layouts/BaseLayout.astro";
 import SkiDefs from "@components/ski/SkiDefs.astro";
 import RegionSection from "@components/ski/RegionSection.astro";
+import RidgeNav from "@components/ski/RidgeNav.astro";
 import AtlasIndex from "@components/ski/AtlasIndex.astro";
 import Overview from "@components/ski/Overview.astro";
 import Detail from "@components/ski/Detail.astro";
@@ -13,7 +14,7 @@ const atlas = atlasJson as Atlas;
 ---
 <BaseLayout
   title="Ski Atlas | Xinyang Wu"
-  description="Alpine ski tracks mapped by region, with daily descent and the highest point reached."
+  description="Alpine ski tracks mapped by region, with daily distance, daily descent and the highest point reached."
   bodyClass="ski-page"
 >
   <SkiDefs />
@@ -21,6 +22,7 @@ const atlas = atlasJson as Atlas;
     <AtlasIndex regions={atlas.regions} />
     <Overview atlas={atlas} />
     <Detail atlas={atlas} />
+    <RidgeNav regions={atlas.regions} />
 
     {atlas.regions.map((r, i) => (
       <RegionSection region={r} next={atlas.regions[i + 1]} maxPanelW={atlas.maxPanelW} note={notes[r.id]} />
@@ -36,8 +38,9 @@ const atlas = atlasJson as Atlas;
       </div>
       <div>
         <h3>Cartography</h3>
-        <p>Each illustrated summit represents one region. Its height reflects either the highest point I reached
-          or my average descent per ski day.</p>
+        <p>Each summit represents one region. Its height shows my highest point, average daily descent
+          or average daily distance. I divide the totals recorded by my watch by the number of days
+          I skied in that region.</p>
         <p>Contours and relief come from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using
           Copernicus data) and other public sources. Peak names © OpenStreetMap contributors, ODbL.</p>
       </div>
@@ -51,19 +54,50 @@ const atlas = atlasJson as Atlas;
 
 <script>
   // Measure the stationary sections. Only their headings move, never the anchor targets.
-  const headings = [...document.querySelectorAll<HTMLElement>("[data-slide]")];
+  const ridge = document.querySelector<HTMLElement>(".ridge-nav")!;
+  const peaks = new Map([...ridge.querySelectorAll("a")].map(a => [a.hash, a]));
+  const headings = [...document.querySelectorAll<HTMLElement>("[data-slide]")].map(el => {
+    const section = el.closest("section")!;
+    const nav = section.querySelector<HTMLElement>(".region-nav");
+    if (nav) nav.dataset.pinned = "false";
+    return { el, section, peak: peaks.get("#" + section.id), nav };
+  });
+  let current: (typeof headings)[number] | undefined;
   const masthead = document.querySelector<HTMLElement>(".atlas h1")!;
   const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  const settle = 0.42;
   let pending = 0;
   function update() {
     pending = 0;
     const vh = innerHeight;
-    const positions = headings.map(el => el.closest("section")!.getBoundingClientRect().top);
+    const positions = headings.map(({ section }) => section.getBoundingClientRect().top);
+    // Both sets of links follow the same chapter, even when the ridge is hidden.
+    let active: typeof current;
+    for (const [i, heading] of headings.entries()) {
+      if (positions[i] <= vh * (heading.section.id === "colophon" ? 0.82 : settle)) {
+        active = heading.nav ? heading : undefined;
+      }
+    }
+    if (current !== active) {
+      const focused = current?.nav?.querySelector("a:focus-visible");
+      current?.peak?.removeAttribute("aria-current");
+      if (current?.nav) current.nav.dataset.pinned = "false";
+      current = active;
+      current?.peak?.setAttribute("aria-current", "location");
+      if (current?.nav) {
+        current.nav.dataset.pinned = "true";
+        if (focused) {
+          const link = focused.matches(":first-child") ? "a:first-child" : "a:last-child";
+          current.nav.querySelector<HTMLElement>(link)?.focus({ preventScroll: true });
+        }
+      }
+    }
+    if (!motion.matches) return;
     const drift = Math.min(10, Math.max(0, scrollY * 0.05)).toFixed(1) + "px";
     if (masthead.style.getPropertyValue("--drift") !== drift) masthead.style.setProperty("--drift", drift);
-    headings.forEach((el, i) => {
+    headings.forEach(({ el }, i) => {
       // Settle into the grid just above the middle of the viewport, in either scroll direction.
-      const offset = Math.min(1, Math.max(0, (positions[i] / vh - 0.42) / 0.58));
+      const offset = Math.min(1, Math.max(0, (positions[i] / vh - settle) / (1 - settle)));
       const distance = Math.min(20, innerWidth * 0.025) * offset;
       const slide = distance.toFixed(1) + "px";
       if (el.style.getPropertyValue("--slide") !== slide) el.style.setProperty("--slide", slide);
@@ -72,22 +106,17 @@ const atlas = atlasJson as Atlas;
   function queue() {
     if (!pending) pending = requestAnimationFrame(update);
   }
-  function syncMotion() {
-    if (motion.matches) {
-      addEventListener("scroll", queue, { passive: true });
-      addEventListener("resize", queue);
-      queue();
-    } else {
-      removeEventListener("scroll", queue);
-      removeEventListener("resize", queue);
-      cancelAnimationFrame(pending);
-      pending = 0;
-      headings.forEach(el => el.style.removeProperty("--slide"));
+  addEventListener("scroll", queue, { passive: true });
+  addEventListener("resize", queue);
+  addEventListener("pageshow", queue);
+  motion.addEventListener("change", () => {
+    if (!motion.matches) {
+      headings.forEach(({ el }) => el.style.removeProperty("--slide"));
       masthead.style.removeProperty("--drift");
     }
-  }
-  motion.addEventListener("change", syncMotion);
-  syncMotion();
+    queue();
+  });
+  queue();
 
   // The map and its list are two ways to reach the same chapter.
   for (const map of document.querySelectorAll(".overview, .detail")) {
@@ -160,7 +189,7 @@ const atlas = atlasJson as Atlas;
     color: #1b1d21;
   }
   .ski-page .atlas, .ski-page .atlas :is(section, h2)[id] {
-    scroll-margin-top: 96px;
+    scroll-margin-top: var(--anchor-top);
   }
   .ski-page [data-slide] {
     translate: calc(-1 * var(--slide, 0px)) calc(var(--slide, 0px) * 0.6);
@@ -191,12 +220,24 @@ const atlas = atlasJson as Atlas;
 
 <style>
   .atlas {
-    max-width: 1440px;
+    --atlas-width: 1440px;
+    --atlas-padding: 72px;
+    --anchor-top: 96px;
+    --page-margin: max(0px, (100vw - var(--atlas-width)) / 2);
+    max-width: var(--atlas-width);
     margin: 0 auto;
-    padding: 0 72px;
+    padding: 0 var(--atlas-padding);
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
     column-gap: 24px;
+  }
+  @media (min-width: 1024px) and (min-height: 560px) {
+    .atlas {
+      --ridge-display: flex;
+      --ridge-width: clamp(92px, 8vw, 106px);
+      /* Count the existing page margin toward the room needed by the peaks. */
+      --ridge-gap: max(0px, var(--ridge-width) + 16px - var(--atlas-padding) - var(--page-margin));
+    }
   }
   .colophon {
     grid-column: 1 / -1;
@@ -234,12 +275,12 @@ const atlas = atlasJson as Atlas;
   .colophon a { padding: 12px 0; }
   .colophon a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 4px; }
   @media (max-width: 1023px) {
-    .atlas { padding: 0 40px; }
+    .atlas { --atlas-padding: 40px; }
     .colophon h2 { grid-column: 1 / -1; }
     .colophon div { grid-column: span 6; }
   }
   @media (max-width: 767px) {
-    .atlas { display: block; padding: 0 20px; }
+    .atlas { display: block; --atlas-padding: 20px; }
     .colophon { grid-template-columns: 1fr; gap: 24px; margin: 80px 0 36px; }
     .colophon div { grid-column: 1; max-width: none; }
   }

@@ -1,6 +1,7 @@
 ---
 // Both resort dots and region numerals link to the chapters below.
-import { fmt, type Atlas } from "@data/ski/types";
+import type { Atlas } from "@data/ski/types";
+import MapStats from "./MapStats.astro";
 
 type Props = { atlas: Atlas };
 const { atlas } = Astro.props;
@@ -21,11 +22,7 @@ const resorts = o.resorts.map(r => {
 <section class="overview" id="overview" aria-labelledby="overview-title">
   <div class="heading">
     <h2 id="overview-title" data-slide>Overview</h2>
-    <dl class="totals">
-      <div><dt>Days</dt><dd>{atlas.totals.days}</dd></div>
-      <div><dt>Regions</dt><dd>{atlas.totals.regions}</dd></div>
-      <div><dt>Descent</dt><dd>{fmt(atlas.totals.descent)} <small>m</small></dd></div>
-    </dl>
+    <MapStats totals={atlas.totals} />
   </div>
   <div class="plate">
     <figure>
@@ -78,7 +75,7 @@ const resorts = o.resorts.map(r => {
     grid-column: 1 / -1;
     margin-top: clamp(64px, 7vw, 104px);
   }
-  .heading, .totals {
+  .heading {
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
@@ -89,20 +86,6 @@ const resorts = o.resorts.map(r => {
     letter-spacing: -.04em;
     line-height: 1.03;
   }
-  .totals { text-align: right; }
-  .totals dt {
-    color: #62635e;
-    text-transform: uppercase;
-    letter-spacing: .1em;
-    font-size: 11px;
-  }
-  .totals dd {
-    font-size: 24px;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -.02em;
-    line-height: 1.2;
-  }
-  .totals small { font-size: .6em; }
   .plate { margin: 18px auto 0; }
   @media (min-width: 768px) {
     .plate { width: min(100%, clamp(680px, 95svh, 1040px)); }
@@ -385,14 +368,6 @@ const resorts = o.resorts.map(r => {
   @media (max-width: 767px) {
     .heading {
       display: block;
-    }
-    .totals {
-      margin-top: 24px;
-      gap: 12px;
-      text-align: left;
-    }
-    .totals dd {
-      font-size: 21px;
     }
     /* edge to edge on phones; the scale bar measures against the wider figure */
     figure {

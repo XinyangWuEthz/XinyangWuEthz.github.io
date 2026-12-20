@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ridgeLayout } from '../../../src/components/ski/ridgeLayout.mjs';
 
-const region = (id, days, descent, highest) => ({ id, stats: { days, descent, highest } });
+const region = (id, days, descent, highest, distance = 0) => ({ id, stats: { days, descent, highest, distance } });
 
 test('the opening region follows its id across reordering and new records', () => {
   const preferred = region('mattertal-saastal', 12, 74439, 3529);
@@ -35,6 +35,30 @@ test('the fallback is the highest point, independent of days or daily descent', 
       assert.ok(0.45 * p.width * p.weight < distance);
     }
   }
+});
+
+test('distance compares unrounded kilometres per ski day, independent of total distance', () => {
+  const moreTotal = region('a', 4, 20000, 3400, 90001);
+  const moreDaily = region('b', 2, 8000, 3200, 60000);
+  const [a, b] = ridgeLayout([moreTotal, moreDaily]);
+  assert.equal(a.dailyKm, 22.50025);
+  assert.equal(b.dailyKm, 30);
+  assert.equal(a.distance, a.dailyKm / b.dailyKm);
+  assert.equal(b.distance, 1);
+  assert.equal(a.featured, true);
+  assert.equal(a.descent, 1);
+});
+
+test('zero days and zero distances yield zero without flattening a short day', () => {
+  const none = region('a', 0, 0, 2000, 500);
+  const [a, b] = ridgeLayout([none, region('b', 1, 0, 2000)]);
+  for (const p of [a, b]) {
+    assert.equal(p.dailyKm, 0);
+    assert.equal(p.distance, 0);
+  }
+  const [, short] = ridgeLayout([none, region('c', 1, 100, 2000, 500)]);
+  assert.equal(short.dailyKm, 0.5);
+  assert.equal(short.distance, 1);
 });
 
 test('single, tied and growing sets stay bounded with one default selection', () => {

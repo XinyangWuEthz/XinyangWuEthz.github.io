@@ -25,7 +25,7 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / phoneWidth) * 100).toFixed(3)}%`;
     <h2 id={`r-${region.id}-title`}>{region.name.replaceAll(" · ", "\u00a0· ")}</h2>
     <p class="resorts">{region.resorts.join(" · ")}&nbsp; — &nbsp;{region.area}</p>
   </div>
-  <nav aria-label={`Navigation for ${region.name}`}>
+  <nav class="region-nav" aria-label={`Navigation for ${region.name}`}>
     <a href="#overview">↑ Overview</a>
     {next ? <a href={`#r-${next.id}`} aria-label={`Next region, ${next.name}`}>Next region →</a> : <a href="#colophon">Colophon ↓</a>}
   </nav>
@@ -39,6 +39,7 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / phoneWidth) * 100).toFixed(3)}%`;
     <dl class="stats">
       <div><dt>Days</dt><dd>{s.days}</dd></div>
       <div><dt>Runs</dt><dd>{s.runs}</dd></div>
+      <div><dt>Distance</dt><dd>{fmt(s.distance / 1000, 1)}<small>km</small></dd></div>
       <div><dt>Descent</dt><dd>{fmt(s.descent)}<small>m</small></dd></div>
       <div><dt>Highest</dt><dd>{fmt(s.highest)}<small>m</small></dd></div>
       <div><dt>Seasons</dt><dd class="seasons">{seasons}</dd></div>
@@ -67,6 +68,7 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / phoneWidth) * 100).toFixed(3)}%`;
     grid-template-columns: subgrid;
     align-content: start;
     margin-top: clamp(88px, 9vw, 136px);
+    margin-right: var(--ridge-gap, 0px);
   }
   .heading {
     grid-column: 1 / -1;
@@ -84,6 +86,18 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / phoneWidth) * 100).toFixed(3)}%`;
     font-size: 13px;
     z-index: 1;
   }
+  /* Without scripting each chapter keeps its own links beside its title. */
+  nav[data-pinned="false"] { display: none; }
+  nav[data-pinned="true"] {
+    position: fixed;
+    top: var(--anchor-top);
+    right: calc(var(--page-margin) + var(--atlas-padding) + var(--ridge-gap, 0px));
+    z-index: 9;
+    background: #fbfaf7f2;
+    box-shadow: 0 0 10px 5px #fbfaf7f2;
+  }
+  /* Reserve the same slot when the last link reads "Colophon ↓". */
+  nav a:last-child { min-width: 6.5em; }
   nav a {
     display: inline-flex;
     align-items: center;
@@ -241,6 +255,7 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / phoneWidth) * 100).toFixed(3)}%`;
     }
   }
   @media (max-width: 767px) {
+    nav[data-pinned="true"] { top: 57px; }
     .region {
       grid-template-columns: minmax(0, 1fr);
       margin-top: 72px;

@@ -6,6 +6,11 @@ import fs from 'node:fs';
 const html = fs.readFileSync('dist/ski/index.html', 'utf8');
 const home = fs.readFileSync('dist/index.html', 'utf8');
 const atlas = JSON.parse(fs.readFileSync('src/data/ski/atlas.json', 'utf8'));
+const mapSection = map => html.split(`<section class="${map}"`)[1].split('</section>')[0];
+const fmt = n => Math.round(n).toLocaleString('en-US').replaceAll(',', '\u2009');
+const km = metres => (metres / 1000).toLocaleString('en-US', {
+  minimumFractionDigits: 1, maximumFractionDigits: 1,
+}).replaceAll(',', '\u2009');
 
 test('the panorama and its directory follow the same order as the chapters', () => {
   assert.match(html, /<h1[^>]*>\s*Ski Atlas\s*<\/h1>/);
@@ -13,6 +18,7 @@ test('the panorama and its directory follow the same order as the chapters', () 
   assert.deepEqual([...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1]), ids);
   const index = html.split('<section class="index"')[1].split('</section>')[0];
   assert.match(index, /data-view="daily"[^>]*>Daily descent/);
+  assert.match(index, /data-view="distance" aria-pressed="false"[^>]*>Daily distance/);
   assert.match(index, /data-view="highest" aria-pressed="true"[^>]*>Highest point/);
   const featured = atlas.regions.find(r => r.id === 'mattertal-saastal') ??
     atlas.regions.reduce((a, b) => a.stats.highest >= b.stats.highest ? a : b);
@@ -27,7 +33,6 @@ test('the panorama and its directory follow the same order as the chapters', () 
   assert.deepEqual([...list.matchAll(/href="#r-([^"]+)"/g)].map(m => m[1]), ids);
   assert.deepEqual([...index.matchAll(/href="#r-([^"]+)"/g)].map(m => m[1]), ids);
   assert.ok(index.includes('href="#overview"'));
-  const fmt = n => Math.round(n).toLocaleString('en-US').replaceAll(',', '\u2009');
   for (const { id, stats, panels } of atlas.regions) {
     const entry = index.split(`href="#r-${id}"`)[1].split('</dl>')[0];
     for (const p of panels) assert.ok(entry.includes(`src="${p.tracks}"`), p.tracks);
@@ -36,11 +41,25 @@ test('the panorama and its directory follow the same order as the chapters', () 
     assert.ok(values.includes('Total descent ' + fmt(stats.descent) + ' m'), id);
     assert.ok(values.includes('Highest point ' + fmt(stats.highest) + ' m'), id);
     assert.ok(values.includes('Daily descent ' + fmt(stats.descent / stats.days) + ' m / day'), id);
+    assert.ok(values.includes('Total distance ' + km(stats.distance) + ' km'), id);
+    assert.ok(values.includes('Daily distance ' + km(stats.distance / stats.days) + ' km / day'), id);
     for (const suffix of ['.webp', '-silhouette.webp']) {
       const file = '/ski/ridges/' + id + suffix;
       assert.ok(index.includes(file), file);
       assert.ok(fs.statSync('dist' + file).size > 0, file);
     }
+  }
+});
+
+test('the vertical ridge links each summit to its chapter in reading order', () => {
+  const nav = html.split('<nav class="ridge-nav"')[1].split('</nav>')[0];
+  const links = [...nav.matchAll(/<a href="#r-([^"]+)" aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.deepEqual(links.map(m => m[1]), atlas.regions.map(r => r.id));
+  for (const [i, [, id, label, body]] of links.entries()) {
+    const { numeral, name } = atlas.regions[i];
+    assert.equal(label.replace(/&(?:amp|#38);/g, '&'), `${numeral} ${name}`);
+    assert.ok(body.includes(`/ski/ridges/${id}.webp`));
+    assert.match(body, /<polyline points="[\d, ]+"/);
   }
 });
 
@@ -65,9 +84,23 @@ test('an overview map comes before the regions and links to each of them', () =>
   for (const id of [...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1])) assert.match(block, new RegExp(`href="#r-${id}"`));
 });
 
+test('the overview and Western Swiss Alps display their own totals in the same order', () => {
+  for (const [map, totals] of [['overview', atlas.totals], ['detail', atlas.detail.totals]]) {
+    const section = mapSection(map);
+    const list = section.match(/<dl class="totals"[^>]*>([\s\S]*?)<\/dl>/);
+    assert.ok(list, map);
+    const values = [...list[1].matchAll(/<d[td]\b[^>]*>([\s\S]*?)<\/d[td]>/g)]
+      .map(([, value]) => value.replace(/<[^>]+>/g, ' ').replace(/[ \t\r\n]+/g, ' ').trim());
+    assert.deepEqual(values, [
+      'Days', String(totals.days), 'Regions', String(totals.regions),
+      'Distance', km(totals.distance) + ' km', 'Descent', fmt(totals.descent) + ' m',
+    ], map);
+  }
+});
+
 test('both maps link each labelled resort to the right region', () => {
   for (const map of ['overview', 'detail']) {
-    const section = html.split(`<section class="${map}"`)[1].split('</section>')[0];
+    const section = mapSection(map);
     const dots = [...section.matchAll(/<a class="dot[^"]*"[^>]*href="#r-([^"]+)"[^>]*>\s*<b[^>]*>([^<]+)<\/b>/g)];
     assert.equal(dots.length, atlas[map].resorts.length);
     for (const resort of atlas[map].resorts) {

@@ -1,0 +1,55 @@
+---
+import { fmt, type MapTotals } from "@data/ski/types";
+
+type Props = { totals: MapTotals; stacked?: boolean };
+const { totals, stacked = false } = Astro.props;
+---
+<dl class="totals" data-stacked={stacked}>
+  <div><dt>Days</dt><dd>{totals.days}</dd></div>
+  <div><dt>Regions</dt><dd>{totals.regions}</dd></div>
+  <div><dt>Distance</dt><dd>{fmt(totals.distance / 1000, 1)} <small>km</small></dd></div>
+  <div><dt>Descent</dt><dd>{fmt(totals.descent)} <small>m</small></dd></div>
+</dl>
+
+<style>
+  .totals {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: clamp(24px, 4vw, 56px);
+    text-align: right;
+  }
+  dt {
+    color: #62635e;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    font-size: 11px;
+  }
+  dd {
+    font-size: 24px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em;
+    line-height: 1.2;
+  }
+  small { font-size: .6em; }
+  @media (min-width: 768px) {
+    .totals[data-stacked="true"] {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px min(2vw, 24px);
+      margin-top: 32px;
+      text-align: left;
+    }
+    .totals[data-stacked="true"] dd { font-size: min(2.75vw, 24px); }
+  }
+  @media (max-width: 767px) {
+    .totals {
+      margin-top: 24px;
+      gap: 8px;
+      text-align: left;
+    }
+    dd { font-size: clamp(16px, 5.2vw, 21px); }
+    dt { font-size: clamp(9px, 2.7vw, 11px); }
+  }
+</style>

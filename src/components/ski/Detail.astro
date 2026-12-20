@@ -2,6 +2,7 @@
 // A closer look at the dense western Swiss cluster: terrain, every day's runs, resorts named.
 // Resort dots link to their region; labels that would collide appear only on hover or tap.
 import type { Atlas } from "@data/ski/types";
+import MapStats from "./MapStats.astro";
 
 type Props = { atlas: Atlas };
 const { atlas } = Astro.props;
@@ -10,7 +11,10 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
 ---
 <section class="detail" id={d.id} aria-labelledby={`${d.id}-title`}>
-  <h2 id={`${d.id}-title`} data-slide>{d.name}</h2>
+  <div class="heading">
+    <h2 id={`${d.id}-title`} data-slide>{d.name}</h2>
+    <MapStats totals={d.totals} stacked />
+  </div>
   <div class="plate" style={`--ar:${d.w / d.h}`}>
     <figure>
       <picture><source media="(max-width: 767px)" srcset={d.terrainPhone} /><img src={d.terrain} alt="" width={d.w} height={d.h} loading="lazy" decoding="async" /></picture>
@@ -37,8 +41,10 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     grid-template-rows: auto 1fr;
     margin-top: clamp(84px, 9vw, 132px);
   }
-  h2 {
+  .heading {
     grid-column: 1 / 5;
+  }
+  h2 {
     margin: 0;
     font-size: clamp(38px, 4.3vw, 62px);
     font-weight: 400;
@@ -187,10 +193,8 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
       flex-direction: column;
       margin-top: 80px;
     }
-    h2 {
-      font-size: clamp(32px, 9vw, 44px);
-      margin-bottom: 28px;
-    }
+    .heading { margin-bottom: 18px; }
+    h2 { font-size: clamp(32px, 9vw, 44px); }
     .plate {
       width: auto;
     }

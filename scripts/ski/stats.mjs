@@ -13,6 +13,7 @@ export function summarise(days) {
   return {
     days: new Set(days.map(d => d.date)).size,
     runs: days.reduce((s, d) => s + d.runs, 0),
+    distance: Math.round(days.reduce((s, d) => s + d.distance, 0)),
     descent: Math.round(days.reduce((s, d) => s + d.descent, 0)),
     highest: Math.max(...days.map(d => d.maxAlt)),
     seasons: [...new Set(days.map(d => seasonOf(d.date)))].sort(),
