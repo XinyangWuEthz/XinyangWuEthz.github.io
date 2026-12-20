@@ -3,7 +3,8 @@ import { latinName } from '../../src/lib/atlas/names.mjs';
 const M_LAT = 111320; // metres per degree of latitude
 const r3 = v => Math.round(v * 1000) / 1000;
 const r1 = v => Math.round(v * 10) / 10;
-const DIFFICULTIES = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'];
+// Every OpenSkiMap difficulty, so a resort graded only 'other' or 'extreme' still counts its pistes.
+const DIFFICULTIES = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'extreme', 'freeride', 'other'];
 
 const outerRings = g => g.type === 'Polygon' ? [g.coordinates[0]]
   : g.type === 'MultiPolygon' ? g.coordinates.map(p => p[0]) : [];
