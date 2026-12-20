@@ -71,4 +71,12 @@ The site build reads the generated files. Peak heights compare daily distance, d
 
 ## Ski Poster Tool
 
-`/ski/make/` lets a visitor pick resorts and download a poster as SVG or PNG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `ski_areas.geojson` from OpenSkiMap, place it at `data-raw/ski/openskimap/ski_areas.geojson`, run `npm run ski:resorts` and commit the updated `public/ski/make/resorts.json`. `data-raw/` is local-only and is never committed. Data credits, also printed on the posters: © OpenStreetMap contributors (ODbL) via Overpass; resort list from OpenSkiMap (OpenStreetMap data, ODbL); terrain from AWS Terrain Tiles (Mapzen, built from SRTM, NASADEM and other public sources).
+`/ski/make/` lets a visitor pick resorts and download a poster as SVG or PNG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `https://tiles.openskimap.org/geojson/ski_areas.geojson` (OpenSkiMap) to `data-raw/ski/openskimap/ski_areas.geojson`, then run:
+
+```bash
+npm run ski:resorts -- --in data-raw/ski/openskimap/ski_areas.geojson --out public/ski/make/resorts.json --date YYYY-MM-DD
+```
+
+Use the download date for `--date`. Commit the updated `public/ski/make/resorts.json`. `data-raw/` is local-only and is never committed.
+
+Data credits come from the `ATTRIBUTION` constant in `src/lib/atlas/compose.mjs`, which is also printed on the posters: "© OpenStreetMap contributors (ODbL) · OpenSkiMap · Contours and mountain relief from AWS Terrain Tiles (Mapzen), built from SRTM, EU-DEM (produced using Copernicus data) and other public sources". Piste and lift data comes from OpenStreetMap via Overpass.
