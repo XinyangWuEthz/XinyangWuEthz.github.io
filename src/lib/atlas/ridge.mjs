@@ -192,11 +192,15 @@ export function chooseSummit({ box, peaks, views = VIEWS }) {
   return { source: 'terrain' };
 }
 
-// Raise the relief in 15 % steps (at most 8) until the outline's highest point
-// sits at least 4 % below the top edge. The floor stays on the bottom edge, so
-// the height drawn at the top edge is floor + relief.
-function fitRelief(height, floor, visible, width) {
-  const clipped = relief => Math.min(...projectFaces({ height, peak: floor + relief, width, relief }).outline) < 0.04 * H;
+// The summit sits just below the top edge: the height drawn there is the
+// summit's plus 4 % of the relief, and the valley is cropped by the fade, as
+// on the Atlas. Relief = 0.85 × the visible relief, at least 300 m. Terrain
+// behind or beside the summit (or the rock texture) can still rise past the
+// top edge; then the relief grows in 15 % steps (at most 8), which lifts the
+// top by 4 % of each step, until no column is clipped.
+const top = (elevation, relief) => elevation + 0.04 * relief;
+function fitRelief(height, elevation, visible, width) {
+  const clipped = relief => Math.min(...projectFaces({ height, peak: top(elevation, relief), width, relief }).outline) < 1;
   let relief = Math.max(300, 0.85 * visible);
   for (let step = 0; step < 8 && clipped(relief); step++) relief *= 1.15;
   return relief;
@@ -220,8 +224,8 @@ function frame(grid, summit, width) {
     if (Number.isFinite(floor) && (!best || visible > best.visible)) best = { ...camera, bearing, floor, visible };
   }
   if (!best) return null;
-  const relief = fitRelief(best.height, best.floor, best.visible, width);
-  return { height: best.height, peak: best.floor + relief, relief, bearing: best.bearing, elevation: best.peak };
+  const relief = fitRelief(best.height, best.peak, best.visible, width);
+  return { height: best.height, peak: top(best.peak, relief), relief, bearing: best.bearing, elevation: best.peak };
 }
 
 /**
