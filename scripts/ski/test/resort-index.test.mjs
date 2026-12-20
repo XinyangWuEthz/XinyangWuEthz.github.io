@@ -113,3 +113,38 @@ test('piste km counts OpenSkiMap extreme and other runs too', () => {
   assert.deepEqual(e.km, { extreme: 0.9, other: 4.3 });
   assert.ok(Object.values(e.km).reduce((a, b) => a + b, 0) > 0, 'no "0 km of pistes" for such a resort');
 });
+
+// OpenSkiMap lists an area's places sorted by locality name, so the first one is not the area's own village.
+const place = (locality, region, country = 'Austria') => ({ localized: { en: { country, region, locality } } });
+const withPlaces = (name, places) => {
+  const f = structuredClone(byId('poly1'));
+  f.properties.name = name;
+  f.properties.places = places;
+  return f;
+};
+
+test('the label locality is the one that shares a word with the area name', () => {
+  const e = indexEntry(withPlaces('St. Anton/St. Christoph/Stuben', [
+    place('Grechanaya Balka', 'Vorarlberg'), place('Pettneu am Arlberg', 'Tyrol'), place('St Anton am Arlberg', 'Tyrol'),
+    place(null, 'Tyrol'), place(null, 'Vorarlberg')]));
+  assert.equal(e.locality, 'St Anton am Arlberg');
+  assert.equal(e.region, 'Tyrol', 'region and country come from the chosen place');
+  assert.equal(e.country, 'Austria');
+  assert.deepEqual(e.near, ['Grechanaya Balka', 'Pettneu am Arlberg']);
+});
+
+test('otherwise the label is the locality other localities are named after', () => {
+  const kitz = indexEntry(withPlaces('KitzSki', [place('Jochberg', 'Tyrol'), place('Kirchberg in Tirol', 'Tyrol'),
+    place('Kitzbuhel', 'Tyrol'), place('Neukirchen', 'Salzburg'), place('Reith bei Kitzbühel', 'Tyrol')]));
+  assert.equal(kitz.locality, 'Kitzbuhel');
+  const parsenn = indexEntry(withPlaces('Parsenn', [place('Clavadel', 'Graubunden', 'Switzerland'),
+    place('Davos Dorf', 'Graubunden', 'Switzerland'), place('Davos Platz', 'Graubunden', 'Switzerland'), place('Klosters', 'Graubunden', 'Switzerland')]));
+  assert.equal(parsenn.locality, 'Davos Dorf');
+  assert.deepEqual(parsenn.near, ['Clavadel', 'Davos Platz', 'Klosters']);
+});
+
+test('one place: its locality, and no near list', () => {
+  const e = indexEntry(byId('poly1'));
+  assert.equal(e.locality, 'Les Allues');
+  assert.ok(!('near' in e));
+});

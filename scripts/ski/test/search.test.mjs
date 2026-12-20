@@ -69,3 +69,46 @@ test('overpass retries after a timeout and returns the JSON', async () => {
   const out = await overpass('q', { timeoutMs: 5, sleep: async () => {}, fetch: (u, i) => n++ === 0 ? hang(u, i) : Promise.resolve(res(200, '{"a":1}')) });
   assert.deepEqual(out, { a: 1 });
 });
+
+// ---- ranking: whole areas over single lifts, exact and prefix name matches over substrings ----
+const area = (name, km, extra = {}) => ({ name, km: { easy: km }, ...extra });
+test('a whole ski area beats a single lift that has the query in its name', () => {
+  const r = [area('Bündalift – Davos', 1.6, { locality: 'Davos Dorf' }), area('Parsenn', 81, { locality: 'Davos Dorf' })];
+  assert.equal(searchResorts(r, 'davos')[0].name, 'Parsenn');
+});
+test('at equal size an exact name beats a prefix, and a prefix beats a substring', () => {
+  const r = [area('Petit Chamonix', 5), area('Chamonix Sud', 5), area('Chamonix', 5)];
+  assert.deepEqual(searchResorts(r, 'chamonix').map(x => x.name), ['Chamonix', 'Chamonix Sud', 'Petit Chamonix']);
+});
+test('a big area beats a small one with the same kind of match', () => {
+  const r = [area('Petit Chamonix', 5), area('Brévent/Flégère (Chamonix)', 41.7)];
+  assert.equal(searchResorts(r, 'chamonix')[0].name, 'Brévent/Flégère (Chamonix)');
+});
+test('every locality an area spans is searchable, by prefix, with or without the umlaut', () => {
+  const r = [area('KitzSki', 206, { locality: 'Kitzbuhel', near: ['Jochberg', 'Reith bei Kitzbühel'] }), area('Jochberg Lift', 0.4)];
+  for (const q of ['Kitzb', 'kitzbuhel', 'Kitzbühel', 'kitzbuehel', 'reith bei']) assert.equal(searchResorts(r, q)[0]?.name, 'KitzSki', q);
+  assert.equal(searchResorts(r, 'jochberg')[0].name, 'KitzSki', 'big area found by a secondary locality beats a tiny namesake lift');
+});
+
+// ---- the four queries reported on the live site, against the committed index ----
+test('Davos puts a Davos ski area first, not the Bündalift', () => {
+  const top = searchResorts(resorts, 'Davos');
+  assert.match(top[0].name, /^(Parsenn|Jakobshorn)$/);
+  const at = n => top.findIndex(r => r.name === n);
+  assert.ok(at('Bündalift – Davos') > at('Parsenn') && at('Bündalift – Davos') > at('Jakobshorn'));
+});
+test('Chamonix puts a Chamonix ski area first, not Petit Chamonix in Quebec', () => {
+  const top = searchResorts(resorts, 'Chamonix');
+  assert.equal(top[0].name, 'Brévent/Flégère (Chamonix)');
+  assert.ok(top.slice(0, 4).some(r => r.name === 'Les Grands Montets'));
+});
+test('Kitzb, Kitzbuhel and Kitzbühel find KitzSki', () => {
+  for (const q of ['Kitzb', 'Kitzbuhel', 'Kitzbühel']) assert.equal(searchResorts(resorts, q)[0]?.name, 'KitzSki', q);
+});
+test('St. Anton finds St. Anton and labels it with its own village', () => {
+  const top = searchResorts(resorts, 'St. Anton')[0];
+  assert.equal(top.name, 'St. Anton/St. Christoph/Stuben');
+  assert.equal(top.locality, 'St Anton am Arlberg');
+  assert.equal(top.region, 'Tyrol');
+  assert.ok(!resorts.some(r => r.locality === 'Grechanaya Balka'), 'no Arlberg area is labelled with the stray place');
+});

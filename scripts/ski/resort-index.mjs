@@ -1,4 +1,5 @@
 import { latinName } from '../../src/lib/atlas/names.mjs';
+import { fold } from '../../src/lib/atlas/search.mjs';
 
 const M_LAT = 111320; // metres per degree of latitude
 const r3 = v => Math.round(v * 1000) / 1000;
@@ -45,9 +46,36 @@ function dot(g) {
   return [v.reduce((a, p) => a + p[0], 0) / v.length, v.reduce((a, p) => a + p[1], 0) / v.length];
 }
 
+// Words that say nothing about which village an area belongs to: ski words, articles, and the generic parts of
+// place names (San Martino and San Vigilio do not make "San Ćiascian" the village of the Dolomiti Superski).
+const NOISE = new Set(['ski', 'skiing', 'area', 'resort', 'skigebiet', 'station', 'lift', 'lifts', 'arena',
+  'the', 'and', 'les', 'del', 'der', 'die', 'bei',
+  'saint', 'sainte', 'sankt', 'san', 'santa', 'santo', 'mont', 'monte', 'mount', 'mountain', 'hill', 'val', 'valle', 'lac', 'lake', 'see', 'bad', 'puy']);
+const keyWords = s => fold(s).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !NOISE.has(w));
+
+// The place an area is labelled with. OpenSkiMap lists every place an area touches, sorted by locality name, so the
+// first is often a neighbour or a stray geocode (St. Anton's first is "Grechanaya Balka"). Prefer the locality that
+// shares a word with the area's name (St Anton am Arlberg), then the one other localities are named after
+// (Kitzbuhel, for Reith bei Kitzbühel; Davos Dorf, for Davos Platz), then OpenSkiMap's order.
+export function labelPlace(name, places = []) {
+  const ens = places.map(pl => pl?.localized?.en).filter(Boolean);
+  const named = ens.filter((en, i) => en.locality && ens.findIndex(o => o.locality === en.locality) === i);
+  if (!named.length) return { place: ens[0] ?? {}, near: [] };
+  const nameWords = new Set(keyWords(name));
+  const score = en => {
+    const ws = keyWords(en.locality);
+    const shared = ws.filter(w => nameWords.has(w)).length;
+    const echoed = ws.length ? named.filter(o => o !== en && keyWords(o.locality).includes(ws[0])).length : 0;
+    return shared * 100 + echoed;
+  };
+  let best = named[0];
+  for (const en of named) if (score(en) > score(best)) best = en;
+  return { place: best, near: named.filter(en => en !== best).map(en => en.locality) };
+}
+
 export function indexEntry(feature) {
   const p = feature.properties;
-  const en = p.places?.[0]?.localized?.en ?? {};
+  const { place: en, near } = labelPlace(p.name, p.places);
   const b = queryBox(feature);
   const byDiff = p.statistics?.runs?.byActivity?.downhill?.byDifficulty ?? {};
   const km = {};
@@ -61,6 +89,7 @@ export function indexEntry(feature) {
     id: p.id.slice(0, 10),
     name: latinName(p.name),
     ...(en.locality ? { locality: en.locality } : {}),
+    ...(near.length ? { near } : {}),
     ...(en.region ? { region: en.region } : {}),
     country: en.country ?? null,
     at: [r3(lon), r3(lat)],
