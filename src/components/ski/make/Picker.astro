@@ -124,8 +124,16 @@
     border: 1px solid #d0d0ca;
     border-top: 0;
   }
+  /* visually hidden, not display:none: the live region must stay in the accessibility tree while empty */
   .none:empty {
-    display: none;
+    padding: 0;
+    border: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    right: auto;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .note {
     min-height: 1.5em;

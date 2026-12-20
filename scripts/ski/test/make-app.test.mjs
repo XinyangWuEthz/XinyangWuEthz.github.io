@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
-  resultsNote, NO_RESULTS, stillLoading, LOADING_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
+  resultsNote, NO_RESULTS, downloadNotes, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -219,7 +219,8 @@ test('an answered worker job clears its timer; errors and crashes reject', async
 
 test('a queued resort waits; the one whose request is out is loading', () => {
   assert.equal(resortStatus({ status: 'queued' }, { status: 'ok' }), 'waiting');
-  assert.equal(resortStatus({ status: 'queued' }, { status: 'loading' }), 'waiting');
+  assert.equal(resortStatus({ status: 'queued' }, { status: 'loading' }), 'loading', 'one step in flight');
+  assert.equal(resortStatus({ status: 'ok' }, { status: 'queued' }), 'waiting', 'terrain still queued');
   assert.equal(resortStatus({ status: 'loading' }, { status: 'queued' }), 'loading');
   assert.equal(resortStatus({ status: 'ok' }, { status: 'loading' }), 'loading');
   assert.equal(resortStatus({ status: 'ok' }, { status: 'ok' }), 'done');
@@ -266,29 +267,45 @@ test('a search with no match says so; an empty one says nothing', () => {
   assert.equal(resultsNote('   ', []), '');
 });
 
-test('a download made while maps are loading says some are missing', () => {
+test('download notes say what the file is missing: still loading, failed, or both', () => {
   assert.equal(LOADING_NOTE, 'Some maps were still loading, so they are missing from this file.');
+  assert.equal(FAILED_NOTE, 'Some maps could not be drawn, so they are missing from this file.');
   const plan = planPoster(ALPS);
   const st = s => ({ status: s });
   const all = s => ({
     pistes: new Map(ALPS.map(e => [e.id, st(s)])),
     terrain: new Map([...plan.panels.map(p => [p.key, st(s)]), [plan.overview.key, st(s)]]),
   });
-  const done = all('ok');
-  assert.equal(stillLoading({ plan, ...done }), false);
-  assert.equal(stillLoading({ plan, ...all('error') }), false, 'failures are shown with Retry, not as loading');
+  const notes = a => downloadNotes({ plan, ...a });
+  assert.deepEqual(notes(all('ok')), []);
+  assert.deepEqual(notes(all('error')), [FAILED_NOTE]);
   for (const s of ['queued', 'loading']) {
     const p = all('ok'); p.pistes.set(COURCHEVEL.id, st(s));
-    assert.equal(stillLoading({ plan, ...p }), true, `pistes ${s}`);
+    assert.deepEqual(notes(p), [LOADING_NOTE], `pistes ${s}`);
   }
+  const pf = all('ok'); pf.terrain.set(plan.panels[0].key, st('error'));
+  assert.deepEqual(notes(pf), [FAILED_NOTE], 'a failed panel');
+  pf.terrain.set(plan.panels[1].key, st('loading'));
+  assert.deepEqual(notes(pf), [LOADING_NOTE, FAILED_NOTE], 'loading first, then failed');
   const ov = all('ok'); ov.terrain.set(plan.overview.key, st('loading'));
-  assert.equal(stillLoading({ plan, ...ov }), true, 'the overview is in the poster');
-  assert.equal(stillLoading({ plan, ...ov, only: 0 }), false, 'a single map has no overview');
+  assert.deepEqual(notes(ov), [LOADING_NOTE], 'the overview is in the poster');
+  assert.deepEqual(notes({ ...ov, only: 0 }), [], 'a single map has no overview');
   const t = all('ok'); t.terrain.set(plan.panels[2].key, st('queued'));
-  assert.equal(stillLoading({ plan, ...t, only: 0 }), false, 'only panel I is in the file');
-  assert.equal(stillLoading({ plan, ...t, only: 2 }), true);
+  assert.deepEqual(notes({ ...t, only: 0 }), [], 'only panel I is in the file');
+  assert.deepEqual(notes({ ...t, only: 2 }), [LOADING_NOTE]);
   const gone = all('ok'); gone.pistes.delete(ZERMATT.id);
-  assert.equal(stillLoading({ plan, ...gone }), true, 'not even queued yet');
+  assert.deepEqual(notes(gone), [LOADING_NOTE], 'not even queued yet');
+  const r = all('ok');
+  assert.deepEqual(notes({ ...r, ridges: new Map(plan.panels.map((p, i) => [p.key, st(i ? 'ok' : 'error')])) }), [FAILED_NOTE], 'ridges are optional and counted when given');
+});
+
+test('a merged panel across two countries names both', () => {
+  const a = { ...TROIS, country: 'Switzerland' }, b = { ...COURCHEVEL, country: 'Italy' };
+  const plan = planPoster([a, b]);
+  assert.equal(plan.panels.length, 1);
+  assert.equal(plan.panels[0].country, 'Switzerland · Italy');
+  const same = planPoster([TROIS, COURCHEVEL]);
+  assert.equal(same.panels[0].country, 'France');
 });
 
 test('rotateTo starts the list at the endpoint that last answered', () => {

@@ -19,7 +19,7 @@ test('parsePistes normalises difficulty, keeps one lift and the Latin peak', () 
   assert.deepEqual(p.pistes.map(x => x.difficulty), ['easy', 'intermediate', 'advanced', 'freeride', 'unknown']);
   assert.equal(p.lifts.length, 1);
   assert.deepEqual(p.lifts[0].points[0], { lon: 7.78, lat: 46.01 });
-  assert.deepEqual(p.peaks, [{ name: 'Gornergrat', alt: 3089, lon: 7.75, lat: 46.09 }]);
+  assert.deepEqual(p.peaks, [{ name: 'Gornergrat', alt: 3089, lon: 7.75, lat: 46.09, prominence: null, wikidata: false }]);
 });
 
 test('pisteLineSets are in draw order with the spec colours', () => {
@@ -41,4 +41,14 @@ test('an empty Overpass answer parses to empty data and line sets', () => {
     assert.equal(sets.length, 5);
     assert.ok(sets.every(s => s.lines.length === 0));
   }
+});
+
+test('difficulty is matched case-insensitively and only as an own key; peaks carry prominence and wikidata', () => {
+  const way = d => ({ type: 'way', tags: { 'piste:type': 'downhill', 'piste:difficulty': d },
+    geometry: [{ lon: 7, lat: 46 }, { lon: 7.01, lat: 46.01 }] });
+  const p = parsePistes({ elements: [way(' Expert '), way('constructor'), way('__proto__'), way('EASY'), way(undefined)] });
+  assert.deepEqual(p.pistes.map(x => x.difficulty), ['advanced', 'unknown', 'unknown', 'easy', 'unknown']);
+  const peak = (extra) => ({ type: 'node', lon: 7, lat: 46, tags: { natural: 'peak', name: 'Piz Test', ele: '3000', ...extra } });
+  const q = parsePistes({ elements: [peak({ prominence: '412', wikidata: 'Q1' }), peak({ prominence: 'high' }), peak({})] });
+  assert.deepEqual(q.peaks.map(x => [x.prominence, x.wikidata]), [[412, true], [null, false], [null, false]]);
 });

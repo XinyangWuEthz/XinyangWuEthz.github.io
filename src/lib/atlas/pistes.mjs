@@ -19,11 +19,17 @@ export function parsePistes(json) {
     const t = el.tags ?? {};
     if (el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length > 1) {
       const points = el.geometry.map(g => ({ lon: g.lon, lat: g.lat }));
-      if (t['piste:type'] === 'downhill') pistes.push({ difficulty: DIFFICULTY[t['piste:difficulty']] ?? 'unknown', points });
+      if (t['piste:type'] === 'downhill') {
+        const v = String(t['piste:difficulty'] ?? '').trim().toLowerCase();
+        pistes.push({ difficulty: Object.hasOwn(DIFFICULTY, v) ? DIFFICULTY[v] : 'unknown', points });
+      }
       else if (t.aerialway && !/^(pylon|station|goods)$/.test(t.aerialway)) lifts.push({ points });
     } else if (el.type === 'node' && t.natural === 'peak') {
       const name = latinName(t.name), alt = Math.round(parseFloat(t.ele));
-      if (name && Number.isFinite(alt)) peaks.push({ name, alt, lon: el.lon, lat: el.lat });
+      const prominence = Number.parseFloat(t.prominence);
+      if (name && Number.isFinite(alt)) {
+        peaks.push({ name, alt, lon: el.lon, lat: el.lat, prominence: Number.isFinite(prominence) ? prominence : null, wikidata: Boolean(t.wikidata) });
+      }
     }
   }
   return { pistes, lifts, peaks };
