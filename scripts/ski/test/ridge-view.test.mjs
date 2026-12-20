@@ -85,8 +85,9 @@ test('a small hill starts at the 300 m minimum with 40 m of headroom, and ends u
 
 test('a gentle hill ends unclipped: no column is cut flat by the top edge', () => {
   // Its back slope (0.12) is a little gentler than the 0.16 tilt, so the
-  // ground behind the summit rises up to ~50 m above it on the page. 4 % of
-  // the relief never got there within the guard's 8 steps (36.7 m); 40 m does.
+  // ground behind the summit rises above it on the page. With the rock
+  // texture that overshot 4 % of the relief even after the guard's 8 steps
+  // (36.7 m); 40 m clears it.
   const gentle = grid((e, n) => Math.max(1800, 2000 - 0.12 * Math.hypot(e, n)));
   const view = terrain(gentle);
   const steps = checkRelief(gentle, view);
