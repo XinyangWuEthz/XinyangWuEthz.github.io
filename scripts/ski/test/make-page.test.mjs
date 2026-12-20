@@ -57,7 +57,7 @@ test('downloads start disabled: nothing is composed without a resort', () => {
 test('for SVG it says how to keep the fonts in an editor', () => {
   const note = html.match(/<p[^>]*id="font-note"[^>]*>[\s\S]*?<\/p>/)?.[0];
   assert.ok(note, 'font note');
-  assert.doesNotMatch(note.match(/<p[^>]*>/)[0], /\shidden/, 'shown: SVG is the default format');
+  assert.match(note.match(/<p[^>]*>/)[0], /\shidden/, 'hidden: PDF is the default format');
   assert.ok(text.includes('In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.'));
 });
 
@@ -78,3 +78,36 @@ test('not in the header nav', () => {
 });
 
 test('no Chinese text on the page', () => assert.doesNotMatch(html, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/));
+
+test('paper: twelve sizes in three groups, A2 selected', () => {
+  const select = html.match(/<select[^>]*id="paper"[^>]*>[\s\S]*?<\/select>/)?.[0];
+  assert.ok(select, 'paper select');
+  assert.deepEqual([...select.matchAll(/<optgroup label="([^"]+)"/g)].map(m => m[1]), ['A sizes', 'Centimetres', 'Inches']);
+  const options = [...select.matchAll(/<option[^>]*>/g)].map(m => m[0]);
+  assert.equal(options.length, 12);
+  assert.deepEqual(options.filter(o => /\sselected/.test(o)).map(o => o.match(/value="([^"]+)"/)[1]), ['A2']);
+});
+
+test('orientation: portrait or landscape, portrait checked', () => {
+  const radios = [...html.matchAll(/<input[^>]*name="orientation"[^>]*>/g)].map(m => m[0]);
+  assert.deepEqual(radios.map(r => r.match(/value="([^"]+)"/)[1]), ['portrait', 'landscape']);
+  assert.match(radios[0], /\schecked/);
+});
+
+test('formats: PDF, PNG, SVG, PDF checked', () => {
+  const radios = [...html.matchAll(/<input[^>]*name="dl-format"[^>]*>/g)].map(m => m[0]);
+  assert.deepEqual(radios.map(r => r.match(/value="([^"]+)"/)[1]), ['pdf', 'png', 'svg']);
+  assert.match(radios[0], /\schecked/);
+  assert.ok(text.includes('>PDF<'));
+});
+
+test('the sharpness line is read out when it changes', () =>
+  assert.match(html.match(/<p[^>]*id="sharpness"[^>]*>/)?.[0] ?? '', /aria-live="polite"/));
+
+test('the portrait hint and the phone note say it plainly', () => {
+  const hint = html.match(/<p[^>]*id="cramped-note"[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(hint, 'portrait hint');
+  assert.match(hint[0], /\shidden/);
+  assert.equal(hint[1].trim(), 'Portrait gives these maps more room.');
+  assert.ok(text.includes('On a phone the PNG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.'));
+});

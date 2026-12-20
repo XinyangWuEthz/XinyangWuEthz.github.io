@@ -39,7 +39,8 @@ import { cached } from './cache.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
-import { printDpi } from '../paper.mjs';
+import { printDpi, pageFor, sharpnessLine, fileSuffix } from '../paper.mjs';
+import { pdfFromJpeg } from '../pdf.mjs';
 
 export const MAX_PICKS = 9;
 export const LIMIT_NOTE = 'Up to nine resorts';
@@ -199,6 +200,16 @@ export function pngSizeFor(svg, maxPixels, page) {
   const k = long / Math.max(w, h);
   const size = pngSize(Math.round(w * k), Math.round(h * k), { maxPixels });
   return page ? { ...size, dpi: printDpi(Math.max(size.width, size.height), page) } : size;
+}
+
+/** What one download is: read(), called once, gives the controls' values { kind, format, paper, orientation,
+ *  panelKey }; later changes to the controls cannot reach a download already under way. */
+export function downloadSpec(read, plan) {
+  const v = read();
+  const kind = v.kind === 'maps' ? 'maps' : 'poster';
+  const format = ['pdf', 'png', 'svg'].includes(v.format) ? v.format : 'pdf';
+  const i = plan.panels.findIndex(p => p.key === v.panelKey);
+  return { kind, format, page: pageFor(v.paper, v.orientation), only: kind === 'maps' && i >= 0 ? i : undefined };
 }
 
 /** The SVG's root sized in millimetres (the sheet), so editors open it at print size; the viewBox is kept. */
@@ -579,7 +590,10 @@ export function start(doc = document) {
     title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
+    paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
   };
+  const checked = name => doc.querySelector(`input[name="${name}"]:checked`)?.value;
+  const currentPage = () => pageFor(ui.paper.value, checked('orientation'));
   const params = new URLSearchParams(location.search);
   const host = location.hostname;
   let override = devEndpoints(host, params.get('endpoints')) ?? devEndpoints(host, [params.get('endpoint')]);
@@ -730,11 +744,12 @@ export function start(doc = document) {
     previewTimer = setTimeout(renderPreview, delay);
   }
   function renderPreview() {
-    const has = state.picks.length > 0;
+    const has = state.picks.length > 0, page = currentPage();
     ui.empty.hidden = has;
+    ui.sheet?.style.setProperty('--sheet-ratio', `${page.w} / ${page.h}`);
     // compose escapes every name, so the markup is safe to insert
     // the preview's prints are object URLs (a few bytes each); downloads embed the data URLs
-    ui.preview.innerHTML = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle() }) : '';
+    ui.preview.innerHTML = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle(), page }) : '';
   }
 
   // ---- status lines: one per resort, and one for the band of prints ----
@@ -870,9 +885,14 @@ export function start(doc = document) {
       return o;
     }));
     ui.panel.value = options.some(([v]) => v === kept) ? kept : 'all';
-    ui.panelField.hidden = doc.querySelector('input[name="dl-kind"]:checked')?.value !== 'maps';
+    const kind = checked('dl-kind'), format = checked('dl-format'), page = currentPage();
+    ui.panelField.hidden = kind !== 'maps';
     // Illustrator and Inkscape ignore the embedded @font-face data, so SVG downloads say which fonts to install
-    ui.fontNote.hidden = doc.querySelector('input[name="dl-format"]:checked')?.value === 'png';
+    ui.fontNote.hidden = format !== 'svg';
+    ui.sharpness.textContent = sharpnessLine(page, format === 'svg' ? null
+      : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page));
+    const single = kind === 'maps' && ui.panel.value !== 'all';
+    ui.cramped.hidden = single || !state.plan.panels.length || !layoutFor(state.plan, { kind, page }).cramped;
     ui.download.disabled = !state.picks.length || state.busy;
   }
 
@@ -947,6 +967,10 @@ export function start(doc = document) {
   });
 
   for (const r of doc.querySelectorAll('input[name="dl-kind"], input[name="dl-format"]')) r.addEventListener('change', renderDownloads);
+  ui.panel.addEventListener('change', renderDownloads);
+  for (const el of [ui.paper, ...doc.querySelectorAll('input[name="orientation"]')]) {
+    el.addEventListener('change', () => { renderDownloads(); schedulePreview(0); });
+  }
 
   // ---- downloads ----
   let fontsPromise = null;
@@ -973,20 +997,39 @@ export function start(doc = document) {
     renderDownloads();
     ui.downloadNote.textContent = 'Preparing…';
     try {
-      const kind = doc.querySelector('input[name="dl-kind"]:checked')?.value === 'maps' ? 'maps' : 'poster';
-      const format = doc.querySelector('input[name="dl-format"]:checked')?.value === 'png' ? 'png' : 'svg';
+      // the controls are read once, here: changing the paper while the file is made does not change this file
+      const { kind, format, page, only } = downloadSpec(() => ({
+        kind: checked('dl-kind'), format: checked('dl-format'), paper: ui.paper.value, orientation: checked('orientation'),
+        panelKey: ui.panel.value,
+      }), state.plan);
+      const panelKey = only === undefined ? null : state.plan.panels[only].key;
+      const px = format === 'svg' ? null : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page);
+      const layout = layoutFor(state.plan, { kind, only, page });
+      let sharp = { prints: ridges.prints(), fellBack: false };
+      if (layout.band) {
+        ui.downloadNote.textContent = 'Sharpening mountains for print…';
+        sharp = await ridges.sharp(ridgeScales(state.plan, layout, page, px?.dpi ?? 300));
+      }
       const fonts = await loadFonts();
-      const d = data();   // one snapshot after the wait: plan, data and the chosen panel agree
-      const i = d.plan.panels.findIndex(p => p.key === ui.panel.value);
-      const only = kind === 'maps' && i >= 0 ? i : undefined;
-      const svg = posterSvg({ ...d, title: currentTitle(), fonts, kind, only });
+      const d = data();   // one snapshot after the waits: plan, data and the chosen panel agree
+      const i = panelKey === null ? undefined : d.plan.panels.findIndex(p => p.key === panelKey);
+      if (i === -1) throw new Error('the chosen map was removed');
+      const ridgesNow = new Map([...d.ridges].map(([k, v]) => [k, sharp.prints.get(k) ?? v]));
+      const svg = posterSvg({ ...d, ridges: ridgesNow, title: currentTitle(), fonts, kind, only: i, page });
       // the same moment as the snapshot: whatever had not arrived is not in the file
-      const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges, only });
-      const name = kind === 'poster' ? 'ski-poster' : only === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[only].numeral}`;
-      if (format === 'svg') save(new Blob([svg], { type: 'image/svg+xml' }), `${name}.svg`);
+      const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges, only: i });
+      if (sharp.fellBack) notes.push(SHARP_NOTE);
+      const base = kind === 'poster' ? 'ski-poster' : i === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[i].numeral}`;
+      const name = base + fileSuffix(page);
+      if (format === 'svg') save(new Blob([physicalSvg(svg, page)], { type: 'image/svg+xml' }), `${name}.svg`);
       else {
-        const { width, height } = pngSizeFor(svg, maxPixels());
-        save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
+        const { width, height } = pngSizeFor(svg, maxPixels(), page);
+        if (format === 'png') save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
+        else {
+          const jpeg = await rasterise(sizedSvg(svg, width, height), width, height, { type: 'image/jpeg', quality: 0.92 });
+          const pdf = pdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), { width, height, mm: page.mm });
+          save(new Blob([pdf], { type: 'application/pdf' }), `${name}.pdf`);
+        }
       }
       ui.downloadNote.textContent = notes.join(' ');
     } catch (e) {

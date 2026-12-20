@@ -6,7 +6,7 @@ import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
-  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE,
+  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
@@ -930,4 +930,14 @@ test('a print queued while sharp runs waits for the sharp draw to end', async ()
   await tick();
   assert.equal(r.sent.length, 1, 'now the far print runs');
   assert.equal(r.sent[0].msg.scale, 2);
+});
+
+test('downloadSpec reads the controls once and names the sheet and the map', () => {
+  const plan = planPoster(ALPS);
+  let reads = 0;
+  const read = () => { reads++; return { kind: 'maps', format: 'png', paper: '50x70cm', orientation: 'landscape', panelKey: plan.panels[1].key }; };
+  assert.deepEqual(downloadSpec(read, plan), { kind: 'maps', format: 'png', page: pageFor('50x70cm', 'landscape'), only: 1 });
+  assert.equal(reads, 1);
+  const poster = downloadSpec(() => ({ kind: 'poster', format: 'weird', paper: 'A2', orientation: 'portrait', panelKey: 'all' }), plan);
+  assert.deepEqual(poster, { kind: 'poster', format: 'pdf', page: pageFor('A2'), only: undefined });
 });

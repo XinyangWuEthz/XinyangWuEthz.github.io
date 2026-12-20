@@ -1,9 +1,29 @@
 ---
-// Download choices: Poster or Maps only (all panels or one), SVG or PNG. The button stays disabled
-// until at least one resort is picked (app.mjs never composes with zero picks). The font note shows for SVG only:
-// editors ignore the embedded fonts.
+// Download choices: paper size and orientation, Poster or Maps only (all panels or one), PDF, PNG or SVG. The button
+// stays disabled until at least one resort is picked (app.mjs never composes with zero picks). The sharpness line says
+// what the file will be at that size. The font note shows for SVG only: editors ignore the embedded fonts.
+import { PAPER_SIZES, DEFAULT_PAPER } from "../../../lib/atlas/paper.mjs";
+const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
 ---
 <section class="downloads" aria-label="Download">
+  <fieldset class="paper">
+    <legend class="field-label">Paper</legend>
+    <label class="visually-hidden" for="paper">Paper size</label>
+    <select id="paper">
+      {GROUPS.map(([group, label]) => (
+        <optgroup label={label}>
+          {PAPER_SIZES.filter(p => p.group === group).map(p => (
+            <option value={p.id} selected={p.id === DEFAULT_PAPER}>{p.label}</option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+    <div class="choice">
+      <label><input type="radio" name="orientation" value="portrait" checked /><span>Portrait</span></label>
+      <label><input type="radio" name="orientation" value="landscape" /><span>Landscape</span></label>
+    </div>
+    <p id="cramped-note" class="small" hidden>Portrait gives these maps more room.</p>
+  </fieldset>
   <fieldset>
     <legend class="field-label">Download</legend>
     <div class="choice">
@@ -11,8 +31,9 @@
       <label><input type="radio" name="dl-kind" value="maps" /><span>Maps only</span></label>
     </div>
     <div class="choice">
-      <label><input type="radio" name="dl-format" value="svg" checked /><span>SVG</span></label>
+      <label><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span></label>
       <label><input type="radio" name="dl-format" value="png" /><span>PNG</span></label>
+      <label><input type="radio" name="dl-format" value="svg" /><span>SVG</span></label>
     </div>
     <div id="download-panel-field" class="panel-field" hidden>
       <label class="field-label" for="download-panel">Maps</label>
@@ -20,9 +41,10 @@
     </div>
   </fieldset>
   <button id="download" type="button" disabled>Download</button>
+  <p id="sharpness" class="small" aria-live="polite"></p>
   <p id="download-note" class="note" aria-live="polite"></p>
-  <p id="font-note" class="small">In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.</p>
-  <p id="phone-note" class="small" hidden>On a phone the PNG is smaller (about 16 megapixels). Download the SVG to print it large.</p>
+  <p id="font-note" class="small" hidden>In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.</p>
+  <p id="phone-note" class="small" hidden>On a phone the PNG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.</p>
 </section>
 
 <style>
@@ -71,6 +93,20 @@
   }
   .panel-field {
     margin-top: 14px;
+  }
+  .paper {
+    margin-bottom: 22px;
+  }
+  .paper .choice {
+    margin-top: 12px;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .panel-field[hidden] {
     display: none;
