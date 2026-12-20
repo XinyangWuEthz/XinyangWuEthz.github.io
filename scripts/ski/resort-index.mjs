@@ -57,10 +57,10 @@ export function indexEntry(feature) {
   const elev = [p.statistics?.maxElevation, p.statistics?.lifts?.maxElevation].filter(Number.isFinite);
   const [lon, lat] = dot(feature.geometry);
   return {
-    id: p.id,
+    id: p.id.slice(0, 10),
     name: latinName(p.name),
-    locality: en.locality ?? null,
-    region: en.region ?? null,
+    ...(en.locality ? { locality: en.locality } : {}),
+    ...(en.region ? { region: en.region } : {}),
     country: en.country ?? null,
     at: [r3(lon), r3(lat)],
     box: [r3(b.w), r3(b.s), r3(b.e), r3(b.n)],
@@ -79,5 +79,10 @@ export function buildIndex(fc, downloaded) {
     })
     .map(indexEntry)
     .sort((a, b) => a.name.localeCompare(b.name));
+  const seen = new Set();
+  for (const r of resorts) {
+    if (seen.has(r.id)) throw new Error(`short id collision: ${r.id} (${r.name})`);
+    seen.add(r.id);
+  }
   return { source: 'OpenSkiMap', downloaded, resorts };
 }
