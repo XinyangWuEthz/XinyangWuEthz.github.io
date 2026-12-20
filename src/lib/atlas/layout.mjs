@@ -1,4 +1,4 @@
-// Poster geometry: where the title, statistics, overview, numbered resort maps, legend and attribution go.
+// Poster geometry: where the title, statistics, ridge band, numbered resort maps, legend and attribution go.
 // Pure numbers in page units; compose draws into exactly these boxes.
 
 export const PAGE = { w: 1000, h: 1414.2 };
@@ -8,10 +8,13 @@ export const CAPTION_H = 40;      // top of every cell: Fondamento numeral (~26)
 export const ATTRIBUTION_H = 16;  // the attribution line (~10 units of text)
 export const ATTRIBUTION_MIN_W = 520; // ~100 characters at 10-unit type
 export const MIN_MAP_SIDE = 180;  // every map's longer side
-export const OVERVIEW_MAX_SHARE = 0.22; // of the page height; the resort maps get the rest
+export const BAND_MAX_SHARE = 0.22;  // of the page height, labels and numerals included; the resort maps get the rest
+export const BAND_OVERLAP = 1.35;    // slot width = content width / count × this, so neighbours overlap at their faded sides
+export const MIN_BAND_SCALE = 0.3;   // the band shrinks down to this before any map falls below MIN_MAP_SIDE
+export const BAND_LABEL_H = 16;      // above the prints: "Name 4 478" (~11 units of text)
+export const BAND_NUMERAL_H = 22;    // under the prints: the Fondamento numeral (~16 units)
 
 const TITLE_H = 64, STATS_H = 24, LEGEND_H = 22, FOOTER_GAP = 8, BLOCK_GAP = 28;
-const MIN_OVERVIEW_SCALE = 0.3;
 const MAX_BLANK = 0.35;   // share of the map block's height the rows may leave empty
 
 const r2 = v => Math.round(v * 100) / 100;
@@ -57,37 +60,48 @@ function grid(panels, indices, top, bottom, below) {
   return pool.reduce((best, g) => (g.smallest > best.smallest * 1.0001 ? g : best));
 }
 
-// Full-size overview box (aspect kept, at most OVERVIEW_MAX_SHARE of the page height, at most the content width),
-// scaled by s and centred horizontally.
-function overviewBox(overview, y, s) {
-  const contentW = PAGE.w - 2 * MARGIN;
-  const w = Math.min(contentW, OVERVIEW_MAX_SHARE * PAGE.h * overview.w / overview.h) * s;
-  return box((PAGE.w - w) / 2, y, w, w * overview.h / overview.w);
+/**
+ * The ridge band at y on `page`: a label strip, a row of 2:1 print slots and a numeral strip, spanning the
+ * content width. Each slot is min(content / count × BAND_OVERLAP, content) wide (one print gets the content
+ * width, more overlap their neighbours), the group spans the content width and is centred; the whole band is
+ * scaled down (aspect kept, still centred) until it is at most BAND_MAX_SHARE of the page height, then by `scale`.
+ */
+export function layoutBand({ count, page = PAGE, y, scale = 1 }) {
+  const contentW = page.w - 2 * MARGIN;
+  const w0 = Math.min(contentW / count * BAND_OVERLAP, contentW);
+  const step0 = count > 1 ? (contentW - w0) / (count - 1) : 0;
+  const maxSlotH = BAND_MAX_SHARE * page.h - BAND_LABEL_H - BAND_NUMERAL_H;
+  const k = Math.min(1, maxSlotH / (w0 / 2)) * scale;
+  const w = w0 * k, step = step0 * k, span = w + step * (count - 1);
+  const x0 = (page.w - span) / 2, top = y + BAND_LABEL_H;
+  const slots = Array.from({ length: count }, (_, i) => box(x0 + i * step, top, w, w / 2));
+  return { ...box(MARGIN, y, contentW, BAND_LABEL_H + w / 2 + BAND_NUMERAL_H), slots };
 }
 
-// The overview shrinks first: take the largest scale at which every map still reaches the minimum.
-function arrange(panels, indices, overview, top, bottom, below) {
-  if (!overview || overview.mode === 'none') return { ...grid(panels, indices, top, bottom, below), overview: undefined };
+// The band shrinks first: take the largest scale at which every map still reaches the minimum.
+function arrange(panels, indices, band, top, bottom, below) {
+  if (!band?.count) return { ...grid(panels, indices, top, bottom, below), band: undefined };
   let best;
-  for (let s = 1; s >= MIN_OVERVIEW_SCALE - 1e-9; s -= 0.025) {
-    const ob = overviewBox(overview, top, s);
-    const g = grid(panels, indices, ob.y + ob.h + BLOCK_GAP, bottom, below);
-    best = { ...g, overview: ob };
+  for (let s = 1; s >= MIN_BAND_SCALE - 1e-9; s -= 0.025) {
+    const b = layoutBand({ count: band.count, page: PAGE, y: top, scale: s });
+    const g = grid(panels, indices, b.y + b.h + BLOCK_GAP, bottom, below);
+    best = { ...g, band: b };
     if (g.minSide >= MIN_MAP_SIDE) break;
   }
   return best;
 }
 
-export function layoutPoster({ panels, overview }) {
+/** band: { count } (one print per panel) or undefined for none. */
+export function layoutPoster({ panels, band }) {
   const contentW = PAGE.w - 2 * MARGIN, bottom = PAGE.h - MARGIN;
   const attribution = box(MARGIN, bottom - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
   const legend = box(MARGIN, attribution.y - FOOTER_GAP - LEGEND_H, contentW, LEGEND_H);
   const title = box(MARGIN, MARGIN, contentW, TITLE_H);
   const stats = box(MARGIN, title.y + title.h + 6, contentW, STATS_H);
   const top = stats.y + stats.h + BLOCK_GAP;
-  const { cells, overview: ob } = arrange(panels, panels.map((_, i) => i), overview, top, legend.y - BLOCK_GAP, 0);
+  const { cells, band: bb } = arrange(panels, panels.map((_, i) => i), band, top, legend.y - BLOCK_GAP, 0);
   const out = { page: { ...PAGE }, title, stats };
-  if (ob) out.overview = ob;
+  if (bb) out.band = bb;
   return { ...out, cells, legend, attribution };
 }
 
@@ -104,15 +118,15 @@ function singleMap(p, index) {
 }
 
 // Maps-only page: no title/statistics/legend. Without `only` the poster's page size, with one attribution line
-// at the bottom margin; with `only` the overview is dropped and that one panel gets a page of its own size
+// at the bottom margin; with `only` there is no band and that one panel gets a page of its own size
 // (singleMap).
-export function layoutMaps({ panels, overview, only }) {
+export function layoutMaps({ panels, band, only }) {
   if (only !== undefined && only !== null) return singleMap(panels[only], only);
   const contentW = PAGE.w - 2 * MARGIN;
   const attribution = box(MARGIN, PAGE.h - MARGIN - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
-  const { cells, overview: ob } = arrange(panels, panels.map((_, i) => i), overview, MARGIN, attribution.y - BLOCK_GAP, 0);
+  const { cells, band: bb } = arrange(panels, panels.map((_, i) => i), band, MARGIN, attribution.y - BLOCK_GAP, 0);
   const out = { page: { ...PAGE } };
-  if (ob) out.overview = ob;
+  if (bb) out.band = bb;
   out.cells = cells;
   out.attribution = attribution;
   return out;

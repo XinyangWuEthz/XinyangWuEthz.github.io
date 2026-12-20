@@ -1,11 +1,11 @@
-// The poster as one self-contained SVG: paper and grain, nested terrain and line maps, resort dots and peaks
-// with labels, Fondamento numerals, scale bars, title, statistics, legend and attribution, fonts embedded.
+// The poster as one self-contained SVG: paper and grain, the ridge band of engraved prints, nested terrain and line
+// maps, resort dots and peaks with labels, Fondamento numerals, scale bars, title, statistics, legend and
+// attribution, fonts embedded.
 // Draws into the boxes of layoutPoster / layoutMaps, on the layout's page (1000 × 1414.2 page units for the poster
 // and all maps; a single map's page is cut to that map).
 import { PALETTE, PISTE_COLOURS } from './style.mjs';
 import { LIFT_LAYER } from './lines.mjs';
 import { labelBox, placeLabels } from './labels.mjs';
-import { placeNumerals } from './overview.mjs';
 import { PAGE } from './layout.mjs';
 
 // The Atlas colophon's terrain credit after the OSM / OpenSkiMap credit (src/pages/ski.astro).
@@ -98,6 +98,15 @@ function text(x, y, content, { size, weight, fill = PALETTE.ink, anchor, family,
   return `${under}<text${a} fill="${fill}">${content}</text>`;
 }
 
+// The Atlas peak label (RegionMap .peak: <b>name</b><small>alt</small>): the name at weight 450, the height
+// after it smaller, lighter and grey. name and alt are markup-ready (escaped) strings; either may be empty.
+function peakLabel(x, y, name, alt, { size = LABEL, anchor, halo } = {}) {
+  const height = alt === '' || alt == null ? ''
+    : `<tspan${name ? ` dx="${r2(size * 0.3)}"` : ''} font-size="${r2(size * 0.85)}" font-weight="400" fill="${GREY}">${alt}</tspan>`;
+  return text(x, y, name + height, { size, weight: 450, anchor, halo });
+}
+const peakLabelW = (name, alt, size) => textW(name, size) + (alt ? (name ? 0.3 * size : 0) + textW(alt, 0.85 * size) : 0);
+
 // Shrinks to minSize to fit maxW, then cuts with an ellipsis.
 function fit(s, size, maxW, minSize, em = 0.56) {
   if (textW(s, size, em) <= maxW) return { s, size };
@@ -155,9 +164,9 @@ function marksAndLabels(m, panel) {
       r: [X + u(8), Y + 0.35 * LABEL], l: [X - u(8), Y + 0.35 * LABEL, 'end'],
       b: [X, Y + u(19), 'middle'], br: [X - u(5), Y + u(19)], bl: [X + u(5), Y + u(19), 'end'],
     }[p.side];
-    const content = mark.kind === 'resort' ? esc(mark.name)
-      : `${esc(mark.name)}<tspan dx="${r2(LABEL * 0.3)}" font-size="${r2(LABEL * 0.85)}" font-weight="400" fill="${GREY}">${mark.alt}</tspan>`;
-    labels += text(x, y, content, { size: LABEL, weight: mark.kind === 'resort' ? 500 : 450, anchor, halo: u(3) });
+    labels += mark.kind === 'resort'
+      ? text(x, y, esc(mark.name), { size: LABEL, weight: 500, anchor, halo: u(3) })
+      : peakLabel(x, y, esc(mark.name), mark.alt, { anchor, halo: u(3) });
   });
   return { svg: symbols + labels, taken };
 }
@@ -183,15 +192,40 @@ function drawPanel(cell, panel) {
     + svg + (panel.mPerUnit ? scaleBar(m, panel, taken) : '') + caption(cell, panel);
 }
 
-function drawOverview(box, ov) {
-  const s = box.w / ov.w, map = ov.mode === 'outline' ? ov.outlineSvg : ov.terrainSvg, size = 16, r = 2.6;
-  const dots = ov.dots ?? [];
-  const avoid = dots.map(d => ({ x0: d.x - 2 * r / s, x1: d.x + 2 * r / s, y0: d.y - 2 * r / s, y1: d.y + 2 * r / s }));
-  const numerals = placeNumerals(dots, { w: ov.w, h: ov.h }, s, avoid, size);
-  return (map ? nest(printTerrain(scopeIds(map, 'poster-ov'), LINE / s), box) : '')
-    + dots.map(d => `<circle cx="${r2(box.x + d.x * s)}" cy="${r2(box.y + d.y * s)}" r="${r}" fill="${PALETTE.vermilion}"/>`).join('')
-    + numerals.map(n => text(box.x + n.x * s, box.y + n.y * s + 0.3 * size, esc(n.numeral),
-      { size, family: FONDAMENTO, anchor: 'middle', halo: 3 })).join('');
+// ---- ridge band ----------------------------------------------------------------------------------------
+const BAND_NUMERAL = 16;
+const numeralUnder = (x, y, numeral) => text(x, y, esc(numeral), { size: BAND_NUMERAL, family: FONDAMENTO, anchor: 'middle', halo: 3 });
+const altText = alt => (alt === undefined || alt === null || alt === '' ? ''
+  : Number.isFinite(Number(alt)) ? fmt(Math.round(Number(alt))) : esc(alt));
+
+// The summit label above a print, centred on its summit column and kept inside the band; at most one slot pitch
+// wide (shrunk, then the name cut) so neighbours' labels do not run into each other.
+function bandLabel(band, slot, pitch, entry) {
+  const name = entry.name ? String(entry.name) : '', alt = altText(entry.alt);
+  if (!name && !alt) return '';
+  const maxW = Math.min(pitch, band.w);
+  let size = LABEL, shown = name;
+  if (peakLabelW(shown, alt, size) > maxW) size = Math.max(8, size * maxW / peakLabelW(shown, alt, size));
+  while (shown && peakLabelW(shown, alt, size) > maxW) shown = shown.length > 2 ? `${shown.slice(0, -2).trimEnd()}…` : '';
+  const w = peakLabelW(shown, alt, size);
+  const peakX = Number.isFinite(entry.peakX) ? entry.peakX : 0.5;
+  const x = Math.min(Math.max(slot.x + peakX * slot.w, band.x + w / 2), band.x + band.w - w / 2);
+  return peakLabel(x, slot.y - 4, esc(shown), alt, { size, anchor: 'middle', halo: 3 });
+}
+
+// Prints in panel order, each later one over the earlier (the PNGs are transparent, their sides faded); then the
+// labels and numerals over all of them. A slot without a print keeps its numeral.
+function drawBand(band, entries) {
+  const slots = band.slots, pitch = slots.length > 1 ? slots[1].x - slots[0].x : band.w;
+  let prints = '', marks = '';
+  slots.forEach((s, i) => {
+    const e = entries?.[i];
+    if (!e) return;
+    if (e.png) prints += `<image x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" xlink:href="${esc(e.png)}"/>`;
+    if (e.png) marks += bandLabel(band, s, pitch, e);
+    if (e.numeral) marks += numeralUnder(s.x + s.w / 2, s.y + s.h + BAND_NUMERAL, e.numeral);
+  });
+  return prints + marks;
 }
 
 // ---- page ----------------------------------------------------------------------------------------------
@@ -247,23 +281,25 @@ function legend(box) {
   return out;
 }
 
-function maps(layout, overview, panels) {
-  return (layout.overview && overview ? drawOverview(layout.overview, overview) : '')
+function maps(layout, band, panels) {
+  return (layout.band && band ? drawBand(layout.band, band) : '')
     + layout.cells.map(c => drawPanel(c, panels[c.index])).join('');
 }
 
-/** The full poster. stats: posterStats output { resorts, pisteKm, top }. */
-export function composePoster({ layout, title, stats, overview, panels, fonts }) {
+/** The full poster. stats: posterStats output { resorts, pisteKm, top }. band (with layout.band): one entry per
+ *  slot, in panel order, { numeral, png?, name?, alt?, peakX? }; png is a data: URL, peakX the summit's column
+ *  as a share of the print's width. */
+export function composePoster({ layout, title, stats, band, panels, fonts }) {
   const t = fit(title, 46, layout.title.w, 24, 0.5);
   return page(fonts,
     text(layout.title.x, layout.title.y + layout.title.h - 14, esc(t.s), { size: r2(t.size), weight: 400, spacing: r2(-0.035 * t.size) })
     + text(layout.stats.x, layout.stats.y + 15, esc(statsLine(stats)), { size: 14, fill: GREY_DARK })
-    + maps(layout, overview, panels)
+    + maps(layout, band, panels)
     + legend(layout.legend) + attribution(layout.attribution), layout.page);
 }
 
-/** The maps alone (overview and numbered maps), attributed; layoutMaps decides one or all. */
-export function composeMaps({ layout, overview, panels, fonts }) {
+/** The maps alone (band and numbered maps), attributed; layoutMaps decides one or all. */
+export function composeMaps({ layout, band, panels, fonts }) {
   const box = layout.attribution ?? layout.cells[0]?.attribution;
-  return page(fonts, maps(layout, overview, panels) + (box ? attribution(box) : ''), layout.page);
+  return page(fonts, maps(layout, band, panels) + (box ? attribution(box) : ''), layout.page);
 }

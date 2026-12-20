@@ -9,7 +9,7 @@ import { pickPeaks } from '../../src/lib/atlas/labels.mjs';
 import { posterStats, panelScale } from '../../src/lib/atlas/poster.mjs';
 import { layoutPoster, layoutMaps } from '../../src/lib/atlas/layout.mjs';
 import { composePoster, composeMaps } from '../../src/lib/atlas/compose.mjs';
-import { PANEL_FADE, OVERVIEW_FADE } from '../../src/lib/atlas/style.mjs';
+import { PANEL_FADE } from '../../src/lib/atlas/style.mjs';
 import { diskTiles, pngDataUrl } from './tiles.mjs';
 import { posterFonts } from './fonts.mjs';
 import { regions } from './config.mjs';
@@ -52,30 +52,20 @@ for (const s of SAMPLE) {
       ...configResorts.filter(r => inside(s.frame, r)).map(r => ({ kind: 'resort', name: r.name, ...xy(r) })),
       ...peaks.map(p => ({ kind: 'peak', name: p.name, alt: p.alt, x: p.x, y: p.y })),
     ],
-    entries, centre: { lon: (s.frame.w + s.frame.e) / 2, lat: (s.frame.s + s.frame.n) / 2 },
+    entries,
   });
 }
 
-// Terrain overview around all three frames, from the z8 tiles the Atlas overview cached.
-const all = SAMPLE.map(s => s.frame);
-const ovFrame = { w: Math.min(...all.map(f => f.w)) - 0.35, e: Math.max(...all.map(f => f.e)) + 0.35,
-  s: Math.min(...all.map(f => f.s)) - 0.2, n: Math.max(...all.map(f => f.n)) + 0.2 };
-const ov = await renderMap({
-  frame: ovFrame, mPerUnit: 250, refLat: (ovFrame.s + ovFrame.n) / 2, zoom: 8, getTile: diskTiles(TILES, 8), encodePng: pngDataUrl,
-  terrain: { step: 250, phoneStep: 1000, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE },
-});
-const overview = {
-  mode: 'terrain', terrainSvg: ov.terrainSvg, w: ov.w, h: ov.h,
-  dots: panels.map(p => { const [x, y] = ov.proj.toXY(p.centre.lon, p.centre.lat); return { x, y, numeral: p.numeral }; }),
-};
+// The ridge band: one slot per panel, numerals only (the prints are drawn in the browser worker).
+const band = panels.map(p => ({ numeral: p.numeral }));
 
 const fonts = posterFonts();
 const boxes = panels.map(p => ({ w: p.w, h: p.h }));
 const poster = composePoster({
-  layout: layoutPoster({ panels: boxes, overview }), title: panels.map(p => p.name).join(' · '),
-  stats: posterStats(panels.flatMap(p => p.entries)), overview, panels, fonts,
+  layout: layoutPoster({ panels: boxes, band: { count: panels.length } }), title: panels.map(p => p.name).join(' · '),
+  stats: posterStats(panels.flatMap(p => p.entries)), band, panels, fonts,
 });
-const maps = composeMaps({ layout: layoutMaps({ panels: boxes, overview }), overview, panels, fonts });
+const maps = composeMaps({ layout: layoutMaps({ panels: boxes, band: { count: panels.length } }), band, panels, fonts });
 fs.mkdirSync('tmp', { recursive: true });
 fs.writeFileSync('tmp/poster-sample.svg', poster);
 fs.writeFileSync('tmp/poster-sample-maps.svg', maps);
