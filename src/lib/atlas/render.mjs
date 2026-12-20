@@ -7,7 +7,7 @@ import { elevationGrid, hillshade, contourPaths, terrainSvg } from './terrain.mj
 import { toPathD } from './paths.mjs';
 import { linesSvg } from './lines.mjs';
 
-// getTile(z, x, y) -> terrarium RGBA; encodePng({ width, height, rgba }) -> data URL or a Promise of one.
+// getTile(tx, ty) -> terrarium RGBA tile at `zoom`, or null if missing; encodePng({ width, height, rgba }) -> data URL or a Promise of one.
 // lineSets: { name, lines: { lon, lat }[][], minStep, ...layer style (see linesSvg) }[].
 // Undefined style values fall through to the defaults of elevationGrid, hillshade and terrainSvg.
 export async function renderMap({ frame, mPerUnit, refLat = frame.n, zoom = 12, getTile, encodePng,
