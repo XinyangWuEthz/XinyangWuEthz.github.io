@@ -32,3 +32,13 @@ test('pisteLineSets are in draw order with the spec colours', () => {
   assert.equal(sets[4].dash, '.1 5');
   assert.equal(sets[4].lines.length, 1);
 });
+
+test('an empty Overpass answer parses to empty data and line sets', () => {
+  for (const json of [{ elements: [] }, {}]) {
+    const p = parsePistes(json);
+    assert.deepEqual(p, { pistes: [], lifts: [], peaks: [] });
+    const sets = pisteLineSets(p);
+    assert.equal(sets.length, 5);
+    assert.ok(sets.every(s => s.lines.length === 0));
+  }
+});
