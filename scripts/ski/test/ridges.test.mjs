@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { writeRidge } from '../ridges.mjs';
+import { VIEWS, project, engrave } from '../../../src/lib/atlas/ridge.mjs';
 
 // A single synthetic mountain, no recorded activities or elevation tiles.
 const w = 241, h = 201;
@@ -37,4 +39,34 @@ test('new regions and missing summit tiles produce stable black alpha masks from
   assert.ok(ink.some(v => v > 0 && v < 255));
   assert.ok(ink.every((v, i) => v <= silhouette[i]));
   assert.ok(ink.some((v, i) => v < silhouette[i]));
+});
+
+// Hashes of scripts/ski/ridges.mjs's engraving of this view, taken before the
+// code moved to src/lib/atlas/ridge.mjs: scale 1 must stay byte for byte.
+const view = { ...project(panel, 201 * 0.18), width: 201 * 28 * 0.48, relief: 1500, seed: 3 };
+const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+
+test('the shared engraving at scale 1 matches the Atlas output byte for byte', () => {
+  const { ink, silhouette, outline, width, height } = engrave(view);
+  assert.deepEqual([width, height], [760, 380]);
+  assert.ok(ink instanceof Uint8Array && silhouette instanceof Uint8Array);
+  assert.equal(sha(ink), '996b5b9893a42cbe255327677f9a625676765f456a05af4acb31e1e710cc3372');
+  assert.equal(sha(silhouette), 'a96f0fe6b65a3b46fce5b412ec03b9f2ad48d4f89d6dfe081d4794d4722528f1');
+  assert.equal(sha(new Uint8Array(outline.buffer)), '10ce4ade5d701d517ec56b489446b202dc3fda9fd1c5114957035bb91a4e9144');
+});
+
+test('at scale 2 the engraving is the same mountain at twice the resolution', () => {
+  const one = engrave(view), two = engrave(view, { scale: 2 });
+  assert.deepEqual([two.width, two.height, two.ink.length, two.outline.length], [1520, 760, 1520 * 760, 1520]);
+  let close = 0;
+  for (let x = 0; x < 760; x++) if (Math.abs(two.outline[2 * x] / 2 - one.outline[x]) <= 2) close++;
+  assert.ok(close >= 0.95 * 760, `${close} of 760 columns within 2 rows`);
+  assert.ok(two.ink.some(v => v > 0 && v < 255));
+  assert.ok(two.ink.every((v, i) => v <= two.silhouette[i]));
+});
+
+test('the nine hand-set Atlas views keep their framing', () => {
+  assert.equal(Object.keys(VIEWS).length, 9);
+  assert.deepEqual(VIEWS['mattertal-saastal'], { lat: 45.9764, lon: 7.6586, width: 5300, bearing: 70, relief: 1800, seed: 0 });
+  assert.deepEqual(VIEWS.verbier, { lat: 46.0809572, lon: 7.3186695, width: 5650, bearing: 275, relief: 1282, seed: 8 });
 });
