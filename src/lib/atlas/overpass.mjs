@@ -2,17 +2,22 @@
 // timeout, or a "runtime error" remark) are retried, rotating through the endpoints. An aborted signal stops at once.
 export const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
+// A short readable snippet of an error body: tags stripped, whitespace collapsed, at most 120 characters.
+const snippet = text => text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+
 const abortError = () => Object.assign(new Error('Overpass request aborted'), { name: 'AbortError' });
 
 export async function overpass(query, {
-  fetch = globalThis.fetch, endpoints = ENDPOINTS, endpoint, attempts = 3, headers = {}, timeoutMs = 30000,
-  sleep = ms => new Promise(r => setTimeout(r, ms)), signal,
+  fetch = globalThis.fetch, endpoints = ENDPOINTS, endpoint, attempts, headers = {}, timeoutMs = 30000,
+  sleep = ms => new Promise(r => setTimeout(r, ms)), signal, onAnswer,
 } = {}) {
   const list = endpoint ? [endpoint] : endpoints;
+  attempts ??= list.length;
   // Rejects with AbortError when the caller's signal fires; the returned stop() detaches the listener.
   const watch = () => {
     let stop = () => {};
@@ -45,13 +50,15 @@ export async function overpass(query, {
           try { json = JSON.parse(text); } catch { /* an HTML/XML error page: retry */ }
           if (json !== undefined) {
             if (typeof json?.remark === 'string' && /runtime error/i.test(json.remark)) throw new Error(`Overpass ${url}: ${json.remark}`);
-            return json;
+            return { json, url };
           }
         }
-        throw new Error(`Overpass ${url}: HTTP ${res.status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`);
+        throw new Error(`Overpass ${url}: HTTP ${res.status} ${snippet(text)}`);
       })();
       work.catch(() => {});
-      return await Promise.race([work, timeout, w.aborted]);
+      const got = await Promise.race([work, timeout, w.aborted]);
+      onAnswer?.(got.url);
+      return got.json;
     } catch (e) {
       if (signal?.aborted) { ctl.abort(); throw abortError(); }
       last = timedOut ? new Error(`Overpass ${url}: timed out after ${timeoutMs} ms`) : e;

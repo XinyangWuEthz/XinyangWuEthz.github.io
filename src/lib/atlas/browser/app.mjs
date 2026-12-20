@@ -22,7 +22,7 @@
 // null for the real servers) before pressing Retry. On any other host both are ignored, so a crafted link cannot send
 // visitors' picks elsewhere.
 import { searchResorts } from '../search.mjs';
-import { overpass } from '../overpass.mjs';
+import { overpass, ENDPOINTS } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
 import { groupPicks, posterStats, overviewMode, panelScale, overviewScale, outlineSvg } from '../poster.mjs';
 import { tilesFor, elevationGrid } from '../terrain.mjs';
@@ -220,6 +220,12 @@ export function devEndpoints(hostname, value) {
   return list.length ? list : null;
 }
 
+/** `list` with `endpoint` moved to the front (the rest keep their order); unchanged when it is not in the list. */
+export function rotateTo(list, endpoint) {
+  const i = list.indexOf(endpoint);
+  return i <= 0 ? list : [...list.slice(i), ...list.slice(0, i)];
+}
+
 /**
  * Runs jobs in a lazily created worker: run(msg, transfer) posts { id, ...msg } and resolves with the answer
  * ({ id, ... }) or rejects with its { error }. A job with no answer after timeoutMs, or a worker error, rejects
@@ -357,12 +363,15 @@ export function start(doc = document) {
   const isPicked = id => state.picks.some(p => p.id === id);
   const neededKeys = () => new Set([...state.plan.panels.map(p => p.key), ...(state.plan.overview ? [state.plan.overview.key] : [])]);
 
+  let preferredEndpoint = null; // the server that last answered: tried first next time
   async function loadPistes(entry, signal) {
     const [w, s, e, n] = entry.box;
     const query = pisteQuery({ w, e, s, n });
     const endpoints = dev.endpoints;
     // overpass() treats a "runtime error" remark (partial data) as a failed attempt, so it is never cached
-    const ask = () => overpass(query, { endpoints: endpoints ?? undefined, signal });
+    const ask = () => overpass(query, {
+      endpoints: rotateTo(endpoints ?? ENDPOINTS, preferredEndpoint), signal, onAnswer: url => { preferredEndpoint = url; },
+    });
     if (endpoints) return parsePistes(await ask());
     const res = await cached(`overpass:${entry.id}`,
       async () => new Response(JSON.stringify(await ask()), { headers: { 'content-type': 'application/json' } }),
