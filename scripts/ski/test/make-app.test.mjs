@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
+  shortName, devEndpoint, resortStatus, STATUS_TEXT,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -113,4 +114,49 @@ test('the preview leaves the embedded fonts out (the page has them already)', ()
   const svg = previewSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'Zermatt' });
   assert.doesNotMatch(svg, /@font-face|<style/);
   assert.ok(svg.includes('Zermatt'));
+});
+
+test('one panel made of overlapping picks has no overview either', () => {
+  const plan = planPoster([TROIS, COURCHEVEL]);
+  assert.equal(plan.panels.length, 1);
+  assert.equal(plan.stats.resorts, 1);
+  assert.equal(plan.overview, null);
+  const svg = posterSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'x', fonts });
+  assert.ok(!svg.includes('poster-ov'));
+});
+
+test('map labels use a short resort name; captions keep the full one', () => {
+  assert.equal(shortName(VERBIER.name), '4 Vallées – Verbier');
+  assert.equal(shortName('Zermatt - Breuil-Cervinia'), 'Zermatt - Breuil-Cervinia');
+  assert.equal(shortName('Les Trois Vallées'), 'Les Trois Vallées');
+  assert.equal(shortName('Bergbahnen Hochkönig Maria Alm Dienten'), 'Bergbahnen Hochkönig…');
+  assert.ok(shortName('Supercalifragilisticexpialidocious Resort').length <= 26);
+  for (const r of index) assert.ok(shortName(r.name).length <= 26, r.name);
+  const plan = planPoster([VERBIER]);
+  const svg = posterSvg({ plan, terrain: new Map(), pistes: new Map(), title: 'x', fonts });
+  assert.match(svg, />4 Vallées – Verbier</, 'the dot is labelled');
+  assert.ok(svg.includes(VERBIER.name), 'the caption keeps the full name');
+});
+
+test('the Overpass endpoint override only works on a local host', () => {
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) assert.equal(devEndpoint(host, '/no-such-path'), '/no-such-path');
+  // the developer's own machine may point it anywhere, e.g. a public 503 service
+  assert.equal(devEndpoint('localhost', 'https://httpstat.us/503'), 'https://httpstat.us/503');
+  assert.equal(devEndpoint('localhost', null), null);
+  assert.equal(devEndpoint('localhost', ''), null);
+  for (const v of ['/no-such-path', 'https://attacker.example/x']) {
+    assert.equal(devEndpoint('xinyangwuethz.github.io', v), null);
+    assert.equal(devEndpoint('localhost.attacker.example', v), null);
+  }
+});
+
+test('a queued resort waits; the one whose request is out is loading', () => {
+  assert.equal(resortStatus({ status: 'queued' }, { status: 'ok' }), 'waiting');
+  assert.equal(resortStatus({ status: 'queued' }, { status: 'loading' }), 'waiting');
+  assert.equal(resortStatus({ status: 'loading' }, { status: 'queued' }), 'loading');
+  assert.equal(resortStatus({ status: 'ok' }, { status: 'loading' }), 'loading');
+  assert.equal(resortStatus({ status: 'ok' }, { status: 'ok' }), 'done');
+  assert.equal(resortStatus({ status: 'error' }, { status: 'ok' }), 'error');
+  assert.equal(resortStatus({ status: 'ok' }, { status: 'error' }), 'error');
+  assert.deepEqual(STATUS_TEXT, { done: 'Drawn', loading: 'Loading…', waiting: 'Waiting…' });
 });
