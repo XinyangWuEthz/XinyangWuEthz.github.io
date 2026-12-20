@@ -8,6 +8,7 @@
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "ski:build": "node scripts/ski/build.mjs",
+    "ski:resorts": "node scripts/ski/build-resort-index.mjs",
     "test:ski": "node --test scripts/ski/test/*.test.mjs"
   },
   "dependencies": {
