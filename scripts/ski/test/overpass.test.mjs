@@ -5,8 +5,12 @@ import { overpass, ENDPOINTS } from '../../../src/lib/atlas/overpass.mjs';
 const res = (status, body) => ({ ok: status >= 200 && status < 300, status, text: async () => body });
 const never = () => new Promise(() => {});
 
-test('ENDPOINTS lists several servers', () => {
-  assert.ok(ENDPOINTS.length >= 2);
+test('ENDPOINTS are the planned mirrors, in order', () => {
+  assert.deepEqual(ENDPOINTS, [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ]);
 });
 
 test('a timed-out first endpoint falls back to the second', async () => {

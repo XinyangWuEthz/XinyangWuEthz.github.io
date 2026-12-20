@@ -2,8 +2,8 @@
 // timeout, or a "runtime error" remark) are retried, rotating through the endpoints. An aborted signal stops at once.
 export const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
 const abortError = () => Object.assign(new Error('Overpass request aborted'), { name: 'AbortError' });
