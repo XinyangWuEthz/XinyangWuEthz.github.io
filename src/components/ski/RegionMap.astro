@@ -2,7 +2,7 @@
 // One map panel: terrain, tracks, then symbols and labels.
 import type { Panel } from "@data/ski/types";
 
-// deskWidth: share of its region's row on desktop; phones use the common scale (w / maxPanelW).
+// deskWidth: share of the desktop row. maxPanelW: map units across the phone column.
 type Props = { panel: Panel; maxPanelW: number; deskWidth: string; label: string };
 const { panel, maxPanelW, deskWidth, label } = Astro.props;
 const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
@@ -158,19 +158,17 @@ const labelSide: Record<string, string> = {
     .peak small {
       display: none;
     }
+    /* Keep long names such as Verbier · 4 Vallées to the left of the runs. */
+    .resort.side-tr b {
+      max-width: 12ch;
+      white-space: normal;
+      line-height: 1.1;
+      text-wrap: balance;
+    }
   }
   @container (max-width: 235px) {
     .peak {
       display: none;
-    }
-  }
-  /* The full Verbier label stretches across its track at phone scale. */
-  @container (max-width: 220px) {
-    .resort.side-tr b {
-      max-width: 10ch;
-      white-space: normal;
-      line-height: 1.1;
-      text-wrap: balance;
     }
   }
 </style>

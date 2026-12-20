@@ -11,7 +11,8 @@ export function ridgeLayout(regions) {
   // lowest recorded high point so that its ridge still has a visible face.
   const foot = regions.length ? Math.min(...heights) * 0.6 : 0;
   const span = Math.max(1, Math.max(...heights) - foot);
-  const featured = daily.indexOf(Math.max(...daily));
+  const preferred = regions.findIndex(r => r.id === "mattertal-saastal");
+  const featured = preferred >= 0 ? preferred : heights.indexOf(Math.max(...heights));
 
   // Allocate more room to tall and frequently visited mountains. Keep the
   // same horizontal positions in both views, even when the heights change.

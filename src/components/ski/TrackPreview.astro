@@ -1,0 +1,60 @@
+---
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Panel } from "@data/ski/types";
+
+type Props = { panels: Panel[] };
+const { panels } = Astro.props;
+
+// A map leaves room for labels. Here we only need the ink. The public
+// track layers use absolute M/L segments, so their vertices give us the
+// bounds at build time without shipping a second set of paths.
+function trackBox({ tracks, w, h }: Panel) {
+  const svg = readFileSync(join("public", tracks), "utf8");
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const [, x, y] of svg.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)) {
+    left = Math.min(left, +x);
+    top = Math.min(top, +y);
+    right = Math.max(right, +x);
+    bottom = Math.max(bottom, +y);
+  }
+  if (!Number.isFinite(left)) return { x: 0, y: 0, width: w, height: h };
+  const pad = Math.ceil(Math.max(6, (right - left) * .06, (bottom - top) * .06));
+  return { x: left - pad, y: top - pad, width: right - left + 2 * pad, height: bottom - top + 2 * pad };
+}
+
+const previews = panels.map(panel => ({ panel, box: trackBox(panel) }));
+const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
+---
+<span class="tracks" aria-hidden="true">
+  {previews.map(({ panel, box }) => (
+    <span class="crop" style={{ "--ar": (box.width / box.height).toFixed(4) }}>
+      <img src={panel.tracks} alt="" width={panel.w} height={panel.h} decoding="async"
+        style={{ width: pct(panel.w / box.width), left: pct(-box.x / box.width), top: pct(-box.y / box.height) }} />
+    </span>
+  ))}
+</span>
+
+<style>
+  .tracks {
+    display: flex;
+    container-type: size;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 clamp(108px, 15cqw, 200px);
+    height: clamp(84px, 14svh, 146px);
+  }
+  /* Resize the SVG itself to keep the stroke width consistent across maps. */
+  .crop {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    width: calc(100cqh * var(--ar));
+    aspect-ratio: var(--ar);
+  }
+  img { position: absolute; max-width: none; height: auto; }
+  @container (max-width: 780px) {
+    .tracks { flex-basis: 28%; height: clamp(84px, 13svh, 120px); }
+  }
+</style>

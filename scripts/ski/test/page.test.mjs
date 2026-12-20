@@ -13,20 +13,29 @@ test('the panorama and its directory follow the same order as the chapters', () 
   assert.deepEqual([...html.matchAll(/data-region="([^"]+)"/g)].map(m => m[1]), ids);
   const index = html.split('<section class="index"')[1].split('</section>')[0];
   assert.match(index, /data-view="daily"[^>]*>Daily descent/);
-  assert.match(index, /data-view="highest"[^>]*>Highest point/);
-  for (const cls of ['ridge', 'readings', 'directory']) {
+  assert.match(index, /data-view="highest" aria-pressed="true"[^>]*>Highest point/);
+  const featured = atlas.regions.find(r => r.id === 'mattertal-saastal') ??
+    atlas.regions.reduce((a, b) => a.stats.highest >= b.stats.highest ? a : b);
+  assert.ok(index.includes(`class="peak active" data-id="${featured.id}" aria-pressed="true"`));
+  assert.ok(index.includes(`class="reading active" data-id="${featured.id}"`));
+  for (const cls of ['ridge', 'readings']) {
     const block = index.split(`class="${cls}"`)[1];
     assert.deepEqual([...block.matchAll(/data-id="([^"]+)"/g)].slice(0, ids.length).map(m => m[1]), ids);
   }
-  assert.equal((index.match(/data-id="/g) || []).length, ids.length * 3);
+  assert.equal((index.match(/data-id="/g) || []).length, ids.length * 2);
+  const list = html.split('<ol class="legend"')[1].split('</ol>')[0];
+  assert.deepEqual([...list.matchAll(/href="#r-([^"]+)"/g)].map(m => m[1]), ids);
   assert.deepEqual([...index.matchAll(/href="#r-([^"]+)"/g)].map(m => m[1]), ids);
   assert.ok(index.includes('href="#overview"'));
   const fmt = n => Math.round(n).toLocaleString('en-US').replaceAll(',', '\u2009');
-  for (const { id, stats } of atlas.regions) {
-    const entry = index.split(`href="#r-${id}"`)[1].split('<h3')[0];
-    assert.ok(entry.includes(fmt(stats.descent / stats.days) + ' m / day'), id);
-    assert.ok(entry.includes(fmt(stats.highest) + ' m highest'), id);
-    assert.ok(entry.includes(fmt(stats.descent) + ' m descent'), id);
+  for (const { id, stats, panels } of atlas.regions) {
+    const entry = index.split(`href="#r-${id}"`)[1].split('</dl>')[0];
+    for (const p of panels) assert.ok(entry.includes(`src="${p.tracks}"`), p.tracks);
+    const values = entry.replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ');
+    assert.ok(values.includes('Days ' + stats.days + ' '), id);
+    assert.ok(values.includes('Total descent ' + fmt(stats.descent) + ' m'), id);
+    assert.ok(values.includes('Highest point ' + fmt(stats.highest) + ' m'), id);
+    assert.ok(values.includes('Daily descent ' + fmt(stats.descent / stats.days) + ' m / day'), id);
     for (const suffix of ['.webp', '-silhouette.webp']) {
       const file = '/ski/ridges/' + id + suffix;
       assert.ok(index.includes(file), file);
@@ -75,7 +84,13 @@ test('the track caption follows the region list and the colophon credits the wat
   assert.ok(legend > 0 && html.indexOf('</ol>', legend) < caption && caption < detail);
   assert.match(html.slice(caption, detail), /My ski tracks in the Alps since [^<]+\. Darker blue marks the runs I keep coming back to\./);
   assert.doesNotMatch(html.slice(0, legend), /My ski tracks in the Alps/);
-  assert.match(html, /<p class="colophon"[^>]*>[^<]*recorded on a Garmin Forerunner 935/);
+  const colophon = html.indexOf('<section class="colophon"');
+  assert.ok(html.indexOf('<section class="index"') < html.indexOf('<section class="overview"'));
+  assert.ok(colophon > html.lastIndexOf('data-region="'));
+  const credits = html.slice(colophon);
+  assert.match(credits, /Garmin Forerunner 935/);
+  assert.match(credits, /href="https:\/\/github\.com\/[^"]+\/scripts\/ski"/);
+  assert.match(credits, /href="#atlas-index"/);
 });
 
 test('each chapter has a stable anchor, a way back and an onward link', () => {
@@ -85,7 +100,7 @@ test('each chapter has a stable anchor, a way back and an onward link', () => {
     const next = chapters[i + 1];
     assert.ok(body.includes(`id="r-${id}-title"`));
     assert.ok(body.includes('href="#overview"'));
-    assert.ok(body.includes(next ? `href="#r-${next[1]}"` : 'href="#atlas-index"'));
+    assert.ok(body.includes(next ? `href="#r-${next[1]}"` : 'href="#colophon"'));
   }
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
   for (const [, target] of html.matchAll(/href="#([^"]+)"/g)) {

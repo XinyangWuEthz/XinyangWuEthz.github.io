@@ -7,15 +7,17 @@ type Props = { region: Region; next?: Region; maxPanelW: number; note?: { en: st
 const { region, next, maxPanelW, note } = Astro.props;
 const s = region.stats;
 const seasons = s.seasons.length > 1 ? `${s.seasons[0]} – ${s.seasons[s.seasons.length - 1].slice(2)}` : s.seasons[0];
-// Phones: every panel at one common scale (maxPanelW = full column), wrapping as needed.
-// Desktop: this region's panels side by side in one row, at one scale chosen so the row fits a screen.
+// On phones, a single map fills the column. Groups keep a common scale as they wrap.
+// The scale bar uses the very same reference width as the map.
+const single = region.panels.length === 1;
+const phoneWidth = single ? region.panels[0].w : maxPanelW;
 const GAP = 0.03; // gap between panels, share of the row width
 const W = region.panels.reduce((s, p) => s + p.w, 0), H = Math.max(...region.panels.map((p) => p.h));
 const fill = 1 - (region.panels.length - 1) * GAP; // share of the row the panels themselves take
 const rowAspect = W / (H * fill);
 const deskPct = (w: number) => `${((w / W) * fill * 100).toFixed(3)}%`;
 const scaleDesk = `${(((2000 / M_PER_UNIT) / W) * fill * 100).toFixed(3)}%`;
-const scalePhone = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
+const scalePhone = `${(((2000 / M_PER_UNIT) / phoneWidth) * 100).toFixed(3)}%`;
 ---
 <section class="region" id={`r-${region.id}`} data-region={region.id} aria-labelledby={`r-${region.id}-title`}>
   <div class="heading" data-slide>
@@ -25,7 +27,7 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   </div>
   <nav aria-label={`Navigation for ${region.name}`}>
     <a href="#overview">↑ Overview</a>
-    {next ? <a href={`#r-${next.id}`} aria-label={`Next region, ${next.name}`}>Next region →</a> : <a href="#atlas-index">Index →</a>}
+    {next ? <a href={`#r-${next.id}`} aria-label={`Next region, ${next.name}`}>Next region →</a> : <a href="#colophon">Colophon ↓</a>}
   </nav>
 
   <aside class="rail">
@@ -49,9 +51,9 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   </aside>
 
   <div class="maps">
-    <div class="row" style={`--ar:${rowAspect}`}>
+    <div class:list={["row", { single }]} style={`--ar:${rowAspect}`}>
       <div class="panels">
-        {region.panels.map((p) => <RegionMap panel={p} maxPanelW={maxPanelW} deskWidth={deskPct(p.w)} label={`Ski tracks, ${p.resorts.map(r => r.name).join(", ")}`} />)}
+        {region.panels.map((p) => <RegionMap panel={p} maxPanelW={phoneWidth} deskWidth={deskPct(p.w)} label={`Ski tracks, ${p.resorts.map(r => r.name).join(", ")}`} />)}
       </div>
       <div class="scale" aria-hidden="true"><i style={`--sd:${scaleDesk};--sm:${scalePhone}`}></i><span>2 km</span></div>
     </div>
@@ -190,8 +192,13 @@ const scalePhone = `${(((2000 / M_PER_UNIT) / maxPanelW) * 100).toFixed(3)}%`;
   }
   /* Keep room for labels on short, landscape screens. */
   .row {
-    width: min(100%, calc(max(320px, 100svh - 320px) * var(--ar)));
+    --map-height: max(320px, 100svh - 320px);
+    width: min(100%, calc(var(--map-height) * var(--ar)));
     margin: 0 auto;
+  }
+  /* Give a single plate a full view of its own, with room for the header and scale. */
+  .row.single {
+    --map-height: max(520px, 100svh - 128px);
   }
   .panels {
     display: flex;

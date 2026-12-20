@@ -1,28 +1,28 @@
 ---
 import { fmt, type Region } from "@data/ski/types";
 import { ridgeLayout } from "./ridgeLayout.mjs";
+import TrackPreview from "./TrackPreview.astro";
 
 type Props = { regions: Region[] };
 const peaks = ridgeLayout(Astro.props.regions);
-// Keep the strip legible when more regions are added. On narrow screens
-// the directory can select a mountain beyond the visible part of the ridge.
+// Once the region markers no longer fit, the ridge can scroll horizontally.
 const slotWidth = (r: Region) => Math.max(24, 8 * r.numeral.length + 6);
 const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
 ---
-<section class="index" aria-labelledby="atlas-index" data-metric="daily">
+<section class="index" id="atlas-index" aria-labelledby="atlas-title" data-metric="highest">
   <div class="topline">
-    <h2 id="atlas-index">Index</h2>
+    <h1 id="atlas-title">Ski Atlas</h1>
     <div class="metrics" role="group" aria-label="Peak height" hidden>
-      <button type="button" data-view="daily" aria-pressed="true">Daily descent</button>
-      <button type="button" data-view="highest" aria-pressed="false">Highest point</button>
+      <button type="button" data-view="daily" aria-pressed="false">Daily descent</button>
+      <button type="button" data-view="highest" aria-pressed="true">Highest point</button>
     </div>
   </div>
 
-  <div class="viewport" hidden>
-    <div class="ridge" role="group" aria-label="Regions by daily descent" style={`min-width:${minWidth}px;--count:${peaks.length}`}>
+  <div class="viewport">
+    <div class="ridge" role="toolbar" aria-label="Regions by highest point" style={`min-width:${minWidth}px;--count:${peaks.length}`}>
       {peaks.map(({ region: r, descent, highest, weight, width, featured }) => (
         <button type="button" class:list={["peak", { active: featured }]} data-id={r.id}
-          aria-pressed={featured ? "true" : "false"} aria-label={`${r.numeral} ${r.name}`}
+          aria-pressed={featured ? "true" : "false"} aria-label={`${r.numeral} ${r.name}`} tabindex={featured ? 0 : -1}
           style={{
             "--daily": descent.toFixed(5), "--highest": highest.toFixed(5),
             "--weight": weight.toFixed(3), "--width": (100 * width).toFixed(2) + "%",
@@ -36,65 +36,51 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     </div>
   </div>
 
-  <div class="readings">
+  <div class="readings" aria-live="polite" aria-atomic="true">
     {peaks.map(({ region: r, mean, featured }) => (
       <div class:list={["reading", { active: featured }]} data-id={r.id}>
-        <div class="headline">
-          <h3>
-            <a href={`#r-${r.id}`}>
-              <span class="number">{r.numeral}</span>
-              <span>{r.name}<span class="arrow" aria-hidden="true"> ↑</span></span>
-            </a>
-          </h3>
-          <p class="value">
-            <span class="daily">{fmt(mean)} <small>m / day</small></span>
-            <span class="highest">{fmt(r.stats.highest)} <small>m</small></span>
-          </p>
-        </div>
-        <p class="stats">
-          <span>{r.stats.days} {r.stats.days === 1 ? "day" : "days"}</span>
-          <span>{fmt(r.stats.runs)} {r.stats.runs === 1 ? "run" : "runs"}</span>
-          <span>{fmt(r.stats.descent)} m descent</span>
-          <span class="daily">{fmt(r.stats.highest)} m highest</span>
-          <span class="highest">{fmt(mean)} m / day</span>
-          <span class="sr-only">{r.resorts.join(", ")}</span>
-        </p>
+        <a class="chapter" href={`#r-${r.id}`}>
+          <TrackPreview panels={r.panels} />
+          <span class="caption">
+            <span class="name"><span class="number">{r.numeral}</span> {r.name}<span class="arrow" aria-hidden="true">&nbsp;↓</span></span>
+            <span class="resorts">{r.resorts.join(" · ")}</span>
+          </span>
+        </a>
+        <dl class="stats">
+          <div><dt>Days</dt><dd>{r.stats.days}</dd></div>
+          <div><dt>Total descent</dt><dd>{fmt(r.stats.descent)} <small>m</small></dd></div>
+          <div class="highest"><dt>Highest point</dt><dd>{fmt(r.stats.highest)} <small>m</small></dd></div>
+          <div class="daily"><dt>Daily descent</dt><dd>{fmt(mean)} <small>m / day</small></dd></div>
+        </dl>
       </div>
     ))}
   </div>
-
-  <div class="directory" role="group" aria-label="Select a region" hidden>
-    {peaks.map(({ region: r, featured }) => (
-      <button type="button" data-id={r.id} class:list={["entry", { active: featured }]}
-        aria-pressed={featured ? "true" : "false"}>
-        <span class="number">{r.numeral}</span><span class="name">{r.name}</span>
-      </button>
-    ))}
-  </div>
-  <a class="back" href="#overview">↑ Overview</a>
+  <a class="explore" href="#overview">Explore {peaks.length} {peaks.length === 1 ? "region" : "regions"}&nbsp; ↓</a>
 </section>
 
 <script>
   const index = document.querySelector<HTMLElement>(".atlas .index")!;
   const viewport = index.querySelector<HTMLElement>(".viewport")!;
   const ridge = index.querySelector<HTMLElement>(".ridge")!;
-  const selectors = [...index.querySelectorAll<HTMLButtonElement>("button[data-id]")];
+  const peaks = [...ridge.querySelectorAll<HTMLButtonElement>(".peak")];
   const readings = index.querySelectorAll<HTMLElement>(".reading");
   const views = index.querySelectorAll<HTMLButtonElement>("[data-view]");
-  const peaks = new Map(selectors.filter(b => b.classList.contains("peak")).map(b => [b.dataset.id, b]));
-  let selected = selectors.find(b => b.getAttribute("aria-pressed") === "true")?.dataset.id;
 
-  // Hover is a temporary preview. Clicking or pressing a key pins the region.
-  function show(id: string | undefined) {
-    for (const button of selectors) {
-      button.classList.toggle("active", button.dataset.id === id);
-      button.setAttribute("aria-pressed", String(button.dataset.id === selected));
+  // Keep the last summit selected so the pointer can leave the print
+  // and follow the link to its map without losing the preview.
+  function select(peak: HTMLButtonElement) {
+    if (peak.classList.contains("active")) return;
+    for (const other of peaks) {
+      other.classList.toggle("active", other === peak);
+      other.setAttribute("aria-pressed", String(other === peak));
+      // Arrow keys browse the range. Tab goes straight to the current map link.
+      other.tabIndex = other === peak ? 0 : -1;
     }
-    for (const reading of readings) reading.classList.toggle("active", reading.dataset.id === id);
+    for (const reading of readings) reading.classList.toggle("active", reading.dataset.id === peak.dataset.id);
   }
 
-  function reveal(id: string | undefined) {
-    const peak = peaks.get(id);
+  function reveal() {
+    const peak = ridge.querySelector<HTMLElement>(".peak.active");
     if (!peak) return;
     const left = peak.offsetLeft;
     if (left < viewport.scrollLeft || left + peak.offsetWidth > viewport.scrollLeft + viewport.clientWidth) {
@@ -102,20 +88,20 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     }
   }
 
-  for (const button of selectors) {
-    const id = button.dataset.id;
-    button.addEventListener("pointerenter", event => {
-      if (event.pointerType === "mouse") show(id);
+  for (const peak of peaks) {
+    peak.addEventListener("pointermove", event => {
+      if (event.pointerType === "mouse") select(peak);
     });
-    button.addEventListener("pointerleave", () => show(selected));
-    button.addEventListener("focus", () => {
-      if (button.matches(":focus-visible")) { show(id); reveal(id); }
+    peak.addEventListener("click", () => { select(peak); reveal(); });
+    peak.addEventListener("focus", () => {
+      if (peak.matches(":focus-visible")) { select(peak); reveal(); }
     });
-    button.addEventListener("blur", () => show(selected));
-    button.addEventListener("click", () => {
-      selected = id;
-      show(id);
-      reveal(id);
+    peak.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const step = event.key === "ArrowLeft" ? -1 : 1;
+        peaks[(peaks.indexOf(peak) + step + peaks.length) % peaks.length].focus();
+      }
     });
   }
   for (const view of views) {
@@ -125,60 +111,56 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
       for (const other of views) other.setAttribute("aria-pressed", String(other === view));
     });
   }
-
-  // Without JavaScript every region and its chapter link are still readable.
-  index.classList.add("interactive");
-  for (const el of index.querySelectorAll<HTMLElement>("[hidden]")) el.hidden = false;
-  index.querySelector(".readings")!.setAttribute("aria-live", "polite");
-  new ResizeObserver(() => reveal(selected)).observe(viewport);
-  // Don't compete with the overview map for bandwidth on first load.
-  const observer = new IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) {
-      ridge.classList.add("loaded");
-      observer.disconnect();
-    }
-  }, { rootMargin: "1000px" });
-  observer.observe(viewport);
+  index.querySelector<HTMLElement>(".metrics")!.hidden = false;
+  new ResizeObserver(reveal).observe(viewport);
 </script>
 
 <style>
   .index {
     --blue: #1237b0;
     grid-column: 1 / -1;
-    margin-top: clamp(88px, 9vw, 136px);
     container-type: inline-size;
+    min-height: min(100svh - 65px, 1000px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: clamp(22px, 10svh - 45px, 60px) 0 clamp(8px, 6svh - 36px, 18px);
+    gap: clamp(10px, 5svh - 27px, 18px);
     font-variant-numeric: tabular-nums;
   }
-  .topline, .headline {
+  .topline {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 12px;
   }
-  h2 {
-    font-size: clamp(32px, 6cqw, 52px);
-    letter-spacing: -.045em;
-    line-height: 1.05;
+  h1 {
+    translate: 0 var(--drift, 0px);
+    font-size: clamp(54px, min(7cqw, 10.25svh), 92px);
+    letter-spacing: -.055em;
+    line-height: 1;
+    font-weight: 400;
   }
   .metrics:not([hidden]) {
     display: flex;
-    gap: clamp(10px, 3cqw, 32px);
-    color: #63645f;
-    font-size: clamp(12px, 2cqw, 15px);
+    gap: clamp(18px, 3cqw, 32px);
+    color: #62635e;
+    font-size: clamp(14px, 1.5cqw, 16px);
   }
   .metrics button { min-height: 44px; border-bottom: 1px solid transparent; }
   .metrics button[aria-pressed="true"] { border-color: currentColor; color: var(--blue); }
-  .metrics button:hover, .active, .number, .value, .back:hover { color: var(--blue); }
+  .metrics button:hover, .number, .arrow { color: var(--blue); }
   .viewport {
     overflow-x: auto;
-    margin: clamp(16px, 3cqw, 32px) -1cqw 0;
+    margin: 0 -1cqw;
   }
   .ridge {
     display: flex;
     position: relative;
     isolation: isolate;
     /* More regions make a lower, longer range, keeping the slopes readable. */
-    height: clamp(148px, 60px + min(24cqw, 220cqw / var(--count)), 368px);
+    --ridge-height: clamp(198px, min(62svh - 136px, 70px + 29cqw, 70px + 260cqw / var(--count)), 470px);
+    height: var(--ridge-height);
     overflow: clip;
   }
   .ridge::after {
@@ -190,13 +172,15 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     background: linear-gradient(90deg, #fbfaf7, transparent 4%, transparent 96%, #fbfaf7);
   }
   .peak {
-    --level: var(--daily);
-    --height: calc(24px + (100% - 70px) * var(--level));
+    --level: var(--highest);
+    --height: calc(24px + (var(--ridge-height) - 70px) * var(--level));
+    align-self: end;
+    height: calc(var(--height) + 46px);
     position: relative;
     flex: var(--weight) 1 0;
     color: #1b1d21;
   }
-  [data-metric="highest"] .peak { --level: var(--highest); }
+  [data-metric="daily"] .peak { --level: var(--daily); }
   .art {
     position: absolute;
     pointer-events: none;
@@ -208,18 +192,18 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
     /* Shorter peaks stand in front of taller ones. */
     z-index: calc(1000 - 1000 * var(--level));
   }
-  .loaded .art::before, .loaded .art::after {
+  .art::before, .art::after {
     content: "";
     position: absolute;
     inset: 0;
     mask: var(--paper) center / 100% 100% no-repeat;
     background-color: #fbfaf7;
   }
-  .loaded .art::after {
+  .art::after {
     mask-image: var(--ink);
     background-color: #34404c;
   }
-  .loaded .active .art::after { background-color: var(--blue); }
+  .active .art::after { background-color: var(--blue); }
   .marker {
     position: absolute;
     bottom: var(--height);
@@ -255,65 +239,112 @@ const minWidth = peaks.reduce((sum, { region }) => sum + slotWidth(region), 0);
   .readings {
     display: grid;
     border-bottom: 1px solid #d0d0ca;
-    padding-bottom: clamp(15px, 2.6cqw, 26px);
+    padding-bottom: clamp(14px, 9svh - 51px, 30px);
   }
-  .reading { padding-top: clamp(16px, 3cqw, 32px); color: inherit; }
-  /* Stack all readings in one cell to reserve room for the longest names. */
-  .interactive .reading { grid-area: 1 / 1; align-self: center; }
-  .interactive .reading:not(.active) { visibility: hidden; }
-  .headline {
-    font-size: clamp(18px, 3.75cqw, 32px);
-    letter-spacing: -.035em;
-    line-height: 1.16;
-  }
-  h3 a { display: flex; align-items: baseline; gap: clamp(7px, 1.4cqw, 13px); }
-  h3 a:hover, .back:hover { color: var(--blue); }
-  .number { font: .74em/1 "Fondamento", serif; }
-  .arrow { font-size: .64em; white-space: nowrap; color: var(--blue); }
-  .name, h3 { overflow-wrap: anywhere; }
-  .value { white-space: nowrap; }
-  .value small { font-size: clamp(12px, 1.8cqw, 15px); letter-spacing: 0; }
-  .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 3px clamp(12px, 3cqw, 28px);
-    margin-top: 8px;
-    font-size: clamp(12px, 1.9cqw, 14px);
-    color: #62635e;
-  }
-  .stats span { white-space: nowrap; }
-  [data-metric="daily"] .highest, [data-metric="highest"] .daily { display: none; }
-  .directory:not([hidden]) {
+  /* Reserve enough space for the longest name, even when hovering rapidly. */
+  .reading {
+    position: relative;
+    grid-area: 1 / 1;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 3cqw;
-    margin: clamp(10px, 2cqw, 22px) 0;
+    grid-template-columns: 1fr 41%;
+    align-items: center;
+    gap: 2.5cqw;
   }
-  .entry {
+  .reading:not(.active) { visibility: hidden; }
+  .chapter {
     display: flex;
-    align-items: baseline;
-    gap: 6px;
-    text-align: left;
-    padding: 10px 0;
-    line-height: 1.3;
+    align-items: center;
+    gap: 2cqw;
+    min-width: 0;
+  }
+  /* The numbers are also a direct way down to the selected map. */
+  .chapter::after { content: ""; position: absolute; inset: 0; }
+  .name {
+    font-size: clamp(21px, 2.65cqw, 36px);
+    letter-spacing: -.035em;
+    line-height: 1.12;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .number { font: .74em/1 "Fondamento", serif; margin-right: .16em; }
+  .arrow { font-size: .66em; }
+  .chapter:is(:hover, :focus-visible), .explore:is(:hover, :focus-visible) { color: var(--blue); }
+  .resorts {
+    display: block;
+    margin-top: 8px;
+    font-size: clamp(12px, 1.2cqw, 14px);
+    color: #62635e;
+    text-wrap: pretty;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1.8fr 1.8fr;
+    text-align: right;
+    gap: 10px;
+  }
+  dt {
+    font-size: clamp(10px, 1.1cqw, 12px);
+    color: #62635e;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  dd {
+    margin-top: 4px;
+    font-size: clamp(23px, 2.8cqw, 38px);
+    line-height: 1.1;
+    letter-spacing: -.025em;
+    white-space: nowrap;
+  }
+  dd small { font-size: .5em; letter-spacing: 0; }
+  .highest :is(dt, dd), .daily :is(dt, dd) { color: var(--blue); }
+  [data-metric="daily"] .highest, [data-metric="highest"] .daily { display: none; }
+  .explore {
+    align-self: center;
+    color: #55564f;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
     min-height: 44px;
-    font-size: clamp(13px, 1.9cqw, 16px);
   }
-  .entry .number { font-size: 1.1em; min-width: 1.85em; color: inherit; }
-  .entry.active .name, .back:hover { text-decoration: underline; text-underline-offset: 4px; }
-  .back { display: inline-flex; align-items: center; min-height: 44px; color: #55564f; font-size: 13px; }
-  @container (max-width: 640px) {
-    .directory:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .entry .number { min-width: 1.65em; }
-    .peak { --height: calc(18px + (100% - 54px) * var(--level)); }
+  @media (max-width: 767px) {
+    .index { min-height: min(100svh - 57px, 810px); padding: clamp(24px, 5svh, 48px) 0 10px; }
   }
-  @container (max-width: 370px) {
-    .entry { font-size: 12.5px; gap: 3px; }
-    .ridge { height: 130px; }
-    .topline, .headline { gap: 6px; }
+  @container (max-width: 780px) {
+    .reading { grid-template-columns: 1fr; gap: 24px; }
+    .chapter { gap: 4cqw; }
+    .stats { grid-template-columns: auto auto auto; justify-content: space-between; text-align: left; }
+    .stats div:last-child, .stats .highest { text-align: right; }
+    .name { font-size: clamp(21px, 5.7cqw, 28px); }
+    dd { font-size: clamp(23px, 6.8cqw, 30px); }
+    dt { font-size: clamp(10px, 2.8cqw, 12px); }
+  }
+  @container (max-width: 540px) {
+    .topline { flex-direction: column; }
+    .metrics { gap: 24px; }
+    .peak {
+      --height: calc(18px + (var(--ridge-height) - 54px) * var(--level));
+      height: calc(var(--height) + 36px);
+    }
+    .ridge { --ridge-height: clamp(156px, min(25svh, 54cqw), 232px); }
+    .viewport { margin-inline: -12px; }
+    .readings { padding-bottom: 26px; }
+  }
+  @container (max-width: 330px) {
+    .stats { gap: 6px; }
+    dt { letter-spacing: .02em; }
+    dd { font-size: 21px; }
+    .name { font-size: 20px; }
+  }
+  @media (max-width: 580px) and (max-height: 640px) {
+    .index { padding: 16px 0 6px; gap: 8px; }
+    .topline { gap: 4px; }
+    h1 { font-size: 46px; }
+    .ridge { --ridge-height: 144px; }
+    .reading { gap: 14px; }
+    .readings { padding-bottom: 12px; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .art { transition: height 360ms ease; }
+    .peak, .art { transition: height 360ms ease; }
     .marker { transition: bottom 360ms ease; }
     .art::after { transition: background-color 140ms ease; }
   }

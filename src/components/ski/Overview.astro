@@ -1,6 +1,6 @@
 ---
 // Both resort dots and region numerals link to the chapters below.
-import type { Atlas } from "@data/ski/types";
+import { fmt, type Atlas } from "@data/ski/types";
 
 type Props = { atlas: Atlas };
 const { atlas } = Astro.props;
@@ -18,46 +18,52 @@ const resorts = o.resorts.map(r => {
   return { ...r, regionId, radius: Math.min(nearest, o.w) * 50 / o.w };
 });
 ---
-<section class="overview" aria-label="All regions on one map">
-  <div class="map-and-list">
-    <div class="plate" style={`--ar:${o.w / o.h}`}>
-      <figure>
-        <picture><source media="(max-width: 767px)" srcset={o.terrainPhone} /><img src={o.terrain} alt="" width={o.w} height={o.h} decoding="async" /></picture>
-        <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} decoding="async" />
-        {o.cities.map((c) => (
-          <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
-            <i aria-hidden="true"></i><b>{c.name}</b>
-          </span>
-        ))}
-        {resorts.map((r) => (
-          <a class:list={["dot", { flip: r.x > o.w * 0.6 }]} href={`#r-${r.regionId}`}
-            style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)};--reach:${r.radius.toFixed(3)}cqi`}>
-            <b>{r.name}</b>
-          </a>
-        ))}
-        {o.regions.map((r) => (
-          <a class:list={["num", { flip: r.x > o.w * 0.8 }]} href={`#r-${r.id}`} aria-label={`${r.numeral}, ${byId[r.id].name}`}
-            style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}<b aria-hidden="true">{byId[r.id].name}</b></a>
-        ))}
-        <span class="detail-box" aria-hidden="true"
-          style={`left:${pct(o.detailBox.x, o.w)};top:${pct(o.detailBox.y, o.h)};width:${pct(o.detailBox.w, o.w)};height:${pct(o.detailBox.h, o.h)}`}></span>
-        <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} decoding="async" />
-      </figure>
-      <div class="scale">
-        <i style={`--f:${50000 / o.mPerUnit / o.w}`}></i><span>50 km</span>
-        <a href={`#${atlas.detail.id}`}>{atlas.detail.name} ↓</a>
-      </div>
-    </div>
-    <ol class="legend" aria-label="Regions by days skied">
-      {atlas.regions.map((r) => (
-        <li><a href={`#r-${r.id}`}>
-          <span class="n">{r.numeral}</span>
-          <span>{r.name}</span>
-          <span class="days">{r.stats.days} {r.stats.days === 1 ? "day" : "days"}</span>
-        </a></li>
-      ))}
-    </ol>
+<section class="overview" id="overview" aria-labelledby="overview-title">
+  <div class="heading">
+    <h2 id="overview-title" data-slide>Overview</h2>
+    <dl class="totals">
+      <div><dt>Days</dt><dd>{atlas.totals.days}</dd></div>
+      <div><dt>Regions</dt><dd>{atlas.totals.regions}</dd></div>
+      <div><dt>Descent</dt><dd>{fmt(atlas.totals.descent)} <small>m</small></dd></div>
+    </dl>
   </div>
+  <div class="plate">
+    <figure>
+      <picture><source media="(max-width: 767px)" srcset={o.terrainPhone} /><img src={o.terrain} alt="" width={o.w} height={o.h} loading="lazy" decoding="async" /></picture>
+      <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} loading="lazy" decoding="async" />
+      {o.cities.map((c) => (
+        <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
+          <i aria-hidden="true"></i><b>{c.name}</b>
+        </span>
+      ))}
+      {resorts.map((r) => (
+        <a class:list={["dot", { flip: r.x > o.w * 0.6 }]} href={`#r-${r.regionId}`}
+          style={`left:${pct(r.x, o.w)};top:${pct(r.y, o.h)};--reach:${r.radius.toFixed(3)}cqi`}>
+          <b>{r.name}</b>
+        </a>
+      ))}
+      {o.regions.map((r) => (
+        <a class:list={["num", { flip: r.x > o.w * 0.8 }]} href={`#r-${r.id}`} aria-label={`${r.numeral}, ${byId[r.id].name}`}
+          style={`--x:${pct(r.x, o.w)};--y:${pct(r.y, o.h)};--mx:${pct(r.mx, o.w)};--my:${pct(r.my, o.h)}`}>{r.numeral}<b aria-hidden="true">{byId[r.id].name}</b></a>
+      ))}
+      <span class="detail-box" aria-hidden="true"
+        style={`left:${pct(o.detailBox.x, o.w)};top:${pct(o.detailBox.y, o.h)};width:${pct(o.detailBox.w, o.w)};height:${pct(o.detailBox.h, o.h)}`}></span>
+      <img class="locator" src={o.locator} alt="Where this map sits in Europe" style={`aspect-ratio:${o.locatorAspect}`} loading="lazy" decoding="async" />
+    </figure>
+    <div class="scale">
+      <i style={`--f:${50000 / o.mPerUnit / o.w}`}></i><span>50 km</span>
+      <a href={`#${atlas.detail.id}`}>{atlas.detail.name} ↓</a>
+    </div>
+  </div>
+  <ol class="legend" aria-label="Regions by days skied">
+    {atlas.regions.map((r) => (
+      <li><a href={`#r-${r.id}`}>
+        <span class="n">{r.numeral}</span>
+        <span>{r.name}</span>
+        <span class="days">{r.stats.days} {r.stats.days === 1 ? "day" : "days"}</span>
+      </a></li>
+    ))}
+  </ol>
   <div class="intro">
     <p class="lede">My ski tracks in the Alps since {since}. Darker blue marks the runs I keep coming back to.</p>
     <div class="map-key">
@@ -70,33 +76,38 @@ const resorts = o.resorts.map(r => {
 <style>
   .overview {
     grid-column: 1 / -1;
-    margin-top: 6px;
+    margin-top: clamp(64px, 7vw, 104px);
   }
-  /* On tall screens give the region links the remaining height so the
-     caption always starts on the next screen. */
-  .map-and-list {
-    --map-height: max(360px, 100svh - 156px);
-    min-height: var(--map-height);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+  .heading, .totals {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: clamp(24px, 4vw, 56px);
   }
-  /* The southernmost tracks end at 90% of this plate. Let the faded terrain
-     continue below the fold, keeping the runs and locator on the first screen. */
+  h2 {
+    font-size: clamp(40px, 4.3vw, 62px);
+    letter-spacing: -.04em;
+    line-height: 1.03;
+  }
+  .totals { text-align: right; }
+  .totals dt {
+    color: #62635e;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    font-size: 11px;
+  }
+  .totals dd {
+    font-size: 24px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em;
+    line-height: 1.2;
+  }
+  .totals small { font-size: .6em; }
+  .plate { margin: 18px auto 0; }
   @media (min-width: 768px) {
-    .plate {
-      justify-self: center;
-      width: min(100vw - 48px, 1824px, var(--map-height) * var(--ar) / 0.9);
-    }
-    .overview .locator {
-      bottom: max(5%, 100% - var(--map-height));
-      right: clamp(-3%, 50% - 50vw + 24px, 0px);
-      max-width: 160px;
-    }
-    .overview .scale {
-      margin-top: -2%;
-      position: relative;
-    }
+    .plate { width: min(100%, clamp(680px, 95svh, 1040px)); }
+    .overview .locator { bottom: 4%; }
+    .overview .scale { margin-top: -1%; position: relative; }
   }
   figure {
     position: relative;
@@ -372,11 +383,16 @@ const resorts = o.resorts.map(r => {
     }
   }
   @media (max-width: 767px) {
-    .overview {
-      margin-top: 12px;
+    .heading {
+      display: block;
     }
-    .map-and-list {
-      min-height: calc(100svh - 210px);
+    .totals {
+      margin-top: 24px;
+      gap: 12px;
+      text-align: left;
+    }
+    .totals dd {
+      font-size: 21px;
     }
     /* edge to edge on phones; the scale bar measures against the wider figure */
     figure {

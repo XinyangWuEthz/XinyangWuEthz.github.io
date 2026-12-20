@@ -4,13 +4,21 @@ import { ridgeLayout } from '../../../src/components/ski/ridgeLayout.mjs';
 
 const region = (id, days, descent, highest) => ({ id, stats: { days, descent, highest } });
 
-test('the highest average is featured, independently of days, total descent or altitude', () => {
+test('the opening region follows its id across reordering and new records', () => {
+  const preferred = region('mattertal-saastal', 12, 74439, 3529);
+  const other = region('another', 14, 120000, 4010);
+  for (const regions of [[preferred, other], [other, preferred]]) {
+    assert.deepEqual(ridgeLayout(regions).filter(p => p.featured).map(p => p.region), [preferred]);
+  }
+});
+
+test('the fallback is the highest point, independent of days or daily descent', () => {
   const a = region('a', 12, 74439, 3529);
   const b = region('b', 6, 53600, 3201);
   const [first, second] = ridgeLayout([a, b]);
   assert.equal(first.mean, 6203);
   assert.equal(second.mean, 8933);
-  assert.equal(second.featured, true);
+  assert.equal(first.featured, true);
   assert.equal(second.descent, 1);
   assert.equal(first.highest, 1);
   assert.ok(first.descent < second.descent && first.highest > second.highest);
