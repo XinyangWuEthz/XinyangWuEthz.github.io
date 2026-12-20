@@ -55,14 +55,15 @@ test('overview mode: none, terrain, outline', () => {
 });
 
 test('panelScale', () => {
-  const at = (lat, km) => ({ w: 7, e: 7 + km * 1000 / (111320 * Math.cos(lat * Math.PI / 180)), s: lat - 0.01, n: lat });
+  const square = (lat, km) => ({ w: 7, e: 7 + km * 1000 / (111320 * Math.cos(lat * Math.PI / 180)), s: lat - km * 1000 / 110574, n: lat });
   assert.deepEqual(panelScale({ w: 7, e: 7.1, s: 46, n: 46.1 }), { mPerUnit: 28, zoom: 12, step: 50 });
-  const big = at(46, 40);
+  const big = square(46, 40);
   const p = panelScale(big);
   assert.ok(Math.abs(p.mPerUnit - 57) < 1, String(p.mPerUnit));
   assert.equal(p.zoom, 11);
   assert.equal(p.step, 100);
-  assert.ok(tilesFor(big, p.zoom).length <= 64);
+  const tiles = tilesFor(big, p.zoom).length;
+  assert.ok(tiles <= 64);
 });
 
 test('overviewScale', () => {
