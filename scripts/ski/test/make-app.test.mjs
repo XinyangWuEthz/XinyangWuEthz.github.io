@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
-  shortName, devEndpoint, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
-  resultsNote, NO_RESULTS, stillLoading, LOADING_NOTE,
+  shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
+  resultsNote, NO_RESULTS, stillLoading, LOADING_NOTE, workerClient, WORKER_TIMEOUT_MS,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -140,15 +140,81 @@ test('map labels use a short resort name; captions keep the full one', () => {
 });
 
 test('the Overpass endpoint override only works on a local host', () => {
-  for (const host of ['localhost', '127.0.0.1', '[::1]']) assert.equal(devEndpoint(host, '/no-such-path'), '/no-such-path');
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) assert.deepEqual(devEndpoints(host, '/no-such-path'), ['/no-such-path']);
   // the developer's own machine may point it anywhere, e.g. a public 503 service
-  assert.equal(devEndpoint('localhost', 'https://httpstat.us/503'), 'https://httpstat.us/503');
-  assert.equal(devEndpoint('localhost', null), null);
-  assert.equal(devEndpoint('localhost', ''), null);
-  for (const v of ['/no-such-path', 'https://attacker.example/x']) {
-    assert.equal(devEndpoint('xinyangwuethz.github.io', v), null);
-    assert.equal(devEndpoint('localhost.attacker.example', v), null);
+  assert.deepEqual(devEndpoints('localhost', 'https://httpstat.us/503'), ['https://httpstat.us/503']);
+  // ?endpoints=a,b sets the whole list; an array (e.g. [?endpoint=x]) is taken as it is
+  assert.deepEqual(devEndpoints('localhost', '/a, https://b.example/api ,'), ['/a', 'https://b.example/api']);
+  assert.deepEqual(devEndpoints('localhost', ['https://x.example/?a=1,2']), ['https://x.example/?a=1,2']);
+  for (const v of [null, undefined, '', ' , ', [], [''], [null]]) assert.equal(devEndpoints('localhost', v), null);
+  for (const v of ['/no-such-path', 'https://attacker.example/x', '/a,/b', ['/a']]) {
+    assert.equal(devEndpoints('xinyangwuethz.github.io', v), null);
+    assert.equal(devEndpoints('localhost.attacker.example', v), null);
   }
+});
+
+// A fake module Worker: records messages, answers only when the test says so.
+function fakeWorkers() {
+  const made = [];
+  const create = () => {
+    const w = {
+      sent: [], terminated: false, onmessage: null, onerror: null,
+      postMessage(msg) { if (this.terminated) throw new Error('posted to a terminated worker'); this.sent.push(msg); },
+      terminate() { this.terminated = true; },
+      reply(data) { this.onmessage?.({ data }); },
+    };
+    made.push(w);
+    return w;
+  };
+  return { made, create };
+}
+const settle = p => p.then(v => ({ ok: true, v }), e => ({ ok: false, e }));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test('terrain worker jobs fail after 90 s by default', () => assert.equal(WORKER_TIMEOUT_MS, 90_000));
+
+test('a worker job with no answer times out; the worker is replaced and other jobs fail too', async () => {
+  const { made, create } = fakeWorkers();
+  const jobs = workerClient(create, { timeoutMs: 20 });
+  const a = settle(jobs.run({ n: 1 })), b = settle(jobs.run({ n: 2 }));
+  assert.equal(made.length, 1, 'one worker for both jobs');
+  const [ra, rb] = await Promise.all([a, b]);
+  assert.equal(ra.ok, false);
+  assert.match(ra.e.message, /timed out/);
+  assert.equal(rb.ok, false, 'the other pending job does not hang');
+  assert.ok(made[0].terminated, 'the stuck worker is terminated');
+  assert.equal(jobs.pending, 0);
+  // the next job gets a fresh worker and its answer lands
+  const c = jobs.run({ n: 3 });
+  assert.equal(made.length, 2);
+  made[1].reply({ id: made[1].sent[0].id, terrainSvg: '<svg/>' });
+  assert.equal((await c).terrainSvg, '<svg/>');
+  // a late answer from the terminated worker is ignored
+  made[0].reply({ id: made[0].sent[0].id, terrainSvg: 'late' });
+});
+
+test('an answered worker job clears its timer; errors and crashes reject', async () => {
+  const { made, create } = fakeWorkers();
+  const jobs = workerClient(create, { timeoutMs: 20 });
+  const a = jobs.run({ n: 1 });
+  made[0].reply({ id: made[0].sent[0].id, w: 1 });
+  assert.equal((await a).w, 1);
+  await sleep(40);
+  assert.equal(made[0].terminated, false, 'no timeout fired after the answer');
+  const b = settle(jobs.run({ n: 2 }));
+  made[0].reply({ id: made[0].sent[1].id, error: 'bad grid' });
+  assert.equal((await b).e.message, 'bad grid');
+  const c = settle(jobs.run({ n: 3 })), d = settle(jobs.run({ n: 4 }));
+  let prevented = false;
+  made[0].onerror({ message: 'boom', preventDefault: () => { prevented = true; } });
+  assert.ok(prevented);
+  const [rc, rd] = await Promise.all([c, d]);
+  assert.equal(rc.e.message, 'boom');
+  assert.equal(rd.e.message, 'boom');
+  assert.ok(made[0].terminated);
+  jobs.run({ n: 5 }).catch(() => {});
+  assert.equal(made.length, 2, 'rebuilt lazily');
+  jobs.terminate();
 });
 
 test('a queued resort waits; the one whose request is out is loading', () => {
