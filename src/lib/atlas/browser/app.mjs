@@ -336,6 +336,16 @@ function panelPistes(panel, pistes) {
   };
 }
 
+// A data: URL's bytes as a Blob (for an object URL), and the print's object URL revoked.
+function dataUrlBlob(url) {
+  const [head, body] = url.split(',', 2);
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: head.slice(5).split(';')[0] });
+}
+const revoke = print => { if (print.href) URL.revokeObjectURL(print.href); };
+
 // Tiles for a worker job: copies of the buffers (posting transfers them, which detaches the originals).
 function tilePairs(tiles) {
   const list = [...tiles].map(([k, a]) => [k, a.slice().buffer]);
@@ -364,6 +374,10 @@ function abortable(p, signal) {
  * run(msg, transfer) → the worker's answer (rejects with its error); cancel() stops the job run is waiting for.
  * onChange() after every state change. jobs: Map<ridge key, { status, print?, fallback? }>, where fallback marks a
  * rule 3 print chosen because the pistes had failed: it is drawn again once they all succeed.
+ *
+ * Each print that lands also gets an object URL (href) for the page's preview, so a recompose does not carry
+ * megabytes of base64; it is revoked when the print is dropped or replaced. Downloads keep the data URL (png):
+ * a saved SVG must be self-contained, and an SVG rasterised as an image cannot load blob: URLs.
  */
 export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, warn = () => {} }) {
   const jobs = new Map();
@@ -409,7 +423,10 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
         onChange();
         try {
           const print = await draw(panel, job, ctl.signal);
-          if (jobs.get(key) === job) Object.assign(job, { status: 'ok', print });
+          if (jobs.get(key) === job) {
+            if (job.print) revoke(job.print);   // a redraw replaces the print it carried
+            Object.assign(job, { status: 'ok', print: { ...print, href: URL.createObjectURL(dataUrlBlob(print.png)) } });
+          }
         } catch (e) {
           if (!ctl.signal.aborted) warn(key, e);
           if (jobs.get(key) === job && !ctl.signal.aborted) job.status = 'error';
@@ -426,7 +443,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
     /** Queues a print for each new panel; aborts and drops the prints of panels that are gone. */
     sync() {
       const keys = new Set(plan().panels.map(ridgeKey));
-      for (const [k, j] of jobs) if (!keys.has(k)) { jobs.delete(k); j.abort?.(); }
+      for (const [k, j] of jobs) if (!keys.has(k)) { jobs.delete(k); j.abort?.(); if (j.print) revoke(j.print); }
       for (const k of keys) if (!jobs.has(k)) jobs.set(k, { status: 'queued' });
       pump();
     },
@@ -435,8 +452,10 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
       for (const [k, j] of jobs) if (j.status === 'error') jobs.set(k, { status: 'queued', print: j.print });
       pump();
     },
-    /** The prints drawn so far: Map<ridge key, { png, name, alt, peakX }>. */
-    prints: () => new Map([...jobs].filter(([, j]) => j.print).map(([k, j]) => [k, j.print])),
+    /** The prints drawn so far: Map<ridge key, { png, name, alt, peakX }>; png is the data URL, or with
+     *  { preview: true } the object URL (for the page only). */
+    prints: ({ preview = false } = {}) => new Map([...jobs].filter(([, j]) => j.print).map(([k, { print: p }]) =>
+      [k, { png: preview ? p.href : p.png, name: p.name, alt: p.alt, peakX: p.peakX }])),
   };
 }
 
@@ -617,7 +636,8 @@ export function start(doc = document) {
     const has = state.picks.length > 0;
     ui.empty.hidden = has;
     // compose escapes every name, so the markup is safe to insert
-    ui.preview.innerHTML = has ? previewSvg({ ...data(), title: currentTitle() }) : '';
+    // the preview's prints are object URLs (a few bytes each); downloads embed the data URLs
+    ui.preview.innerHTML = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle() }) : '';
   }
 
   // ---- status lines: one per resort, and one for the band of prints ----

@@ -396,6 +396,11 @@ const BETA = { id: 'jb', name: 'Beta', box: [140.7, 42.85, 140.8, 42.95], at: [1
 const parsed = (...peaks) => ({ pistes: [], lifts: [], peaks });
 const tick = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
 
+// Object URLs, stubbed: created and revoked ones are recorded.
+const blobs = { made: [], revoked: [] };
+URL.createObjectURL = blob => { assert.ok(blob instanceof Blob); const u = `blob:test/${blobs.made.length}`; blobs.made.push({ u, blob }); return u; };
+URL.revokeObjectURL = u => { blobs.revoked.push(u); };
+
 function rig(picks) {
   const s = { plan: planPoster(picks), pistes: new Map() };
   const fetched = [], sent = [], log = { cancels: 0, changes: 0 };
@@ -613,4 +618,66 @@ test('retried pistes redraw a print only if it fell back to rule 3 because they 
   v.pistes(ZERMATT.id, 'ok', fixture);
   await tick();
   assert.equal(v.sent.length, 1);
+});
+
+test('the preview gets object URLs for the prints; downloads keep the data URLs', async () => {
+  const r = rig([ZERMATT]);
+  r.work.sync();
+  r.pistes(ZERMATT.id, 'ok', fixture);
+  await tick();
+  const n = blobs.made.length;
+  r.sent[0].resolve(PRINT);
+  await tick();
+  assert.equal(blobs.made.length, n + 1, 'one object URL per print');
+  const { u, blob } = blobs.made[n];
+  assert.equal(blob.type, 'image/png');
+  assert.equal(Buffer.from(await blob.arrayBuffer()).toString(), 'PRINT', 'the PNG bytes of the data URL');
+  const key = ridgeKey(r.s.plan.panels[0]);
+  assert.equal(r.work.prints({ preview: true }).get(key).png, u);
+  assert.equal(r.work.prints().get(key).png, PRINT.png);
+  const args = { plan: r.s.plan, terrain: new Map(), pistes: new Map(), title: 'x' };
+  const preview = previewSvg({ ...args, ridges: r.work.prints({ preview: true }) });
+  assert.ok(preview.includes(`href="${u}"`));
+  assert.ok(!preview.includes('UFJJTlQ='), 'no base64 in the preview');
+  // a download (SVG, or the SVG rasterised for PNG) is composed from the data URLs
+  const file = posterSvg({ ...args, fonts, ridges: r.work.prints() });
+  assert.ok(file.includes(PRINT.png));
+  assert.ok(!file.includes('blob:'));
+});
+
+test('a print\'s object URL is revoked when its panel goes or a redraw replaces it', async () => {
+  // replaced: a rule 3 print redrawn after the pistes succeed
+  const r = rig([NISEKO]);
+  r.work.sync();
+  r.pistes(NISEKO.id, 'error');
+  await tick();
+  r.sent[0].resolve({ summit: { lat: 42.87, lon: 140.66 } });
+  await tick();
+  r.sent[1].resolve(PRINT);
+  await tick();
+  const key = ridgeKey(r.s.plan.panels[0]), old = r.work.prints({ preview: true }).get(key).png;
+  r.pistes(NISEKO.id, 'ok', parsed({ name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 }));
+  await tick();
+  assert.ok(!blobs.revoked.includes(old), 'still shown while the redraw runs');
+  r.sent[2].resolve({ ...PRINT, png: 'data:image/png;base64,TkVX' });
+  await tick();
+  const now = r.work.prints({ preview: true }).get(key).png;
+  assert.ok(blobs.revoked.includes(old), 'the replaced print is revoked');
+  assert.notEqual(now, old);
+  // removed: the panel's print is revoked with it
+  r.s.plan = planPoster([]);
+  r.work.sync();
+  assert.ok(blobs.revoked.includes(now));
+  assert.equal(r.work.jobs.size, 0);
+  // a print that lands after its panel is gone gets no object URL at all
+  const g = rig([ZERMATT]);
+  g.work.sync();
+  g.pistes(ZERMATT.id, 'ok', fixture);
+  await tick();
+  const n = blobs.made.length;
+  g.s.plan = planPoster([]);
+  g.work.sync();
+  g.sent[0].resolve(PRINT);
+  await tick();
+  assert.equal(blobs.made.length, n);
 });
