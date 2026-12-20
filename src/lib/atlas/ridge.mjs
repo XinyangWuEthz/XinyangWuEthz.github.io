@@ -198,12 +198,13 @@ export function chooseSummit({ box, peaks, views = VIEWS }) {
 }
 
 // The summit sits just below the top edge: the height drawn there is the
-// summit's plus 4 % of the relief, and the valley is cropped by the fade, as
-// on the Atlas. Relief = 0.85 × the visible relief, at least 300 m. Terrain
+// summit's plus 4 % of the relief (at least 40 m, so the rock texture on a
+// gentle dome stays under it), and the valley is cropped by the fade, as on
+// the Atlas. Relief = 0.85 × the visible relief, at least 300 m. Terrain
 // behind or beside the summit (or the rock texture) can still rise past the
 // top edge; then the relief grows in 15 % steps (at most 8), which lifts the
-// top by 4 % of each step, until no column is clipped.
-const top = (elevation, relief) => elevation + 0.04 * relief;
+// top with it, until no column is clipped.
+const top = (elevation, relief) => elevation + Math.max(0.04 * relief, 40);
 function fitRelief(height, elevation, visible, width) {
   const clipped = relief => Math.min(...projectFaces({ height, peak: top(elevation, relief), width, relief }).outline) < 1;
   let relief = Math.max(300, 0.85 * visible);
