@@ -108,15 +108,30 @@ test('every attribution box is wide enough for the credit line', () => {
 
 test('two square panels without overview are large', () => {
   const l = layoutPoster({ panels: [{ w: 1, h: 1 }, { w: 1, h: 1 }], overview: { mode: 'none' } });
-  for (const c of l.cells) assert.ok(Math.max(c.map.w, c.map.h) >= 400, String(c.map.w));
+  for (const c of l.cells) assert.ok(Math.max(c.map.w, c.map.h) >= 440, String(c.map.w));
 });
 
-test('little page height is left empty when maps could grow', () => {
-  const content = 1414.2 - 2 * MARGIN;
+const blockBounds = l => {
+  const above = l.overview ?? l.stats;
+  return { top: above.y + above.h + 28, bottom: l.legend.y - 28 };
+};
+
+test('little page height is left blank around the maps when they could grow', () => {
+  const fixtures = [...allLayouts.filter(([n]) => n.startsWith('poster')),
+    ['2 squares, no overview', layoutPoster({ panels: [{ w: 1, h: 1 }, { w: 1, h: 1 }], overview: { mode: 'none' } })],
+    ['2 squares + terrain overview', layoutPoster({ panels: [{ w: 1, h: 1 }, { w: 1, h: 1 }], overview: { mode: 'terrain', w: 1200, h: 500 } })]];
+  for (const [name, l] of fixtures) {
+    const { top, bottom } = blockBounds(l), avail = bottom - top;
+    const used = Math.max(...l.cells.map(c => c.map.y + c.map.h)) - (Math.min(...l.cells.map(c => c.map.y)) - CAPTION_H);
+    assert.ok(avail - used <= 0.35 * avail, `${name}: ${avail - used} blank of ${avail}`);
+  }
+});
+
+test('the row block is centred vertically and every map horizontally in its cell', () => {
   for (const [name, l] of allLayouts.filter(([n]) => n.startsWith('poster'))) {
-    const above = l.overview ?? l.stats, from = above.y + above.h;
-    const last = Math.max(...l.cells.map(c => c.y + c.h)), first = Math.min(...l.cells.map(c => c.y));
-    const empty = (l.legend.y - from) - (last - first) - 2 * 28;
-    assert.ok(empty <= 0.35 * content, `${name}: ${empty} empty`);
+    const { top, bottom } = blockBounds(l);
+    const first = Math.min(...l.cells.map(c => c.map.y)) - CAPTION_H, last = Math.max(...l.cells.map(c => c.map.y + c.map.h));
+    assert.ok(Math.abs((first - top) - (bottom - last)) <= 1, `${name}: ${first - top} above, ${bottom - last} below`);
+    l.cells.forEach((c, i) => assert.ok(Math.abs(c.map.x + c.map.w / 2 - (c.x + c.w / 2)) <= 1, `${name}: map${i} off-centre`));
   }
 });
