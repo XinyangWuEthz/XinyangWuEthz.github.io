@@ -6,8 +6,9 @@ import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
-  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork,
+  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales,
 } from '../../../src/lib/atlas/browser/app.mjs';
+import { pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
 import { ridgeTiles } from '../../../src/lib/atlas/browser/ridgeJob.mjs';
 import { tilesFor } from '../../../src/lib/atlas/terrain.mjs';
@@ -774,4 +775,57 @@ test('a print\'s object URLs (ink and paper) are revoked when its panel goes or 
   g.sent[0].resolve(PRINT);
   await tick();
   assert.equal(blobs.made.length, n);
+});
+
+// ---- paper -------------------------------------------------------------------------------------------------
+const viewBoxOf = svg => svg.match(/^<svg[^>]*viewBox="([^"]+)"/)[1];
+const posterOn = page => posterSvg({ plan: planPoster(ALPS), terrain: new Map(), pistes: new Map(), title: 'x', fonts, page });
+
+test('A2 portrait is byte-identical to the poster without a page', () => {
+  assert.equal(posterOn(pageFor('A2')), posterOn(undefined));
+});
+
+test('a landscape sheet gives a landscape poster', () => {
+  assert.equal(viewBoxOf(posterOn(pageFor('A3', 'landscape'))), '0 0 1414.2 1000');
+});
+
+test('PNG pixels follow the paper at 300 dpi, within the pixel budget', () => {
+  const a2 = posterOn(pageFor('A2')), a1 = posterOn(pageFor('A1'));
+  assert.deepEqual(pngSizeFor(a2, 36_000_000, pageFor('A2')), { width: 4961, height: 7016, dpi: 300 });
+  const desk = pngSizeFor(a1, 36_000_000, pageFor('A1'));
+  assert.ok(desk.dpi >= 210 && desk.dpi <= 220, `A1 desktop ${desk.dpi} dpi`);
+  const phone = pngSizeFor(a1, 16_000_000, pageFor('A1'));
+  assert.ok(phone.width * phone.height <= 16_000_000, 'phone cap');
+  assert.ok(phone.dpi < 150, `A1 phone ${phone.dpi} dpi`);
+});
+
+test('the SVG states its physical size and keeps its viewBox', () => {
+  const page = pageFor('50x70cm', 'landscape');
+  const svg = physicalSvg(posterOn(page), page);
+  const root = svg.match(/^<svg[^>]*>/)[0];
+  assert.ok(root.includes('width="700mm" height="500mm"'), root);
+  assert.equal(viewBoxOf(svg), '0 0 1400 1000');
+});
+
+test('layoutFor flags nine maps on a landscape sheet as cramped, not on portrait', () => {
+  const plan = { panels: Array.from({ length: 9 }, (_, i) => ({ key: `p${i}`, w: 500, h: 500 })), band: { count: 9 } };
+  assert.equal(layoutFor(plan, { kind: 'poster', page: pageFor('A2', 'landscape') }).cramped, true);
+  assert.equal(layoutFor(plan, { kind: 'poster', page: pageFor('A2') }).cramped, false);
+});
+
+test('ridge prints are engraved at 2 to 4 times, enough for 200 dpi or the file', () => {
+  assert.equal(ridgeScale(546, pageFor('A2'), 300), 3);
+  assert.equal(ridgeScale(546, pageFor('A1'), 215), 4);
+  assert.equal(ridgeScale(130, pageFor('A4'), 300), 2);
+  assert.equal(ridgeScale(546, pageFor('A1'), 100), 2);
+});
+
+test('ridgeScales gives each panel the scale of its band slot', () => {
+  const plan = planPoster(ALPS), page = pageFor('A1');
+  const layout = layoutFor(plan, { kind: 'poster', page });
+  const scales = ridgeScales(plan, layout, page, 215);
+  assert.deepEqual([...scales.keys()], plan.panels.map(ridgeKey));
+  plan.panels.forEach((p, i) => assert.equal(scales.get(ridgeKey(p)), ridgeScale(layout.band.slots[i].w, page, 215)));
+  const noBand = layoutFor(plan, { kind: 'maps', only: 0, page });
+  assert.equal(ridgeScales(plan, noBand, page, 215).size, 0);
 });

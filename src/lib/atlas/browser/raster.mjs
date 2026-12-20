@@ -26,9 +26,9 @@ export async function browserPng({ width, height, rgba }) {
   return `data:image/png;base64,${bytesToBase64(new Uint8Array(await blob.arrayBuffer()))}`;
 }
 
-// Main thread: SVG markup -> PNG Blob of exactly width x height. The SVG needs width/height (or a
-// viewBox) and may embed fonts and images as data URLs.
-export async function rasterise(svg, width, height) {
+// Main thread: SVG markup -> image Blob (PNG, or `type` such as image/jpeg at `quality`) of exactly width x height.
+// The SVG needs width/height (or a viewBox) and may embed fonts and images as data URLs.
+export async function rasterise(svg, width, height, { type = 'image/png', quality } = {}) {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = new Image();
@@ -39,7 +39,7 @@ export async function rasterise(svg, width, height) {
     canvas.height = height;
     canvas.getContext('2d').drawImage(img, 0, 0, width, height);
     return await new Promise((resolve, reject) =>
-      canvas.toBlob(b => b ? resolve(b) : reject(new Error('PNG encoding failed (canvas too large?)')), 'image/png'));
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('image encoding failed (canvas too large?)')), type, quality));
   } finally {
     URL.revokeObjectURL(url);
   }

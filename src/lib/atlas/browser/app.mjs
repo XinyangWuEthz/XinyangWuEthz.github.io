@@ -39,6 +39,7 @@ import { cached } from './cache.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
+import { printDpi } from '../paper.mjs';
 
 export const MAX_PICKS = 9;
 export const LIMIT_NOTE = 'Up to nine resorts';
@@ -173,21 +174,47 @@ function composePanels(plan, terrain, pistes, memo) {
  * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
  * between calls.
  */
-export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo }) {
+export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
   const panels = composePanels(plan, terrain, pistes, memo);
-  const boxes = panels.map(p => ({ w: p.w, h: p.h }));
   const band = plan.panels.map(p => ({ numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
-  if (kind === 'maps') return composeMaps({ layout: layoutMaps({ panels: boxes, band: plan.band, only }), band, panels, fonts });
-  return composePoster({ layout: layoutPoster({ panels: boxes, band: plan.band }), title, stats: plan.stats, band, panels, fonts });
+  const layout = layoutFor(plan, { kind, only, page });
+  if (kind === 'maps') return composeMaps({ layout, band, panels, fonts });
+  return composePoster({ layout, title, stats: plan.stats, band, panels, fonts });
 }
 
-/** PNG pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, scaled down to the
- *  device's pixel budget. The poster page gives 4961 × 7016. */
-export function pngSizeFor(svg, maxPixels) {
+/** The layout posterSvg draws into, from the plan's panel sizes alone. page: pageFor(...) or undefined (A2 portrait). */
+export function layoutFor(plan, { kind = 'poster', only, page } = {}) {
+  const panels = plan.panels.map(p => ({ w: p.w, h: p.h }));
+  return kind === 'maps' ? layoutMaps({ panels, band: plan.band, only, page }) : layoutPoster({ panels, band: plan.band, page });
+}
+
+/** PNG pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, or with `page` (pageFor)
+ *  the sheet's long side at 300 dpi, scaled down to the device's pixel budget. The poster page gives 4961 × 7016.
+ *  With `page` the result also carries the dpi the sheet prints at. */
+export function pngSizeFor(svg, maxPixels, page) {
   const [, , w, h] = svg.match(/^<svg[^>]*viewBox="([^"]+)"/)[1].split(/[\s,]+/).map(Number);
-  const k = PNG_LONG / Math.max(w, h);
-  return pngSize(Math.round(w * k), Math.round(h * k), { maxPixels });
+  const long = page ? Math.round(Math.max(page.mm.w, page.mm.h) / 25.4 * 300) : PNG_LONG;
+  const k = long / Math.max(w, h);
+  const size = pngSize(Math.round(w * k), Math.round(h * k), { maxPixels });
+  return page ? { ...size, dpi: printDpi(Math.max(size.width, size.height), page) } : size;
+}
+
+/** The SVG's root sized in millimetres (the sheet), so editors open it at print size; the viewBox is kept. */
+export const physicalSvg = (svg, page) =>
+  svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${page.mm.w}mm" height="${page.mm.h}mm"`);
+
+const RIDGE_PX = 760;   // a print's width at engraving scale 1
+/** The engraving scale (2..4) that gives a band slot `slotW` units wide at least min(200, fileDpi) dpi on `page`. */
+export function ridgeScale(slotW, page, fileDpi) {
+  const px = slotW * (page.mm.w / page.w) / 25.4 * Math.min(200, fileDpi);
+  return Math.min(4, Math.max(2, Math.ceil(px / RIDGE_PX)));
+}
+
+/** Map<ridge key, scale> for the layout's band slots (in panel order); empty without a band. */
+export function ridgeScales(plan, layout, page, fileDpi) {
+  if (!layout.band) return new Map();
+  return new Map(plan.panels.map((p, i) => [ridgeKey(p), ridgeScale(layout.band.slots[i].w, page, fileDpi)]));
 }
 
 /** The poster for the page: no embedded fonts (the page declares the same faces), so it stays light. */
