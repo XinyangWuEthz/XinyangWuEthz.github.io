@@ -48,7 +48,7 @@ test('overpass posts data=<query> with the given headers', async () => {
 
 test('overpass throws the last error after three failures', async () => {
   const codes = [500, 503, 504];
-  await assert.rejects(overpass('q', { fetch: async () => res(codes.shift(), 'no'), sleep: async () => {} }), /504/);
+  await assert.rejects(overpass('q', { attempts: 3, fetch: async () => res(codes.shift(), 'no'), sleep: async () => {} }), /504/);
 });
 
 test('overpass retries network errors', async () => {

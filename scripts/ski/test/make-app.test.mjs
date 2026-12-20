@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
-  resultsNote, NO_RESULTS, stillLoading, LOADING_NOTE, workerClient, WORKER_TIMEOUT_MS,
+  resultsNote, NO_RESULTS, stillLoading, LOADING_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -289,4 +289,13 @@ test('a download made while maps are loading says some are missing', () => {
   assert.equal(stillLoading({ plan, ...t, only: 2 }), true);
   const gone = all('ok'); gone.pistes.delete(ZERMATT.id);
   assert.equal(stillLoading({ plan, ...gone }), true, 'not even queued yet');
+});
+
+test('rotateTo starts the list at the endpoint that last answered', () => {
+  const l = ['a', 'b', 'c', 'd'];
+  assert.deepEqual(rotateTo(l, 'c'), ['c', 'd', 'a', 'b']);
+  assert.deepEqual(rotateTo(l, 'a'), l);
+  assert.deepEqual(rotateTo(l, 'zzz'), l);
+  assert.deepEqual(rotateTo(l, null), l);
+  assert.deepEqual(l, ['a', 'b', 'c', 'd']);
 });
