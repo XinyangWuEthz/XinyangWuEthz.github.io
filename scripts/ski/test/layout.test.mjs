@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { layoutPoster, layoutMaps, layoutBand, MARGIN, CAPTION_H, CELL_GAP, ATTRIBUTION_H, ATTRIBUTION_MIN_W, MIN_MAP_SIDE, BAND_MAX_SHARE, BAND_OVERLAP, MIN_BAND_SCALE, PAGE } from '../../../src/lib/atlas/layout.mjs';
+import { PAPER_SIZES, pageFor } from '../../../src/lib/atlas/paper.mjs';
 
 const ASPECTS = [0.6, 1, 1.6];
 const panelsOf = n => Array.from({ length: n }, (_, i) => { const a = ASPECTS[i % 3]; return { w: 100 * a, h: 100 }; });
@@ -136,10 +137,10 @@ test('nine panels keep every map at least MIN_MAP_SIDE under a band', () => {
 
 test('the poster without a band has the same boxes as before: no band key', () => {
   const l = layoutPoster({ panels: panelsOf(3) });
-  assert.deepEqual(Object.keys(l), ['page', 'title', 'stats', 'cells', 'legend', 'attribution']);
+  assert.deepEqual(Object.keys(l), ['page', 'title', 'stats', 'cells', 'legend', 'attribution', 'cramped']);
   assert.deepEqual(layoutPoster({ panels: panelsOf(3), band: undefined }), l);
   const m = layoutMaps({ panels: panelsOf(3) });
-  assert.deepEqual(Object.keys(m), ['page', 'cells', 'attribution']);
+  assert.deepEqual(Object.keys(m), ['page', 'cells', 'attribution', 'cramped']);
 });
 
 test('one panel without a band fills the width', () => {
@@ -175,25 +176,23 @@ test('layoutMaps with only returns exactly that panel, large, with its attributi
   assertDisjoint(l); allLayouts.push(['only', l]);
 });
 
-test('layoutMaps with only sizes the page to that map, its caption and its attribution', () => {
-  for (const a of [1.67, 1, 0.6, 0.3]) {
-    const l = layoutMaps({ panels: [{ w: 100, h: 100 }, { w: 100 * a, h: 100 }], band: { count: 2 }, only: 1 });
+test('layoutMaps with only puts that map on the chosen sheet, centred and as large as fits', () => {
+  for (const page of [pageFor('A3', 'landscape'), pageFor('A2'), pageFor('18x24in')]) for (const a of [1.67, 1, 0.6, 0.3]) {
+    const l = layoutMaps({ panels: [{ w: 100, h: 100 }, { w: 100 * a, h: 100 }], band: { count: 2 }, only: 1, page });
+    const label = `${page.id} ${page.orientation} ${a}`;
+    assert.deepEqual(l.page, { w: page.w, h: page.h }, label);
     assert.equal(l.band, undefined);
     const { map, attribution } = l.cells[0];
-    assert.ok(Math.abs(map.w / map.h - a) < 0.01, `aspect ${a}`);
-    assert.ok(Math.max(map.w, map.h) >= 700, `map ${map.w} x ${map.h}`);
-    assert.ok(Math.abs(l.page.h - (2 * MARGIN + CAPTION_H + map.h + ATTRIBUTION_H)) < 0.02, `page height ${l.page.h} for ${a}`);
-    assert.ok(Math.abs(l.page.w - (2 * MARGIN + Math.max(map.w, ATTRIBUTION_MIN_W))) < 0.02, `page width ${l.page.w} for ${a}`);
-    assert.ok(l.page.w <= PAGE.w + EPS && l.page.h <= PAGE.h + EPS, 'never larger than the poster page');
-    assert.ok(Math.abs(map.x + map.w / 2 - l.page.w / 2) < 0.02, 'map centred');
-    assert.ok(attribution.w >= ATTRIBUTION_MIN_W - EPS && Math.abs(attribution.y + attribution.h + MARGIN - l.page.h) < 0.02);
-    for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), `${a}: ${name}`);
-    assertDisjoint(l); allLayouts.push([`only ${a}`, l]);
+    assert.ok(Math.abs(map.w / map.h - a) < 0.01, `${label}: aspect`);
+    assert.ok(Math.abs(map.x + map.w / 2 - page.w / 2) < 0.01, `${label}: map centred`);
+    const fillsW = Math.abs(map.w - (page.w - 2 * MARGIN)) < 0.01;
+    const fillsH = Math.abs(map.h - (page.h - 2 * MARGIN - CAPTION_H - ATTRIBUTION_H)) < 0.01;
+    assert.ok(fillsW || fillsH, `${label}: map ${map.w} x ${map.h} fills neither way`);
+    assert.ok(attribution.w >= ATTRIBUTION_MIN_W - EPS && attribution.y >= map.y + map.h - EPS, `${label}: attribution`);
+    for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), `${label}: ${name}`);
+    assertDisjoint(l); allLayouts.push([`only ${label}`, l]);
   }
-  // a 1.67 : 1 map is a landscape page the map mostly fills, not a portrait page that is 60 % blank
-  const wide = layoutMaps({ panels: [{ w: 167, h: 100 }], band: { count: 1 }, only: 0 });
-  assert.ok(wide.page.w > wide.page.h);
-  assert.ok(wide.cells[0].map.w * wide.cells[0].map.h >= 0.6 * wide.page.w * wide.page.h);
+  assert.deepEqual(layoutMaps({ panels: panelsOf(3), only: 0, page: pageFor('A3', 'landscape') }).page, { w: 1414.2, h: 1000 });
 });
 
 test('the poster and all maps keep the A-series page', () => {
@@ -297,5 +296,58 @@ test('a part-filled last row is centred on the page as a group', () => {
     assert.ok(Math.abs(r5[1][1].x - (r5[1][0].x + r5[1][0].w) - CELL_GAP) < 0.02, 'cells keep the gap');
     assert.ok(Math.abs(r5[1][0].w - r5[0][0].w) < 0.02, 'cells keep the column width');
     for (const row of [r3[0], r5[0]]) assert.ok(Math.abs(row[0].x - MARGIN) < 0.02, 'a full row starts at the margin');
+  }
+});
+
+// ---- any sheet -------------------------------------------------------------------------------------------
+const PANEL_ASPECTS = [1, 0.6, 1.6];
+const sheetPanels = n => Array.from({ length: n }, (_, i) => ({ w: 100 * PANEL_ASPECTS[i % 3], h: 100 }));
+const inPage = (b, page) => b.x >= -EPS && b.y >= -EPS && b.x + b.w <= page.w + EPS && b.y + b.h <= page.h + EPS;
+
+test('every paper size and orientation lays out 1 to 9 panels inside the page without overlaps', () => {
+  for (const { id } of PAPER_SIZES) for (const orientation of ['portrait', 'landscape']) for (let n = 1; n <= 9; n++) {
+    const page = pageFor(id, orientation), label = `${id} ${orientation} ${n}`;
+    const l = layoutPoster({ panels: sheetPanels(n), band: { count: n }, page });
+    assert.deepEqual(l.page, { w: page.w, h: page.h }, label);
+    const boxes = [...boxesOf(l), ...l.band.slots.map((s, i) => [`slot${i}`, s])];
+    for (const [name, b] of boxes) assert.ok(inPage(b, page), `${label}: ${name} leaves the page`);
+    for (let i = 0; i < l.cells.length; i++) for (let j = i + 1; j < l.cells.length; j++)
+      assert.ok(!inter(l.cells[i], l.cells[j]), `${label}: cells ${i} and ${j} overlap`);
+    assert.ok(l.band.h <= BAND_MAX_SHARE * page.h + 0.01, `${label}: band too tall`);   // boxes round to 0.01
+    const smallest = Math.min(...l.cells.map(c => Math.max(c.map.w, c.map.h)));
+    assert.equal(l.cramped, smallest < MIN_MAP_SIDE, `${label}: cramped flag`);
+    if (orientation === 'portrait') {
+      assert.ok(smallest >= MIN_MAP_SIDE, `${label}: smallest map ${smallest}`);
+      assert.equal(l.cramped, false, label);
+    }
+  }
+});
+
+const rowsIn = l => { const m = new Map(); for (const c of l.cells) m.set(c.y, (m.get(c.y) ?? 0) + 1); return [...m.values()]; };
+
+test('nine square panels on A2 landscape are cramped', () => {
+  const l = layoutPoster({ panels: Array.from({ length: 9 }, () => ({ w: 100, h: 100 })), band: { count: 9 }, page: pageFor('A2', 'landscape') });
+  assert.equal(l.cramped, true);
+});
+
+test('a landscape sheet can take four columns, a portrait one three', () => {
+  const panels = Array.from({ length: 8 }, () => ({ w: 60, h: 100 }));
+  assert.deepEqual(rowsIn(layoutPoster({ panels, band: { count: 8 }, page: pageFor('A2', 'landscape') })), [4, 4]);
+  assert.ok(Math.max(...rowsIn(layoutPoster({ panels, band: { count: 8 } }))) <= 3);
+});
+
+test('one tall panel on A4 landscape keeps its print and its map apart, inside the page', () => {
+  const page = pageFor('A4', 'landscape');
+  const l = layoutPoster({ panels: [{ w: 60, h: 100 }], band: { count: 1 }, page });
+  const slot = l.band.slots[0], map = l.cells[0].map;
+  assert.ok(inPage(slot, page) && inPage(map, page));
+  assert.ok(!inter(slot, map));
+});
+
+test('without a page the layout is the A2 portrait one', () => {
+  for (const n of [1, 3, 9]) {
+    const panels = sheetPanels(n), band = { count: n };
+    assert.deepEqual(layoutPoster({ panels, band }), layoutPoster({ panels, band, page: pageFor('A2') }));
+    assert.deepEqual(layoutMaps({ panels, band }), layoutMaps({ panels, band, page: pageFor('A2') }));
   }
 });

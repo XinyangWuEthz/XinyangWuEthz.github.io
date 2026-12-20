@@ -20,14 +20,15 @@ const MAX_BLANK = 0.35;   // share of the map block's height the rows may leave 
 const r2 = v => Math.round(v * 100) / 100;
 const box = (x, y, w, h) => ({ x: r2(x), y: r2(y), w: r2(w), h: r2(h) });
 
-const maxColumns = n => Math.min(n, 3);
+// Landscape sheets take a fourth column.
+const maxColumns = (n, page) => Math.min(n, page.w > page.h ? 4 : 3);
 
 // One column count: maps share a height limit Hm (found by bisection so the rows just fit), each map
 // keeps its aspect and is centred in its cell, each row is as tall as its tallest map plus the caption,
 // every row is centred horizontally and the block of rows vertically in [top, bottom].
-function gridWith(cols, panels, indices, top, bottom, below) {
+function gridWith(cols, panels, indices, top, bottom, below, page) {
   const n = panels.length, rows = Math.ceil(n / cols);
-  const cw = (PAGE.w - 2 * MARGIN - CELL_GAP * (cols - 1)) / cols;
+  const cw = (page.w - 2 * MARGIN - CELL_GAP * (cols - 1)) / cols;
   const avail = bottom - top;
   const sizes = Hm => panels.map(p => { const s = Math.min(cw / p.w, Hm / p.h); return { w: p.w * s, h: p.h * s }; });
   const rowHeights = sz => Array.from({ length: rows }, (_, r) =>
@@ -44,7 +45,7 @@ function gridWith(cols, panels, indices, top, bottom, below) {
     const x = MARGIN + (cols - inRow) * (cw + CELL_GAP) / 2 + (i % cols) * (cw + CELL_GAP);
     const map = box(x + (cw - sz[i].w) / 2, rowY[r] + CAPTION_H, sz[i].w, sz[i].h);
     const cell = { index: indices[i], ...box(x, rowY[r], cw, rh[r]), map };
-    if (below) cell.attribution = box(MARGIN, map.y + map.h, PAGE.w - 2 * MARGIN, ATTRIBUTION_H);
+    if (below) cell.attribution = box(MARGIN, map.y + map.h, page.w - 2 * MARGIN, ATTRIBUTION_H);
     return cell;
   });
   const smallest = Math.min(...sz.map(m => m.w * m.h));
@@ -54,8 +55,8 @@ function gridWith(cols, panels, indices, top, bottom, below) {
 // The column count in 1..min(n, 3) whose smallest map is largest (ties: fewer columns), among the counts whose
 // rows leave at most MAX_BLANK of the height empty (wide maps in many columns can leave half the page blank);
 // when no count fills that much, the largest smallest map regardless.
-function grid(panels, indices, top, bottom, below) {
-  const all = Array.from({ length: maxColumns(panels.length) }, (_, k) => gridWith(k + 1, panels, indices, top, bottom, below));
+function grid(panels, indices, top, bottom, below, page) {
+  const all = Array.from({ length: maxColumns(panels.length, page) }, (_, k) => gridWith(k + 1, panels, indices, top, bottom, below, page));
   const pool = all.some(g => g.fills) ? all.filter(g => g.fills) : all;
   return pool.reduce((best, g) => (g.smallest > best.smallest * 1.0001 ? g : best));
 }
@@ -79,55 +80,56 @@ export function layoutBand({ count, page = PAGE, y, scale = 1 }) {
 }
 
 // The band shrinks first: take the largest scale at which every map still reaches the minimum.
-function arrange(panels, indices, band, top, bottom, below) {
-  if (!band?.count) return { ...grid(panels, indices, top, bottom, below), band: undefined };
+function arrange(panels, indices, band, top, bottom, below, page) {
+  if (!band?.count) return { ...grid(panels, indices, top, bottom, below, page), band: undefined };
   let best;
   for (let s = 1; s >= MIN_BAND_SCALE - 1e-9; s -= 0.025) {
-    const b = layoutBand({ count: band.count, page: PAGE, y: top, scale: s });
-    const g = grid(panels, indices, b.y + b.h + BLOCK_GAP, bottom, below);
+    const b = layoutBand({ count: band.count, page, y: top, scale: s });
+    const g = grid(panels, indices, b.y + b.h + BLOCK_GAP, bottom, below, page);
     best = { ...g, band: b };
     if (g.minSide >= MIN_MAP_SIDE) break;
   }
   return best;
 }
 
-/** band: { count } (one print per panel) or undefined for none. */
-export function layoutPoster({ panels, band }) {
-  const contentW = PAGE.w - 2 * MARGIN, bottom = PAGE.h - MARGIN;
+/** band: { count } (one print per panel) or undefined for none. page: { w, h } in units (default the A2 portrait
+ *  PAGE). cramped: the smallest map's longer side is under MIN_MAP_SIDE (many maps on a landscape sheet). */
+export function layoutPoster({ panels, band, page = PAGE }) {
+  const contentW = page.w - 2 * MARGIN, bottom = page.h - MARGIN;
   const attribution = box(MARGIN, bottom - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
   const legend = box(MARGIN, attribution.y - FOOTER_GAP - LEGEND_H, contentW, LEGEND_H);
   const title = box(MARGIN, MARGIN, contentW, TITLE_H);
   const stats = box(MARGIN, title.y + title.h + 6, contentW, STATS_H);
   const top = stats.y + stats.h + BLOCK_GAP;
-  const { cells, band: bb } = arrange(panels, panels.map((_, i) => i), band, top, legend.y - BLOCK_GAP, 0);
-  const out = { page: { ...PAGE }, title, stats };
+  const { cells, band: bb, minSide } = arrange(panels, panels.map((_, i) => i), band, top, legend.y - BLOCK_GAP, 0, page);
+  const out = { page: { w: page.w, h: page.h }, title, stats };
   if (bb) out.band = bb;
-  return { ...out, cells, legend, attribution };
+  return { ...out, cells, legend, attribution, cramped: minSide < MIN_MAP_SIDE };
 }
 
-// One map on its own page: the map as large as it would be on the poster page's content area (aspect kept),
-// its caption above and its attribution line (at least ATTRIBUTION_MIN_W wide) directly under it, and the page
-// cut to that block plus the margins. A wide map gets a landscape page instead of a mostly blank portrait one.
-function singleMap(p, index) {
-  const s = Math.min((PAGE.w - 2 * MARGIN) / p.w, (PAGE.h - 2 * MARGIN - CAPTION_H - ATTRIBUTION_H) / p.h);
-  const mw = p.w * s, mh = p.h * s, cw = Math.max(mw, ATTRIBUTION_MIN_W);
-  const map = box(MARGIN + (cw - mw) / 2, MARGIN + CAPTION_H, mw, mh);
-  const attribution = box(MARGIN, map.y + map.h, cw, ATTRIBUTION_H);
-  const cell = { index, ...box(MARGIN, MARGIN, cw, CAPTION_H + map.h + ATTRIBUTION_H), map, attribution };
-  return { page: { w: r2(cw + 2 * MARGIN), h: r2(attribution.y + attribution.h + MARGIN) }, cells: [cell] };
+// One map on the chosen sheet: as large as fits the content area (aspect kept), its caption above and its
+// attribution line (at least ATTRIBUTION_MIN_W wide) directly under it, the block centred on the page.
+function singleMap(p, index, page) {
+  const s = Math.min((page.w - 2 * MARGIN) / p.w, (page.h - 2 * MARGIN - CAPTION_H - ATTRIBUTION_H) / p.h);
+  const mw = p.w * s, mh = p.h * s, cw = Math.max(mw, ATTRIBUTION_MIN_W), ch = CAPTION_H + mh + ATTRIBUTION_H;
+  const x = (page.w - cw) / 2, y = (page.h - ch) / 2;
+  const map = box(x + (cw - mw) / 2, y + CAPTION_H, mw, mh);
+  const attribution = box(x, map.y + map.h, cw, ATTRIBUTION_H);
+  const cell = { index, ...box(x, y, cw, ch), map, attribution };
+  return { page: { w: page.w, h: page.h }, cells: [cell], cramped: false };
 }
 
-// Maps-only page: no title/statistics/legend. Without `only` the poster's page size, with one attribution line
-// at the bottom margin; with `only` there is no band and that one panel gets a page of its own size
-// (singleMap).
-export function layoutMaps({ panels, band, only }) {
-  if (only !== undefined && only !== null) return singleMap(panels[only], only);
-  const contentW = PAGE.w - 2 * MARGIN;
-  const attribution = box(MARGIN, PAGE.h - MARGIN - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
-  const { cells, band: bb } = arrange(panels, panels.map((_, i) => i), band, MARGIN, attribution.y - BLOCK_GAP, 0);
-  const out = { page: { ...PAGE } };
+// Maps-only page: no title/statistics/legend. Without `only` all panels, with one attribution line at the bottom
+// margin; with `only` there is no band and that one panel sits on the sheet alone (singleMap).
+export function layoutMaps({ panels, band, only, page = PAGE }) {
+  if (only !== undefined && only !== null) return singleMap(panels[only], only, page);
+  const contentW = page.w - 2 * MARGIN;
+  const attribution = box(MARGIN, page.h - MARGIN - ATTRIBUTION_H, contentW, ATTRIBUTION_H);
+  const { cells, band: bb, minSide } = arrange(panels, panels.map((_, i) => i), band, MARGIN, attribution.y - BLOCK_GAP, 0, page);
+  const out = { page: { w: page.w, h: page.h } };
   if (bb) out.band = bb;
   out.cells = cells;
   out.attribution = attribution;
+  out.cramped = minSide < MIN_MAP_SIDE;
   return out;
 }

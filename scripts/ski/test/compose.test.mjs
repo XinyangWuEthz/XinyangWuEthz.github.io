@@ -139,10 +139,10 @@ test('maps only: no title, statistics or legend, still attributed', () => {
   assert.ok(one.includes('>Méribel<') && !one.includes('>Zermatt<'));
 });
 
-test('one map is drawn on its own page size; the poster and all maps on the poster page', () => {
+test('one map is drawn on the page its layout gives; the poster and all maps on the poster page', () => {
   const root = svg => svg.match(/^<svg[^>]*>/)[0];
   const one = layoutMaps({ panels, band: { count: 3 }, only: 1 });
-  assert.notDeepEqual(one.page, { w: 1000, h: 1414.2 });
+  assert.deepEqual(one.page, { w: 1000, h: 1414.2 });   // the default sheet; layout.test pins other sheets
   const r = root(maps(1));
   assert.ok(r.includes(`viewBox="0 0 ${one.page.w} ${one.page.h}"`) && r.includes(`width="${one.page.w}" height="${one.page.h}"`), r);
   assert.ok(maps(1).includes(`<rect width="${one.page.w}" height="${one.page.h}" fill=`), 'paper covers the page');
