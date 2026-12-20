@@ -16,7 +16,7 @@
 - The Atlas output stays byte-identical: `node scripts/ski/snapshot.mjs check <workspace>/baseline.json` exits 0 after `npm run ski:build` (baseline written at Task 1 from this branch's base).
 - Raw personal GPS data (`data-raw/`) is never staged, printed or committed. `data-raw` and `node_modules` in this worktree are symlinks; stage explicit paths only.
 - Static GitHub Pages; everything client-side; up to nine resorts; Latin names only.
-- Overpass endpoints, in order: `https://overpass-api.de/api/interpreter`, `https://overpass.private.coffee/api/interpreter`, `https://overpass.kumi.systems/api/interpreter`. Requests one at a time.
+- Overpass endpoints, in order: `https://overpass-api.de/api/interpreter`, `https://overpass.openstreetmap.fr/api/interpreter`, `https://overpass.private.coffee/api/interpreter`, `https://overpass.kumi.systems/api/interpreter`; one attempt per endpoint; the page starts later requests at the endpoint that last answered. Requests one at a time.
 - Copy (verbatim): "Piste data unavailable, try again"; "Map data unavailable, try again"; "Mountain view unavailable, try again"; "Some maps were still loading, so they are missing from this file."; "Some maps could not be drawn, so they are missing from this file."; "Make one for the resorts you have skied →"; privacy line "Your choices stay in this browser. The map data servers see which areas are drawn."
 - Attribution string (`ATTRIBUTION` in `compose.mjs`) unchanged and on every download.
 - PNG: poster long side 7016 px; `pngSize(..., { maxPixels: maxPixels() })` (36 MP desktop, 16 MP coarse pointer).

@@ -91,8 +91,10 @@ of the Atlas, not only the terrain map; and the goal is to make it really usable
 
 ### Data reliability
 
-- `overpass()` takes `endpoints` (default: overpass-api.de, overpass.private.coffee, overpass.kumi.systems)
-  and rotates to the next endpoint on each attempt, per-attempt timeout 30 s, 3 attempts. A 200 response whose
+- `overpass()` takes `endpoints` (default: overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee,
+  overpass.kumi.systems) and rotates to the next endpoint on each attempt, per-attempt timeout 30 s, one attempt per
+  endpoint. The page starts later requests at the endpoint that last answered (2026-12-20: three of the four were
+  down at once, so the list is long on purpose). A 200 response whose
   `remark` says "runtime error" counts as a failed attempt. A `signal` aborts it (removed pick).
 - The privacy line stays true as written; the README names the servers.
 
