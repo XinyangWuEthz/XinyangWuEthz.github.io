@@ -572,7 +572,7 @@ test('Retry on the Mountains row re-runs only the failed prints', async () => {
   assert.equal(r.sent[2].msg.choice.name, 'Annupuri');
 });
 
-test('retried pistes redraw a print only if it fell back to rule 3 because they had failed', async () => {
+test('retried pistes redraw a print only when the summit they choose changes', async () => {
   const annupuri = { name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 };
   // rule 3 because the pistes failed; they now succeed: drawn again from the peak
   const r = rig([NISEKO]);
@@ -612,17 +612,76 @@ test('retried pistes redraw a print only if it fell back to rule 3 because they 
   t.pistes(NISEKO.id, 'ok', parsed(annupuri));
   await tick();
   assert.equal(t.sent.length, 2);
+});
 
-  // a hand-set view with failed pistes: not rule 3, not redrawn
+const label = p => [p.name, p.alt];
+
+test('a hand-set view drawn while the pistes had failed gains its peak\'s name once they succeed, without a redraw', async () => {
+  const matterhorn = { name: 'Matterhorn', alt: 4478, lat: 45.9763, lon: 7.6586 };
   const v = rig([ZERMATT]);
+  const [panel] = v.s.plan.panels, key = ridgeKey(panel);
   v.work.sync();
   v.pistes(ZERMATT.id, 'error');
   await tick();
-  v.sent[0].resolve(PRINT);
+  assert.deepEqual(v.sent[0].msg.choice, { source: 'view', view: VIEWS['mattertal-saastal'], name: null, alt: null });
+  v.sent[0].resolve({ ...PRINT, name: null, alt: 4470, elevation: 4470 });   // labelled with the terrain height
   await tick();
-  v.pistes(ZERMATT.id, 'ok', fixture);
+  assert.deepEqual(label(v.work.prints().get(key)), [null, 4470]);
+  const job = v.job(panel), href = v.work.prints({ preview: true }).get(key), made = blobs.made.length, revoked = blobs.revoked.length;
+  v.pistes(ZERMATT.id, 'queued');   // Retry
   await tick();
-  assert.equal(v.sent.length, 1);
+  const changes = v.log.changes;
+  v.pistes(ZERMATT.id, 'ok', parsed(matterhorn));
+  await tick();
+  assert.equal(v.sent.length, 1, 'same view: no worker job');
+  assert.equal(v.job(panel), job, 'not queued again');
+  assert.equal(job.status, 'ok');
+  assert.equal(job.fallback, false);
+  assert.deepEqual(label(v.work.prints().get(key)), ['Matterhorn', 4478]);
+  assert.deepEqual(v.work.prints().get(key).png, PRINT.png, 'the same print');
+  assert.deepEqual(v.work.prints({ preview: true }).get(key).png, href.png);
+  assert.deepEqual([blobs.made.length, blobs.revoked.length], [made, revoked], 'no object URL made or revoked');
+  assert.ok(v.log.changes > changes, 'the poster is composed again with the name');
+  // a peak without a mapped height labels the view with the terrain height
+  const u = rig([ZERMATT]);
+  u.work.sync();
+  u.pistes(ZERMATT.id, 'error');
+  await tick();
+  u.sent[0].resolve({ ...PRINT, name: null, alt: 4470, elevation: 4470 });
+  await tick();
+  u.pistes(ZERMATT.id, 'ok', parsed({ ...matterhorn, alt: null }));
+  await tick();
+  assert.equal(u.sent.length, 1);
+  assert.deepEqual(label(u.work.prints().get(ridgeKey(u.s.plan.panels[0]))), ['Matterhorn', 4470]);
+});
+
+test('a rule 3 print whose panel still has no named peak after the pistes recover is kept, not redrawn', async () => {
+  const r = rig([NISEKO]);
+  const [panel] = r.s.plan.panels, key = ridgeKey(panel);
+  r.work.sync();
+  r.pistes(NISEKO.id, 'error');
+  await tick();
+  r.sent[0].resolve({ summit: { lat: 42.87, lon: 140.66 } });
+  await tick();
+  r.sent[1].resolve({ ...PRINT, name: null, alt: 1300, elevation: 1300 });
+  await tick();
+  const job = r.job(panel), revoked = blobs.revoked.length;
+  assert.equal(job.fallback, true);
+  r.pistes(NISEKO.id, 'queued');   // Retry
+  await tick();
+  r.pistes(NISEKO.id, 'ok', parsed());   // no named peak in the box
+  await tick();
+  assert.equal(r.sent.length, 2, 'no summit or ridge job');
+  assert.equal(r.job(panel), job, 'never queued again');
+  assert.equal(job.status, 'ok');
+  assert.equal(mountainsStatus(r.s.plan, r.work.jobs), 'done', 'the Mountains row stays Drawn');
+  assert.equal(job.fallback, false);
+  assert.deepEqual(label(r.work.prints().get(key)), [null, 1300]);
+  assert.equal(blobs.revoked.length, revoked);
+  // the pistes are settled for good: a later result changes nothing
+  r.pistes(NISEKO.id, 'ok', parsed({ name: 'Annupuri', alt: 1308, lat: 42.86, lon: 140.66 }));
+  await tick();
+  assert.equal(r.sent.length, 2);
 });
 
 test('the preview gets object URLs for the prints; downloads keep the data URLs', async () => {
