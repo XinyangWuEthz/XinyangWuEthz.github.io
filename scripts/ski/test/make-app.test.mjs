@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
-  resultsNote, NO_RESULTS, downloadNotes, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
+  resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
@@ -315,4 +315,14 @@ test('rotateTo starts the list at the endpoint that last answered', () => {
   assert.deepEqual(rotateTo(l, 'zzz'), l);
   assert.deepEqual(rotateTo(l, null), l);
   assert.deepEqual(l, ['a', 'b', 'c', 'd']);
+});
+
+test('focus follows a status row through Retry, and is never taken from elsewhere', () => {
+  const f = (buttonHadFocus, rowHasFocus, hasButtonNow) => focusTarget({ buttonHadFocus, rowHasFocus, hasButtonNow });
+  assert.equal(f(true, false, false), 'row', 'the focused Retry is removed');
+  assert.equal(f(false, true, true), 'button', 'the row has focus and Retry is back');
+  assert.equal(f(true, false, true), null, 'the button stays: keeps its own focus');
+  assert.equal(f(false, true, false), null, 'row keeps focus while loading');
+  assert.equal(f(false, false, true), null, 'focus is elsewhere');
+  assert.equal(f(false, false, false), null);
 });

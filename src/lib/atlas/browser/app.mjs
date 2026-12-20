@@ -295,6 +295,14 @@ export function statusText(pistes, terrain) {
   return pistes?.status === 'error' ? PISTES_FAILED : MAP_FAILED;
 }
 
+/** Where focus goes when a status row updates: 'row' when the focused Retry button is being removed, 'button'
+ *  when the row itself has focus and Retry is back, otherwise null (never take focus from anywhere else). */
+export function focusTarget({ buttonHadFocus, rowHasFocus, hasButtonNow }) {
+  if (buttonHadFocus && !hasButtonNow) return 'row';
+  if (rowHasFocus && hasButtonNow) return 'button';
+  return null;
+}
+
 /** The note under the search box: NO_RESULTS when a query with letters or digits matched nothing. */
 export const resultsNote = (query, results) => (/[\p{L}\p{N}]/u.test(query ?? '') && !results.length ? NO_RESULTS : '');
 
@@ -500,22 +508,31 @@ export function start(doc = document) {
     let r = rows.get(key);
     if (!r) {
       const li = doc.createElement('li');
+      li.tabIndex = -1;   // focus lands here when a focused Retry button goes away
       const name = doc.createElement('span');
       name.className = 'who';
       const text = doc.createElement('span');
+      // the live region announces the changed state, so it carries the resort's name (visually hidden)
+      const sr = doc.createElement('span');
+      sr.className = 'sr';
+      const msg = doc.createTextNode('');
+      text.append(sr, msg);
       li.append(name, text);
-      r = { li, name, text, button: null, run: null };
+      r = { li, name, text, sr, msg, button: null, run: null };
       rows.set(key, r);
     }
     if (r.name.textContent !== label) r.name.textContent = label;
+    if (r.sr.textContent !== `${label}: `) r.sr.textContent = `${label}: `;
     return r;
   }
   function updateRow(key, label, status, onRetry) {
     const r = row(key, label);
+    const buttonHadFocus = !!r.button && doc.activeElement === r.button;
+    const rowHasFocus = doc.activeElement === r.li;
     const className = `state ${status}`;
     const text = status === 'error' ? (onRetry.text ?? PISTES_FAILED) : STATUS_TEXT[status];
     if (r.text.className !== className) r.text.className = className;
-    if (r.text.textContent !== text) r.text.textContent = text;
+    if (r.msg.nodeValue !== text) r.msg.nodeValue = text;
     r.run = onRetry.run;
     if (status === 'error') {
       if (!r.button) {
@@ -532,6 +549,9 @@ export function start(doc = document) {
       r.button.remove();
       r.button = null;
     }
+    const target = focusTarget({ buttonHadFocus, rowHasFocus, hasButtonNow: !!r.button });
+    if (target === 'row') r.li.focus();
+    else if (target === 'button') r.button.focus();
     return r.li;
   }
   const failed = s => s?.status === 'error';
