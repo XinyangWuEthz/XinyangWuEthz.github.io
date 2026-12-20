@@ -68,3 +68,7 @@ Notes are listed automatically on `/notes/` and on the homepage.
 3. Run `npm run build` and then `npm run test:ski`. Review `/ski/#atlas-index` and commit the updated `src/data/ski/atlas.json`, `public/ski/` assets and any new public peak caches in `scripts/ski/osm-peaks/`. Keep raw tracks and terrain tiles local.
 
 The site build reads the generated files. Peak heights compare daily distance, daily descent or the highest point reached on skis. Distance and descent come from all alpine skiing sessions in the FIT files, before map trimming. Both are stored in metres and averaged over distinct local ski days per region. The summit illustrations are arranged by region rank and their widths are for spacing only.
+
+## Ski Poster Tool
+
+`/ski/make/` lets a visitor pick resorts and download a poster as SVG or PNG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `ski_areas.geojson` from OpenSkiMap, place it at `data-raw/ski/openskimap/ski_areas.geojson`, run `npm run ski:resorts` and commit the updated `public/ski/make/resorts.json`. `data-raw/` is local-only and is never committed. Data credits, also printed on the posters: © OpenStreetMap contributors (ODbL) via Overpass; resort list from OpenSkiMap (OpenStreetMap data, ODbL); terrain from AWS Terrain Tiles (Mapzen, built from SRTM, NASADEM and other public sources).

@@ -238,3 +238,40 @@ Atlas build produces.
 - Grid column count rule (two or three columns) and the exact poster type sizes, within the Atlas style.
 - Overview contour interval and terrain zoom rule, as long as the overview never reads as a grey smudge.
 - Search matching details (accents, alternative names).
+
+## Addendum: what the build changed (2026-12-20)
+
+Where the build differs from the text above, this section wins.
+
+### Changes against the spec
+
+- `LABEL_SIDES` moved out of the Atlas build into `scripts/ski/config.mjs`. Map drawing, terrain, piste conversion, fonts and layout live in a shared `src/lib/atlas/`, used by both the Atlas build and the browser tool (`src/lib/atlas/browser/app.mjs`). The Atlas output was checked byte for byte against the pre-change snapshot.
+- The map renderer places no labels. Callers place them: the Atlas at two scales, the poster at its own.
+- Poster layout: the overview takes at most 22 % of the page (the plan had 32 %); the grid uses 1 to 3 columns, whichever gives the largest smallest map; the last row is centred; rows are sized to content. Maps-only mode has one attribution line for the whole page instead of one per map. The overview is hidden when the poster has a single panel. Map labels on the poster are short forms of the index names.
+- The panel minimum is a longer side of at least 180 units, and three tall resorts get maps of about 246 units (the plan aimed for 270).
+- The page shows "Waiting" for queued resorts and "Loading" for those in flight. Downloads stay disabled until at least one resort is picked.
+- The dev hook `?endpoint=` (Overpass override) works only on localhost.
+- Resort index: `id` is 10 characters; the file is up to 1 MB uncompressed and at most 400 KB gzipped. Search ranks names whose first word starts with the first query token first.
+- Terrain zoom is the smallest z of at most 12 whose cell size fits the map scale.
+- Fonts are embedded as base64 woff2 (Plex latin and latin-ext, Fondamento). Exported SVG is about 3.9 MB with no external references.
+- Measured PNG sizes: 4961×7016 on desktop (about 53 MB), 3363×4756 on a phone (about 16 megapixels, with a note on the page).
+
+### Rulings
+
+- Work happened on a branch in the main checkout, because the Atlas build reads local-only `data-raw/`.
+- The page tests are in a new `scripts/ski/test/make-page.test.mjs`; `src/pages/ski.astro` and `page.test.mjs` were left alone because another session has uncommitted edits in them.
+- Browser checks (desktop and 375 px phone, real Overpass) were done by hand, not by the implementer.
+
+### Open items
+
+- `/ski/` does not yet link to `/ski/make/`. The link waits until the other session's edits to `src/pages/ski.astro` and the ski components are landed.
+- Known minor items, not fixed:
+  - Grid layout throws on zero panels (the page prevents this); `arrange()` returns a layout under 180 units at its floor without a flag.
+  - A removed pick's in-flight Overpass request is not aborted; tile fetches and worker jobs have no timeouts and no retry for a single failed tile.
+  - A terrain failure reuses the "Piste data unavailable" text; a resort reads "Loading" while its terrain job is still queued; no note on download while maps are still loading.
+  - Status rows lose Retry focus and lack `aria-live`; no "No resorts found" message; Enter on an already-added option does nothing visible.
+  - The preview re-parses a multi-MB SVG on every recompose; the sticky controls can overflow a short viewport.
+  - The desktop PNG is large because the paper grain does not compress.
+  - The outline overview for far-apart picks (Alps plus Japan) is a thin strip.
+  - Peaks without an altitude print "undefined"; names with `& < "` have no test; the browser queue logic in `start()` is untested.
+  - Editors such as Inkscape and Illustrator ignore the embedded `@font-face` data URLs (not checked by hand).
