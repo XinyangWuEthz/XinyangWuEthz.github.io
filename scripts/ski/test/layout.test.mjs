@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutPoster, layoutMaps, MARGIN, CAPTION_H, CELL_GAP, ATTRIBUTION_H } from '../../../src/lib/atlas/layout.mjs';
+import { layoutPoster, layoutMaps, MARGIN, CAPTION_H, CELL_GAP, ATTRIBUTION_H, ATTRIBUTION_MIN_W } from '../../../src/lib/atlas/layout.mjs';
 
 const ASPECTS = [0.6, 1, 1.6];
 const panelsOf = n => Array.from({ length: n }, (_, i) => { const a = ASPECTS[i % 3]; return { w: 100 * a, h: 100 }; });
@@ -16,6 +16,16 @@ function boxesOf(l) {
   return named;
 }
 
+function assertDisjoint(l) {
+  const flat = [['title', l.title], ['stats', l.stats], ['overview', l.overview], ['legend', l.legend], ['attribution', l.attribution], ...l.cells.map((c, i) => [`cell${i}`, c])].filter(([, b]) => b);
+  for (let i = 0; i < flat.length; i++) for (let j = i + 1; j < flat.length; j++) assert.ok(!inter(flat[i][1], flat[j][1]), `${flat[i][0]} overlaps ${flat[j][0]}`);
+  l.cells.forEach((c, i) => {
+    assert.ok(c.map.x >= c.x - EPS && c.map.x + c.map.w <= c.x + c.w + EPS && c.map.y + c.map.h <= c.y + c.h + EPS, `map${i} outside its cell`);
+    if (c.attribution) { assert.ok(!inter(c.map, c.attribution), `attr${i} overlaps its map`); assert.ok(c.attribution.y + c.attribution.h <= c.y + c.h + EPS, `attr${i} outside its cell`); }
+  });
+}
+const allLayouts = [];
+
 for (const n of [1, 2, 3, 5, 9]) for (const overview of OVERVIEWS) {
   test(`poster with ${n} panels, overview ${overview.mode}`, () => {
     const panels = panelsOf(n);
@@ -24,9 +34,7 @@ for (const n of [1, 2, 3, 5, 9]) for (const overview of OVERVIEWS) {
     assert.equal(l.cells.length, n);
     assert.equal(Boolean(l.overview), overview.mode !== 'none');
     for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), `${name} leaves the margins: ${JSON.stringify(b)}`);
-    // top-level boxes and cells are pairwise disjoint (a map lies inside its own cell)
-    const flat = [['title', l.title], ['stats', l.stats], ['overview', l.overview], ['legend', l.legend], ['attribution', l.attribution], ...l.cells.map((c, i) => [`cell${i}`, c])].filter(([, b]) => b);
-    for (let i = 0; i < flat.length; i++) for (let j = i + 1; j < flat.length; j++) assert.ok(!inter(flat[i][1], flat[j][1]), `${flat[i][0]} overlaps ${flat[j][0]}`);
+    assertDisjoint(l); allLayouts.push([`poster ${n} ${overview.mode}`, l]);
     l.cells.forEach((c, i) => {
       const m = c.map, p = panels[i];
       assert.ok(m.x >= c.x - EPS && m.y >= c.y + CAPTION_H - EPS && m.x + m.w <= c.x + c.w + EPS && m.y + m.h <= c.y + c.h + EPS, `map${i} outside its cell`);
@@ -71,13 +79,44 @@ test('layoutMaps with only returns exactly that panel, large, with its attributi
   const { map, attribution } = l.cells[0];
   assert.ok(attribution.y >= map.y + map.h - EPS && attribution.h >= ATTRIBUTION_H - EPS);
   for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), name);
+  assertDisjoint(l); allLayouts.push(['only', l]);
 });
 
-test('layoutMaps without only lays out every map with an attribution under each', () => {
-  const l = layoutMaps({ panels: panelsOf(5), overview: { mode: 'none' } });
-  assert.equal(l.cells.length, 5);
-  assert.deepEqual(l.cells.map(c => c.index), [0, 1, 2, 3, 4]);
-  for (const c of l.cells) assert.ok(c.attribution.y >= c.map.y + c.map.h - EPS && c.attribution.y + c.attribution.h <= c.y + c.h + EPS);
-  for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), name);
+test('layoutMaps without only has one page-level attribution and no per-cell ones', () => {
+  for (const n of [1, 2, 5, 9]) for (const overview of OVERVIEWS) {
+    const l = layoutMaps({ panels: panelsOf(n), overview });
+    assert.equal(l.cells.length, n);
+    assert.deepEqual(l.cells.map(c => c.index), [...Array(n).keys()]);
+    assert.ok(l.attribution);
+    for (const c of l.cells) assert.equal(c.attribution, undefined);
+    for (const [name, b] of boxesOf(l)) assert.ok(inside(b, l.page), name);
+    for (const c of l.cells) assert.ok(c.y + c.h <= l.attribution.y + EPS);
+    assertDisjoint(l); allLayouts.push([`maps ${n} ${overview.mode}`, l]);
+    for (const c of l.cells) assert.ok(Math.max(c.map.w, c.map.h) >= 180 - EPS, `maps ${n} ${overview.mode}`);
+  }
   assert.ok(CELL_GAP > 0);
+});
+
+test('every attribution box is wide enough for the credit line', () => {
+  assert.ok(ATTRIBUTION_MIN_W >= 520);
+  let seen = 0;
+  for (const [name, l] of allLayouts) for (const a of [l.attribution, ...l.cells.map(c => c.attribution)].filter(Boolean)) {
+    seen++; assert.ok(a.w >= 520, `${name}: attribution ${a.w} wide`);
+  }
+  assert.ok(seen > 20);
+});
+
+test('two square panels without overview are large', () => {
+  const l = layoutPoster({ panels: [{ w: 1, h: 1 }, { w: 1, h: 1 }], overview: { mode: 'none' } });
+  for (const c of l.cells) assert.ok(Math.max(c.map.w, c.map.h) >= 400, String(c.map.w));
+});
+
+test('little page height is left empty when maps could grow', () => {
+  const content = 1414.2 - 2 * MARGIN;
+  for (const [name, l] of allLayouts.filter(([n]) => n.startsWith('poster'))) {
+    const above = l.overview ?? l.stats, from = above.y + above.h;
+    const last = Math.max(...l.cells.map(c => c.y + c.h)), first = Math.min(...l.cells.map(c => c.y));
+    const empty = (l.legend.y - from) - (last - first) - 2 * 28;
+    assert.ok(empty <= 0.35 * content, `${name}: ${empty} empty`);
+  }
 });
