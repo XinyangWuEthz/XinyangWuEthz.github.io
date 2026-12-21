@@ -830,6 +830,17 @@ test('ridgeScales gives each panel the scale of its band slot', () => {
   assert.equal(ridgeScales(plan, noBand, page, 215).size, 0);
 });
 
+test('the phone screen: exact pixels, an SVG in pixels, screen-resolution prints, no PDF', () => {
+  const p = pageFor('phone');
+  assert.deepEqual(pngSizeFor('<svg viewBox="0 0 1000 1777.8">', 16_000_000, p), { width: 1080, height: 1920 });
+  assert.match(physicalSvg('<svg viewBox="0 0 1000 1777.8" width="1000" height="1777.8">', p), /width="1080" height="1920"/);
+  assert.equal(ridgeScale(900, p, 300), 2);
+  const plan = planPoster(ALPS), spec = format => downloadSpec(() => ({ kind: 'poster', format, paper: 'phone', orientation: 'portrait' }), plan);
+  assert.equal(spec('pdf').format, 'jpg');
+  assert.equal(spec('svg').format, 'svg');
+  assert.deepEqual(spec('jpg').page, p);
+});
+
 // ---- sharper prints for large paper --------------------------------------------------------------------------
 const PEAK = { name: 'Peak', alt: 1250, lat: 42.85, lon: 140.66 };
 const SHARP3 = { png: 'data:image/png;base64,MzM=', paper: 'data:image/png;base64,cDM=', name: 'Peak', alt: 1250, peakX: 0.5 };

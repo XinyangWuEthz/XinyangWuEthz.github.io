@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PAPER_SIZES, DEFAULT_PAPER, pageFor, sizeLabel, printDpi, sharpnessLine, fileSuffix } from '../../../src/lib/atlas/paper.mjs';
+import { PAPER_SIZES, DEFAULT_PAPER, pageFor, sizeLabel, printDpi, sharpnessLine, fileSuffix, formatsFor } from '../../../src/lib/atlas/paper.mjs';
 
-test('twelve sizes in three groups, A2 by default', () => {
-  assert.equal(PAPER_SIZES.length, 12);
-  assert.deepEqual([...new Set(PAPER_SIZES.map(p => p.group))], ['a', 'cm', 'in']);
+test('twelve paper sizes in three groups and a phone screen, A2 by default', () => {
+  assert.equal(PAPER_SIZES.length, 13);
+  assert.deepEqual([...new Set(PAPER_SIZES.map(p => p.group))], ['a', 'cm', 'in', 'screen']);
+  assert.deepEqual(PAPER_SIZES.at(-1), { id: 'phone', group: 'screen', label: 'Phone · 1080 × 1920', px: [1080, 1920] });
   assert.equal(DEFAULT_PAPER, 'A2');
   assert.deepEqual(PAPER_SIZES.find(p => p.id === '11x14in').mm, [279.4, 355.6]);
   assert.equal(PAPER_SIZES.find(p => p.id === '30x40cm').label, '30 × 40 cm');
@@ -57,4 +58,17 @@ test('SVG is vector', () => {
 test('file suffix names the size and a landscape sheet', () => {
   assert.equal(fileSuffix(pageFor('50x70cm', 'landscape')), '-50x70cm-landscape');
   assert.equal(fileSuffix(pageFor('A2')), '-A2');
+});
+
+test('the phone screen is a portrait page in pixels, whatever the orientation', () => {
+  const p = pageFor('phone', 'landscape');
+  assert.deepEqual(p, { w: 1000, h: 1777.8, px: { w: 1080, h: 1920 }, id: 'phone', orientation: 'portrait' });
+  assert.equal(sharpnessLine(p, { width: 1080, height: 1920 }), 'Phone · 1080 × 1920 px');
+  assert.equal(sharpnessLine(p, null), 'Phone · 1080 × 1920 px');
+  assert.equal(fileSuffix(p), '-phone');
+});
+
+test('paper offers PDF, JPG and SVG; the phone screen no PDF', () => {
+  assert.deepEqual(formatsFor(pageFor('phone')), ['jpg', 'svg']);
+  assert.deepEqual(formatsFor(pageFor('A4')), ['pdf', 'jpg', 'svg']);
 });

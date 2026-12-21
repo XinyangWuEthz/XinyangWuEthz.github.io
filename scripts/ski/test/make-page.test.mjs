@@ -79,12 +79,12 @@ test('not in the header nav', () => {
 
 test('no Chinese text on the page', () => assert.doesNotMatch(html, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/));
 
-test('paper: twelve sizes in three groups, A2 selected', () => {
+test('paper: twelve sizes in three groups, then the phone screen, A2 selected', () => {
   const select = html.match(/<select[^>]*id="paper"[^>]*>[\s\S]*?<\/select>/)?.[0];
   assert.ok(select, 'paper select');
-  assert.deepEqual([...select.matchAll(/<optgroup label="([^"]+)"/g)].map(m => m[1]), ['A sizes', 'Centimetres', 'Inches']);
+  assert.deepEqual([...select.matchAll(/<optgroup label="([^"]+)"/g)].map(m => m[1]), ['A sizes', 'Centimetres', 'Inches', 'Screen']);
   const options = [...select.matchAll(/<option[^>]*>/g)].map(m => m[0]);
-  assert.equal(options.length, 12);
+  assert.equal(options.length, 13);
   assert.deepEqual(options.filter(o => /\sselected/.test(o)).map(o => o.match(/value="([^"]+)"/)[1]), ['A2']);
 });
 
