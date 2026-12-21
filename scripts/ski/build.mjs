@@ -7,7 +7,8 @@ import { regions as REGIONS, OVERVIEW_CITIES, LOCATOR, DETAIL, LABEL_SIDES } fro
 import { OVERVIEW_M_PER_UNIT, OVERVIEW_CONTOUR_STEP, OVERVIEW_PAD, OVERVIEW_FADE, PHONE_CONTOUR, PANEL_FADE, CONTOUR_STEP } from '../../src/lib/atlas/style.mjs';
 import { readActivity } from './fit.mjs';
 import { assignResort } from './assign.mjs';
-import { splitRunsLifts, countRuns, trimEnds } from '../../src/lib/atlas/segments.mjs';
+import { countRuns } from '../../src/lib/atlas/segments.mjs';
+import { drawnDay } from './day.mjs';
 import { localDate, summarise, toRoman } from './stats.mjs';
 import { framePanels } from '../../src/lib/atlas/panels.mjs';
 import { makeProjection } from '../../src/lib/atlas/project.mjs';
@@ -35,8 +36,7 @@ for (const f of fs.readdirSync(FIT_DIR).filter(f => f.endsWith('.fit')).sort()) 
   const a = await readActivity(path.join(FIT_DIR, f));
   if (!a) { console.log(`skip ${f}: no GPS points`); continue; }
   const { regionId, resort } = assignResort(a.id, a.points, REGIONS);
-  const points = trimEnds(a.points);
-  const { runs, lifts } = splitRunsLifts(points);
+  const { points, runs, lifts } = drawnDay(a.points);
   acts.push({
     id: a.id, regionId, resort, points, runs, lifts,
     // maxAlt is filled from the terrain model once the panel grid exists (step 2)
