@@ -41,6 +41,7 @@ import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
 import { printDpi, pageFor, formatsFor, sharpnessLine, fileSuffix } from '../paper.mjs';
 import { pdfFromJpeg } from '../pdf.mjs';
+import { clipToFrame, trackLineSets, panelNumbers, numbersLine } from '../tracks.mjs';
 import { jpegBytes, svgBytes, sizeHint } from '../sizes.mjs';
 
 export const MAX_PICKS = 9;
@@ -111,11 +112,16 @@ function mergeParsed(list) {
   };
 }
 
-/** The piste and lift layers of a panel, drawn exactly as renderMap draws its lineSets. */
-export function panelLines(panel, parsedList) {
+/** The piste and lift layers of a panel, drawn exactly as renderMap draws its lineSets; with days (prepareDay), the
+ *  pistes in grey under their runs and lifts, cut to the panel's frame. */
+export function panelLines(panel, parsedList, days = []) {
   const proj = projFor(panel), xy = p => proj.toXY(p.lon, p.lat);
   const merged = parsedList.length ? mergeParsed(parsedList) : { pistes: [], lifts: [] };
-  const layers = pisteLineSets(merged).map(({ lines, minStep, ...style }) =>
+  const inFrame = key => clipToFrame(days.flatMap(d => d.drawn[key]), panel.frame);
+  const sets = days.length
+    ? trackLineSets({ ...merged, runs: inFrame('runs'), rides: inFrame('lifts'), dayCount: days.length })
+    : pisteLineSets(merged);
+  const layers = sets.map(({ lines, minStep, ...style }) =>
     ({ ...style, paths: lines.map(l => toPathD(l.map(xy), minStep)).filter(Boolean) }));
   return linesSvg({ w: panel.w, h: panel.h, layers });
 }
@@ -154,12 +160,20 @@ const serialOf = o => { if (!serials.has(o)) serials.set(o, nextSerial++); retur
 
 const blankSvg = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"></svg>`;
 
-function composePanels(plan, terrain, pistes, memo) {
-  const used = new Map();
+// The days of a panel: those skied at one of its resorts.
+const daysOn = (panel, days) => days.filter(d => panel.entries.some(e => d.resorts.includes(e.id)));
+
+function composePanels(plan, terrain, pistes, memo, days) {
+  const used = new Map(), panelCountOf = day => plan.panels.filter(p => daysOn(p, [day]).length).length;
   const panels = plan.panels.map(p => {
+    const own = daysOn(p, days);
     const parsed = p.entries.map(e => pistes.get(e.id)).filter(Boolean);
-    const key = `${p.key}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`;
-    const drawn = memo?.get(key) ?? { linesSvg: panelLines(p, parsed), marks: panelMarks(p, parsed) };
+    const key = `${p.key}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`
+      + (own.length ? `|days:${own.map(d => `${d.id}/${panelCountOf(d)}`).join(',')}` : '');
+    const drawn = memo?.get(key) ?? {
+      linesSvg: panelLines(p, parsed, own), marks: panelMarks(p, parsed),
+      ...(own.length ? { numbers: numbersLine(panelNumbers(own, p, panelCountOf)) } : {}),
+    };
     used.set(key, drawn);
     return {
       numeral: p.numeral, name: p.name, country: p.country, w: p.w, h: p.h, mPerUnit: p.mPerUnit,
@@ -175,15 +189,18 @@ function composePanels(plan, terrain, pistes, memo) {
  * terrain: Map<panel key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
  * ridges (optional): Map<ridge key, { png, paper, name, alt, peakX }>, the prints drawn so far; the band gets one slot
  * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
- * between calls.
+ * between calls. days: your days, prepareDay output with id (one per content) and resorts (resort ids); each is drawn
+ * on every panel with one of its resorts.
  */
-export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page }) {
+export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page, days = [] }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
-  const panels = composePanels(plan, terrain, pistes, memo);
+  const panels = composePanels(plan, terrain, pistes, memo, days);
   const band = plan.panels.map(p => ({ numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
   const layout = layoutFor(plan, { kind, only, page });
   if (kind === 'maps') return composeMaps({ layout, band, panels, fonts });
-  return composePoster({ layout, title, stats: plan.stats, band, panels, fonts });
+  const tracked = panels.filter(p => p.numbers).length;
+  const legend = !tracked ? 'pistes' : tracked === panels.length ? 'tracks' : 'mixed';
+  return composePoster({ layout, title, stats: plan.stats, band, panels, fonts, legend });
 }
 
 /** The layout posterSvg draws into, from the plan's panel sizes alone. page: pageFor(...) or undefined (A2 portrait). */

@@ -7,6 +7,7 @@ import { PALETTE, PISTE_COLOURS } from './style.mjs';
 import { LIFT_LAYER } from './lines.mjs';
 import { labelBox, placeLabels } from './labels.mjs';
 import { PAGE } from './layout.mjs';
+import { TRACK_PISTES, RIDE_LAYER, TRACK_RUN_WIDTH } from './tracks.mjs';
 
 // The Atlas colophon's terrain credit after the OSM / OpenSkiMap credit (src/pages/ski.astro).
 export const ATTRIBUTION = '© OpenStreetMap contributors (ODbL) · OpenSkiMap · Contours and mountain relief from AWS Terrain Tiles '
@@ -18,6 +19,7 @@ const PLEX = "'IBM Plex Sans', sans-serif", FONDAMENTO = 'Fondamento, serif';
 const LINE = 0.6;   // page units per Atlas screen pixel for every stroke width (Atlas maps are drawn ~1 px per unit)
 const LABEL = 11;   // label type, page units; labelBox models 12 px type, so its geometry scales by LABEL / 12
 const CAPTION = { numeral: 26, name: 13.5, country: 9.5 };
+const COUNTRY_MIN = 7.5;   // the country line shrinks no further than this
 
 const r2 = v => Math.round(v * 100) / 100;
 const r3 = v => Math.round(v * 1000) / 1000;
@@ -173,12 +175,20 @@ function marksAndLabels(m, panel) {
 
 function caption(cell, panel) {
   const m = cell.map, numW = panel.numeral.length * CAPTION.numeral * 0.5, gap = 8;
-  const country = (panel.country ?? '').toUpperCase(), cEm = 0.68;
+  const cEm = 0.68, numbers = panel.numbers ?? '';
+  let country = (panel.country ?? '').toUpperCase();
+  if (numbers) {
+    // the numbers follow the country; where both do not fit at the smallest size, the country gives way
+    const both = country ? `${country} · ${numbers}` : numbers;
+    country = textW(both, COUNTRY_MIN, cEm) <= cell.w - numW - gap ? both : numbers;
+  }
   const need = Math.max(textW(panel.name, CAPTION.name), textW(country, CAPTION.country, cEm));
   // Aligned with the map; slides left (never past the cell) when the name would run out of the cell.
   const x0 = m.x - Math.max(0, Math.min(m.x - cell.x, m.x + numW + gap + need - (cell.x + cell.w)));
   const avail = cell.x + cell.w - (x0 + numW + gap);
-  const name = fit(panel.name, CAPTION.name, avail, 10), ctry = fit(country, CAPTION.country, avail, 7.5, cEm);
+  const name = fit(panel.name, CAPTION.name, avail, 10), ctry = numbers
+    ? { s: country, size: Math.min(CAPTION.country, avail / (country.length * cEm)) }   // never cut
+    : fit(country, CAPTION.country, avail, COUNTRY_MIN, cEm);
   return text(x0, cell.y + 27, esc(panel.numeral), { size: CAPTION.numeral, family: FONDAMENTO })
     + text(x0 + numW + gap, cell.y + 15, esc(name.s), { size: name.size, weight: 500 })
     + (country ? text(x0 + numW + gap, cell.y + 29.5, esc(ctry.s), { size: ctry.size, fill: GREY, spacing: r2(ctry.size * 0.08) }) : '');
@@ -271,10 +281,19 @@ const LEGEND = [
   { label: 'Freeride or ungraded', stroke: PISTE_COLOURS.freeride, width: 1.1, opacity: 0.8 },
   { label: 'Lift', stroke: LIFT_LAYER.stroke, width: +LIFT_LAYER.width, opacity: +LIFT_LAYER.opacity, dash: LIFT_LAYER.dash },
 ];
-function legend(box) {
+const YOURS = [
+  { label: 'Your runs', stroke: PALETTE.klein, width: TRACK_RUN_WIDTH, opacity: 0.9 },
+  { label: 'Your lifts', ...RIDE_LAYER },
+];
+// pistes: no map has your days; mixed: some do; tracks: all do, so every piste is grey.
+const LEGENDS = {
+  pistes: LEGEND, mixed: [...LEGEND, ...YOURS],
+  tracks: [{ label: 'Pistes', ...TRACK_PISTES }, LEGEND[LEGEND.length - 1], ...YOURS],
+};
+function drawLegend(box, kind) {
   const cy = box.y + box.h / 2, size = 10.5;
   let x = box.x, out = '';
-  for (const l of LEGEND) {
+  for (const l of LEGENDS[kind]) {
     out += `<path d="M${r2(x + 1)} ${r2(cy)}H${r2(x + 23)}" fill="none" stroke="${l.stroke}" stroke-width="${r2(l.width * LINE * 1.4)}"`
       + ` stroke-opacity="${l.opacity}" stroke-linecap="round"${l.dash ? ` stroke-dasharray="${scale(l.dash, LINE * 1.4)}"` : ''}/>`
       + text(x + 30, cy + 0.35 * size, esc(l.label), { size, fill: GREY });
@@ -290,14 +309,15 @@ function maps(layout, band, panels) {
 
 /** The full poster. stats: posterStats output { resorts, pisteKm, top }. band (with layout.band): one entry per
  *  slot, in panel order, { numeral, png?, paper?, name?, alt?, peakX? }; png (the ink) and paper (its silhouette,
- *  drawn under it) are image URLs, peakX the summit's column as a share of the print's width. */
-export function composePoster({ layout, title, stats, band, panels, fonts }) {
+ *  drawn under it) are image URLs, peakX the summit's column as a share of the print's width. panels: with your days
+ *  on a map, numbers is its numbers line. legend: 'pistes', 'mixed' or 'tracks' (no, some or all maps have days). */
+export function composePoster({ layout, title, stats, band, panels, fonts, legend = 'pistes' }) {
   const t = fit(title, 46, layout.title.w, 24, 0.5);
   return page(fonts,
     text(layout.title.x, layout.title.y + layout.title.h - 14, esc(t.s), { size: r2(t.size), weight: 400, spacing: r2(-0.035 * t.size) })
     + text(layout.stats.x, layout.stats.y + 15, esc(statsLine(stats)), { size: 14, fill: GREY_DARK })
     + maps(layout, band, panels)
-    + legend(layout.legend) + attribution(layout.attribution), layout.page);
+    + drawLegend(layout.legend, legend) + attribution(layout.attribution), layout.page);
 }
 
 /** The maps alone (band and numbered maps), attributed; layoutMaps decides one or all. */

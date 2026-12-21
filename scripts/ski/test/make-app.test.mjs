@@ -15,6 +15,8 @@ import { tilesFor } from '../../../src/lib/atlas/terrain.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
 import { terrainSvg } from '../../../src/lib/atlas/terrain.mjs';
+import { prepareDay } from '../../../src/lib/atlas/tracks.mjs';
+import { skiPoints } from './ski-day.mjs';
 
 const index = JSON.parse(fs.readFileSync('public/ski/make/resorts.json', 'utf8')).resorts;
 const byId = id => index.find(r => r.id === id);
@@ -992,4 +994,59 @@ test('bandPrints uses a sharp print only for the ink it was made from, and flags
   assert.equal(soft, true);
   assert.equal(bandPrints({ scales: new Map([['a', 3]]), sharp, prints: new Map([['a', cur('A')]]) }).soft, false);
   assert.equal(bandPrints({ scales: new Map([['d', 2]]), sharp: new Map(), prints: new Map([['d', cur('D')]]) }).soft, false);
+});
+
+// ---- your own days -------------------------------------------------------------------------------------------
+const dayAt = (entry, o = {}) => {
+  const { id = 1, tail = [], ...rest } = o;
+  return { ...prepareDay({ date: '2026-01-12', points: [...skiPoints({ lon: entry.at[0], lat: entry.at[1], ...rest }), ...tail], totals: null }), id, resorts: [entry.id] };
+};
+const dayArgs = () => {
+  const plan = planPoster(ALPS);
+  return { plan, terrain: new Map(plan.panels.map(p => [p.key, flat(p.w, p.h)])), pistes: new Map(ALPS.map(e => [e.id, fixture])), title: 'x', fonts };
+};
+// everything drawn for panel i (terrain, lines, marks, caption), up to the next panel
+const partOf = (svg, i) => svg.slice(svg.indexOf(`poster-p${i}t-`), svg.indexOf(`poster-p${i + 1}t-`));
+
+test('no days, no change; a day on one map leaves the others as they were', () => {
+  const args = dayArgs(), before = posterSvg(args);
+  assert.equal(posterSvg({ ...args, days: [] }), before);
+  const after = posterSvg({ ...args, days: [dayAt(ZERMATT)] });
+  assert.ok(partOf(before, 1).length > 500);
+  assert.equal(partOf(after, 1), partOf(before, 1));
+  assert.notEqual(partOf(after, 0), partOf(before, 0));
+});
+
+test('a map with a day: grey pistes under blue runs, and the numbers after the country', () => {
+  const svg = posterSvg({ ...dayArgs(), days: [dayAt(ZERMATT)] }), part = partOf(svg, 0);
+  assert.ok(part.includes('stroke="#C4C3BC"') && part.includes('stroke="#1237B0"'));
+  assert.ok(!part.includes('stroke="#B43521"'), 'no piste colours');
+  assert.match(part, /SWITZERLAND[^<]* · 1 DAY · [\d.]+ KM · /);
+  assert.ok(svg.includes('>Intermediate<') && svg.includes('>Your runs<'), 'the mixed legend');
+  const all = posterSvg({ ...dayArgs(), days: [dayAt(ZERMATT), dayAt(VERBIER, { id: 2 }), dayAt(COURCHEVEL, { id: 3 })] });
+  assert.ok(all.includes('>Pistes<') && !all.includes('>Intermediate<'), 'every map has days');
+});
+
+test('points outside the frame are not in the lines', () => {
+  const [panel] = planPoster([ZERMATT]).panels, { frame } = panel;
+  const last = skiPoints({ lon: ZERMATT.at[0], lat: ZERMATT.at[1] }).at(-1);
+  // driving north, one point every 5 s and about 150 m: out of the frame, then to 30 km past it
+  const drive = [];
+  for (let k = 1; last.lat + k * 0.00135 < frame.n + 0.27; k++) drive.push({ lon: last.lon, lat: last.lat + k * 0.00135, alt: 1600, t: last.t + k * 5 });
+  const justOut = drive.filter(p => p.lat < frame.n + 0.01);   // about 1 km past it: the 300 m trimmed are outside too
+  assert.ok(drive.length > justOut.length + 100);
+  const far = panelLines(panel, [fixture], [dayAt(ZERMATT, { tail: drive })]);
+  assert.equal(far, panelLines(panel, [fixture], [dayAt(ZERMATT, { tail: justOut })]));
+  const runs = far.match(/<g class="runs">([\s\S]*?)<\/g>/)[1];
+  const xy = [...runs.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(m => [+m[1], +m[2]]);
+  assert.ok(xy.length > 20 && xy.every(([x, y]) => x >= 0 && y >= 0 && x <= panel.w && y <= panel.h));
+});
+
+test('the memo draws a map again when a day is added', () => {
+  const args = { ...dayArgs(), memo: new Map() }, one = [dayAt(ZERMATT)];
+  const first = posterSvg({ ...args, days: one });
+  assert.equal(posterSvg({ ...args, days: one }), first);
+  const two = posterSvg({ ...args, days: [...one, dayAt(ZERMATT, { id: 2, lon: ZERMATT.at[0] + 0.01 })] });
+  assert.notEqual(partOf(two, 0), partOf(first, 0));
+  assert.equal(two, posterSvg({ ...args, memo: undefined, days: [...one, dayAt(ZERMATT, { id: 2, lon: ZERMATT.at[0] + 0.01 })] }));
 });
