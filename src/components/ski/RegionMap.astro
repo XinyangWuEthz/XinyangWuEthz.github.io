@@ -1,6 +1,7 @@
 ---
 // One map panel: terrain, tracks, then symbols and labels.
 import type { Panel } from "@data/ski/types";
+import TrackLayer from "./TrackLayer.astro";
 
 // deskWidth: share of the desktop row. maxPanelW: map units across the phone column.
 type Props = { panel: Panel; maxPanelW: number; deskWidth: string; label: string };
@@ -9,7 +10,7 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
 ---
 <figure class="panel" style={`--dw:${deskWidth};--mw:${pct(panel.w, maxPanelW)}`}>
   <picture><source media="(max-width: 767px)" srcset={panel.terrainPhone} /><img src={panel.terrain} alt="" width={panel.w} height={panel.h} loading="lazy" decoding="async" /></picture>
-  <img class="tracks" src={panel.tracks} alt={label} width={panel.w} height={panel.h} loading="lazy" decoding="async" />
+  <TrackLayer map={panel} alt={label} />
   {panel.peaks.map((p, i) => (
     <span class:list={["mark", "peak", { secondary: i > 0 }, `side-${p.side}`]} style={`left:${pct(p.x, panel.w)};top:${pct(p.y, panel.h)}`}>
       <i aria-hidden="true"></i><b>{p.name}</b><small>{p.alt}</small>
@@ -35,12 +36,6 @@ const pct = (v: number, of: number) => `${((v / of) * 100).toFixed(3)}%`;
     display: block;
     width: 100%;
     height: auto;
-  }
-  .tracks {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
   }
   .mark {
     --radius: 6.5px;

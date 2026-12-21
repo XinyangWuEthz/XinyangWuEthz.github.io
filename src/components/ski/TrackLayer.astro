@@ -1,0 +1,31 @@
+---
+import type { MapLayers } from "@data/ski/types";
+
+type Props = {
+  map: MapLayers;
+  alt: string;
+  crop?: { width: string; left: string; top: string };
+};
+const { map, alt, crop } = Astro.props;
+---
+<picture>
+  <source media="(max-width: 767px)" srcset={map.tracksPhone} />
+  <img src={map.tracks} alt={alt} width={map.w} height={map.h}
+    loading={crop ? "eager" : "lazy"} decoding="async" style={crop} />
+</picture>
+
+<style>
+  picture {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    height: auto;
+  }
+</style>

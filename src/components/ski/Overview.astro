@@ -2,6 +2,7 @@
 // Both resort dots and region numerals link to the chapters below.
 import type { Atlas } from "@data/ski/types";
 import MapStats from "./MapStats.astro";
+import TrackLayer from "./TrackLayer.astro";
 
 type Props = { atlas: Atlas };
 const { atlas } = Astro.props;
@@ -27,7 +28,7 @@ const resorts = o.resorts.map(r => {
   <div class="plate">
     <figure>
       <picture><source media="(max-width: 767px)" srcset={o.terrainPhone} /><img src={o.terrain} alt="" width={o.w} height={o.h} loading="lazy" decoding="async" /></picture>
-      <img class="layer" src={o.tracks} alt="Every ski day across the Alps" width={o.w} height={o.h} loading="lazy" decoding="async" />
+      <TrackLayer map={o} alt="Every ski day across the Alps" />
       {o.cities.map((c) => (
         <span class:list={["city", `side-${c.side}`]} style={`left:${pct(c.x, o.w)};top:${pct(c.y, o.h)}`}>
           <i aria-hidden="true"></i><b>{c.name}</b>
@@ -102,11 +103,6 @@ const resorts = o.resorts.map(r => {
     display: block;
     width: 100%;
     height: auto;
-  }
-  .layer {
-    position: absolute;
-    inset: 0;
-    height: 100%;
   }
   .dot {
     --tap-label: 1;

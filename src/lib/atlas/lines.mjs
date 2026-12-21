@@ -15,11 +15,11 @@ export const LIFT_LAYER = { name: 'lifts', stroke: PALETTE.lift, width: '1.25', 
 export const runLayer = (width = 2.8, opacity = 0.3) => ({ name: 'runs', stroke: PALETTE.klein, width, opacity, linejoin: 'round', ink: true });
 
 // layers: { name, paths: string[], stroke, width, opacity, dash?, linejoin?, ink? }[], drawn in order.
-// `name` becomes a CSS class. Paths are sorted so their order says nothing about when they were
-// skied; strokes stay a constant screen width whatever size the image is drawn at. Consecutive
-// inked layers share one ink filter group.
+// Width is in screen pixels or a CSS length. Paths are sorted so their order says
+// nothing about when they were skied. Consecutive inked layers share one filter.
 export function linesSvg({ w, h, layers }) {
-  const rule = l => `.${l.name} path{stroke:${l.stroke};stroke-width:${l.width}px`
+  const width = value => Number.isFinite(Number(value)) ? `${value}px` : value;
+  const rule = l => `.${l.name} path{stroke:${l.stroke};stroke-width:${width(l.width)}`
     + (l.dash ? `;stroke-dasharray:${l.dash}` : '') + `;stroke-opacity:${l.opacity}`
     + (l.linejoin ? `;stroke-linejoin:${l.linejoin}` : '') + '}';
   const group = l => `<g class="${l.name}">${[...l.paths].sort().map(d => `<path d="${d}"/>`).join('')}</g>`;

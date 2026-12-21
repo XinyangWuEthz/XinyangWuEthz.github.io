@@ -7,6 +7,7 @@ import { LABEL_SIDES } from '../config.mjs';
 
 const raw = fs.readFileSync('src/data/ski/atlas.json', 'utf8');
 const atlas = JSON.parse(raw);
+const maps = [...atlas.regions.flatMap(r => r.panels), atlas.overview, atlas.detail];
 const detailRegions = atlas.regions.filter(r => atlas.detail.regions.includes(r.id));
 
 test('regions have stable unique ids and are numbered by days, then descent', () => {
@@ -81,14 +82,29 @@ test('tracks live in per-panel files, not in the page data', () => {
   }
 });
 
-test('track paths are in sorted order, not in the order they were skied', () => {
-  for (const r of atlas.regions) for (const p of r.panels) {
-    const ds = [...fs.readFileSync(`public${p.tracks}`, 'utf8').matchAll(/<path d="([^"]+)"/g)].map(m => m[1]);
-    const runs = ds; // runs and lifts are each sorted inside their own group
-    const groups = fs.readFileSync(`public${p.tracks}`, 'utf8').split(/<g class="(?:runs|lifts)"/).slice(1)
-      .map(g => [...g.matchAll(/<path d="([^"]+)"/g)].map(m => m[1]));
-    assert.ok(runs.length > 0, p.id);
-    for (const g of groups) assert.deepEqual(g, [...g].sort(), p.id);
+test('phone tracks preserve the viewBox and sorted run and lift paths without ink filters', () => {
+  const layers = svg => [...svg.matchAll(/<g class="(runs|lifts)">([\s\S]*?)<\/g>/g)]
+    .map(([, name, group]) => [name, [...group.matchAll(/<path d="([^"]+)"/g)].map(m => m[1])]);
+  for (const m of maps) {
+    assert.match(m.tracksPhone, /\.tracks-m\.svg$/);
+    const desk = fs.readFileSync(`public${m.tracks}`, 'utf8');
+    const phone = fs.readFileSync(`public${m.tracksPhone}`, 'utf8');
+    const viewBox = `viewBox="0 0 ${m.w} ${m.h}"`;
+    assert.ok(desk.includes(viewBox) && phone.includes(viewBox), m.tracks);
+    const groups = layers(desk);
+    assert.deepEqual(groups.map(([name]) => name), ['lifts', 'runs'], m.tracks);
+    for (const [name, paths] of groups) {
+      if (name === 'runs') assert.ok(paths.length > 0, m.tracks);
+      assert.deepEqual(paths, [...paths].sort(), m.tracks);
+    }
+    assert.deepEqual(layers(phone), groups, m.tracksPhone);
+    for (const [file, svg] of [[m.tracks, desk], [m.tracksPhone, phone]]) {
+      assert.doesNotMatch(svg, /\bfilter\b/i, file);
+      assert.match(svg, /vector-effect:\s*non-scaling-stroke/, file);
+      const opacity = Number(svg.match(/\.runs\s+path\s*\{[^}]*stroke-opacity:\s*([\d.]+)/)?.[1]);
+      assert.ok(opacity > 0 && opacity < 1, file);
+    }
+    assert.match(phone, /\.runs path\{[^}]*stroke-width:clamp\(/, m.tracksPhone);
   }
 });
 
@@ -135,7 +151,6 @@ test('detail map of the western Swiss cluster: files, every resort of its region
 });
 
 test('every map has a lighter phone terrain with fewer contours', () => {
-  const maps = [...atlas.regions.flatMap(r => r.panels), atlas.overview, atlas.detail];
   for (const m of maps) {
     const desk = fs.readFileSync(`public${m.terrain}`, 'utf8'), phone = fs.readFileSync(`public${m.terrainPhone}`, 'utf8');
     const len = s => s.match(/<path d="([^"]*)"/)[1].length;

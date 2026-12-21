@@ -151,8 +151,21 @@ test('the Swiss detail map sits between the overview and Region I, every resort 
 });
 
 test('phones get the lighter terrain through <picture>', () => {
-  const sources = html.match(/<source media="\(max-width: 767px\)" srcset="\/ski\/[^"]+-m\.svg"/g) || [];
+  const sources = html.match(/<source media="\(max-width: 767px\)" srcset="\/ski\/[^"]+\.terrain-m\.svg"/g) || [];
   assert.equal(sources.length, atlas.regions.flatMap(r => r.panels).length + 2);
+});
+
+test('all maps and preview thumbnails pair phone tracks with their desktop fallback', () => {
+  const trackPicture = /<picture\b[^>]*>\s*<source\b[^>]*media="\(max-width: 767px\)"[^>]*srcset="([^"]+\.tracks-m\.svg)"[^>]*>\s*<img\b[^>]*\bsrc="([^"]+)"[^>]*>\s*<\/picture>/g;
+  const check = (block, maps) => {
+    const pairs = [...block.matchAll(trackPicture)].map(([, phone, desktop]) => [phone, desktop]);
+    assert.deepEqual(pairs, maps.map(m => [m.tracksPhone, m.tracks]));
+  };
+  const panels = atlas.regions.flatMap(r => r.panels);
+  check(mapSection('index'), panels);
+  check(mapSection('overview'), [atlas.overview]);
+  check(mapSection('detail'), [atlas.detail]);
+  check(html.slice(html.indexOf('<section class="region"')), panels);
 });
 
 test('the colophon links to the poster tool, which stays out of the header nav', () => {

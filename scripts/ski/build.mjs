@@ -60,17 +60,26 @@ fs.mkdirSync(OSM_DIR, { recursive: true });
 const r1 = v => Math.round(v * 10) / 10;
 // One map through renderMap, from tiles on disk.
 const renderFromDisk = opts => renderMap({ ...opts, getTile: diskTiles(TILE_DIR, opts.zoom ?? 12), encodePng: pngDataUrl });
-// The day tracks as line sets: dotted lifts under inked runs (lifts left empty on the small-scale maps).
-const trackSets = (days, { lifts = true, runWidth, runOpacity, minStep }) => [
-  { ...LIFT_LAYER, minStep, lines: lifts ? days.flatMap(a => a.lifts) : [] },
-  { ...runLayer(runWidth, runOpacity), minStep, lines: days.flatMap(a => a.runs) },
+// The ink filter scales with the viewBox and blurs small areas when enlarged.
+// Keep screen strokes crisp and let overlapping runs build up the blue.
+const trackSets = (days, { lifts = true, minStep, runWidth = 1.85, runOpacity = 0.4, phoneWidth = 1.85, phoneOpacity = 0.45 }) => [
+  { ...LIFT_LAYER, minStep, lines: lifts ? days.flatMap(a => a.lifts) : [], phoneStyle: { width: 0.85 } },
+  {
+    ...runLayer(runWidth, runOpacity), ink: false, minStep, lines: days.flatMap(a => a.runs),
+    // In an external SVG, vw follows the image width, including the small ridge previews.
+    phoneStyle: { width: `clamp(1px, .85vw, ${phoneWidth}px)`, opacity: phoneOpacity },
+  },
 ];
-// Writes <name>.terrain.svg, its phone version <name>.terrain-m.svg (wider contour spacing) and <name>.tracks.svg.
+// Desktop and phone use the same map frame and track geometry.
 function writeMap(name, map) {
   fs.writeFileSync(`${OUT_TERRAIN}/${name}.terrain.svg`, map.terrainSvg);
   fs.writeFileSync(`${OUT_TERRAIN}/${name}.terrain-m.svg`, map.terrainPhoneSvg);
   fs.writeFileSync(`${OUT_TERRAIN}/${name}.tracks.svg`, map.linesSvg);
-  return { terrain: `/ski/${name}.terrain.svg`, terrainPhone: `/ski/${name}.terrain-m.svg`, tracks: `/ski/${name}.tracks.svg` };
+  fs.writeFileSync(`${OUT_TERRAIN}/${name}.tracks-m.svg`, map.linesPhoneSvg);
+  return {
+    terrain: `/ski/${name}.terrain.svg`, terrainPhone: `/ski/${name}.terrain-m.svg`,
+    tracks: `/ski/${name}.tracks.svg`, tracksPhone: `/ski/${name}.tracks-m.svg`,
+  };
 }
 const out = [];
 for (const region of REGIONS) {
@@ -169,7 +178,7 @@ await ensureTiles(ovFrame, TILE_DIR, 8);
 const ovMap = await renderFromDisk({
   frame: ovFrame, mPerUnit: OVERVIEW_M_PER_UNIT, refLat: (ovFrame.n + ovFrame.s) / 2, zoom: 8,
   terrain: { step: OVERVIEW_CONTOUR_STEP, phoneStep: PHONE_CONTOUR.overview, exaggerate: 6, shadeOpacity: 0.1, fade: OVERVIEW_FADE },
-  lineSets: trackSets(acts, { lifts: false, runWidth: 2.2, runOpacity: 0.45, minStep: 1 }),
+  lineSets: trackSets(acts, { lifts: false, minStep: 1, runWidth: 2.2, runOpacity: 0.45, phoneWidth: 1.4, phoneOpacity: 0.55 }),
 });
 const { grid: ovGrid, proj: ovProj } = ovMap;
 const ovFiles = writeMap('overview', ovMap);
@@ -212,7 +221,7 @@ await ensureTiles(detFrame, TILE_DIR, DETAIL.zoom);
 const detMap = await renderFromDisk({
   frame: detFrame, mPerUnit: DETAIL.mPerUnit, refLat: detRef, zoom: DETAIL.zoom,
   terrain: { step: DETAIL.contourStep, phoneStep: PHONE_CONTOUR.detail, minStep: 4, exaggerate: 3, shadeOpacity: 0.08, fade: DETAIL.fade },
-  lineSets: trackSets(detActs, { lifts: false, runWidth: 1.6, runOpacity: 0.35, minStep: 1 }),
+  lineSets: trackSets(detActs, { lifts: false, minStep: 1, runWidth: 1.6, runOpacity: 0.35, phoneWidth: 1.15, phoneOpacity: 0.5 }),
 });
 const { grid: detGrid, proj: detProj } = detMap;
 const detFiles = writeMap(DETAIL.id, detMap);

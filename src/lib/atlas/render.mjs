@@ -9,7 +9,8 @@ import { linesSvg } from './lines.mjs';
 
 // getTile(tx, ty) -> terrarium RGBA tile at `zoom`, or null if missing; encodePng({ width, height, rgba }) -> data URL or a Promise of one.
 // lineSets: { name, lines: { lon, lat }[][], minStep, ...layer style (see linesSvg) }[].
-// phone: false skips the phone terrain (terrainPhoneSvg is null) for callers that only draw desktop.
+// A line set can supply phoneStyle overrides to draw the same projected paths at phone scale.
+// phone: false skips both phone layers for callers that only draw desktop.
 // Undefined style values fall through to the defaults of elevationGrid, hillshade and terrainSvg.
 export async function renderMap({ frame, mPerUnit, refLat = frame.n, zoom = 12, getTile, encodePng,
   terrain: { step, phoneStep, minStep = 3, exaggerate, shadeOpacity, fade }, lineSets = [], phone = true }) {
@@ -25,5 +26,8 @@ export async function renderMap({ frame, mPerUnit, refLat = frame.n, zoom = 12, 
     w, h, proj, grid,
     terrainSvg: terrainFor(step), terrainPhoneSvg: phone ? terrainFor(phoneStep, PHONE_LINE) : null,
     linesSvg: linesSvg({ w, h, layers }),
+    linesPhoneSvg: phone && layers.some(l => l.phoneStyle)
+      ? linesSvg({ w, h, layers: layers.map(l => ({ ...l, ...l.phoneStyle })) })
+      : null,
   };
 }

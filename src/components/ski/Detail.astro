@@ -3,6 +3,7 @@
 // Resort dots link to their region; labels that would collide appear only on hover or tap.
 import type { Atlas } from "@data/ski/types";
 import MapStats from "./MapStats.astro";
+import TrackLayer from "./TrackLayer.astro";
 
 type Props = { atlas: Atlas };
 const { atlas } = Astro.props;
@@ -18,7 +19,7 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
   <div class="plate" style={`--ar:${d.w / d.h}`}>
     <figure>
       <picture><source media="(max-width: 767px)" srcset={d.terrainPhone} /><img src={d.terrain} alt="" width={d.w} height={d.h} loading="lazy" decoding="async" /></picture>
-      <img class="layer" src={d.tracks} alt={`Ski days in the ${d.name}`} width={d.w} height={d.h} loading="lazy" decoding="async" />
+      <TrackLayer map={d} alt={`Ski days in the ${d.name}`} />
       {d.resorts.map((r) => (
         <a class:list={["dot", r.side ? `side-${r.side}` : "side-r hover-only", `pside-${r.phoneSide ?? "none"}`]} href={`#r-${r.regionId}`}
           style={`left:${pct(r.x, d.w)};top:${pct(r.y, d.h)}`}><b>{r.name}</b></a>
@@ -94,11 +95,6 @@ const regions = atlas.regions.filter((r) => d.regions.includes(r.id));
     display: block;
     width: 100%;
     height: auto;
-  }
-  .layer {
-    position: absolute;
-    inset: 0;
-    height: 100%;
   }
   .dot {
     position: absolute;

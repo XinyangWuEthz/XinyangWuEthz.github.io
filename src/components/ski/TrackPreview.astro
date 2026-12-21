@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Panel } from "@data/ski/types";
+import TrackLayer from "./TrackLayer.astro";
 
 type Props = { panels: Panel[] };
 const { panels } = Astro.props;
@@ -29,8 +30,8 @@ const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
 <span class="tracks" aria-hidden="true">
   {previews.map(({ panel, box }) => (
     <span class="crop" style={{ "--ar": (box.width / box.height).toFixed(4) }}>
-      <img src={panel.tracks} alt="" width={panel.w} height={panel.h} decoding="async"
-        style={{ width: pct(panel.w / box.width), left: pct(-box.x / box.width), top: pct(-box.y / box.height) }} />
+      <TrackLayer map={panel} alt=""
+        crop={{ width: pct(panel.w / box.width), left: pct(-box.x / box.width), top: pct(-box.y / box.height) }} />
     </span>
   ))}
 </span>
@@ -53,7 +54,6 @@ const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
     width: calc(100cqh * var(--ar));
     aspect-ratio: var(--ar);
   }
-  img { position: absolute; max-width: none; height: auto; }
   @container (max-width: 780px) {
     .tracks { flex-basis: 28%; height: clamp(84px, 13svh, 120px); }
   }

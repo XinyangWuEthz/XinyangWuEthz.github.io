@@ -2,13 +2,17 @@
 /** Where a label sits relative to its symbol: right, left, below (centred, running right, running left). */
 export type Side = "r" | "l" | "b" | "br" | "bl" | "t" | "tr" | "tl";
 
-export type Panel = {
-  id: string;
+export type MapLayers = {
   w: number;
   h: number;
   terrain: string;
   terrainPhone: string;
   tracks: string;
+  tracksPhone: string;
+};
+
+export type Panel = MapLayers & {
+  id: string;
   peaks: { name: string; alt: number; x: number; y: number; side: Side }[];
   resorts: { name: string; x: number; y: number; side: Side }[];
 };
@@ -23,14 +27,9 @@ export type Region = {
   panels: Panel[];
 };
 
-export type Overview = {
-  w: number;
-  h: number;
+export type Overview = MapLayers & {
   mPerUnit: number;
   locatorAspect: number;
-  terrain: string;
-  terrainPhone: string;
-  tracks: string;
   locator: string;
   /** x, y: desktop position; mx, my: phone position. */
   regions: { id: string; numeral: string; x: number; y: number; mx: number; my: number }[];
@@ -49,19 +48,14 @@ export type MapTotals = {
   highest: number;
 };
 
-export type Detail = {
+export type Detail = MapLayers & {
   id: string;
   name: string;
   regions: string[];
   totals: MapTotals;
-  w: number;
-  h: number;
   mPerUnit: number;
   labelPxPerUnit: number;
   phonePxPerUnit: number;
-  terrain: string;
-  terrainPhone: string;
-  tracks: string;
   /** side null: label shown on hover or tap only. */
   resorts: { name: string; regionId: string; x: number; y: number; side: Side | null; phoneSide: Side | null }[];
 };

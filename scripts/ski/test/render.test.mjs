@@ -43,11 +43,22 @@ test('renderMap works with no line sets and a plain string encoder', async () =>
   const map = await renderMap({ frame, getTile, encodePng: () => 'data:image/png;base64,eA==', terrain });
   assert.match(map.terrainSvg, /<path d="M/);
   assert.ok(!map.linesSvg.includes('<path'));
+  assert.equal(map.linesPhoneSvg, null);
 });
 
-test('renderMap with phone: false skips the phone terrain and leaves the rest unchanged', async () => {
-  const args = { frame, getTile, encodePng: () => 'data:image/png;base64,eA==', terrain };
+test('phone styles reuse projected paths and can be skipped along with phone terrain', async () => {
+  const args = {
+    frame, getTile, encodePng: () => 'data:image/png;base64,eA==', terrain,
+    lineSets: [{
+      name: 'runs', lines: [run], minStep: 1, stroke: '#1237B0', width: 2, opacity: 0.4,
+      phoneStyle: { width: 'clamp(1px, .85vw, 1.85px)', opacity: 0.45 },
+    }],
+  };
   const both = await renderMap(args), desktopOnly = await renderMap({ ...args, phone: false });
+  assert.match(both.linesSvg, /stroke-width:2px;stroke-opacity:0\.4/);
+  assert.equal(both.linesPhoneSvg, both.linesSvg.replace('2px;stroke-opacity:0.4', 'clamp(1px, .85vw, 1.85px);stroke-opacity:0.45'));
+  assert.equal(desktopOnly.linesPhoneSvg, null);
+  assert.equal(desktopOnly.linesSvg, both.linesSvg);
   assert.equal(desktopOnly.terrainPhoneSvg, null);
   assert.equal(desktopOnly.terrainSvg, both.terrainSvg);
 });
