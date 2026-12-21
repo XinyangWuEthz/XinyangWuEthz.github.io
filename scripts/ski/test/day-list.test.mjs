@@ -114,6 +114,11 @@ test('days add their resorts after the picks already shown, in order of first da
   assert.deepEqual(merge({ picks: [B, A], manual: new Set(['b']), days: [day('2026-01-03', 'a'), day('2026-01-01', 'c')] }).picks, ['b', 'a', 'c']);
 });
 
+test('a resort picked by hand joins those shown, before the ones the days add', () => {
+  assert.deepEqual(merge({ manual: new Set(['b']) }).picks, ['b']);
+  assert.deepEqual(merge({ picks: [C], manual: new Set(['b']), days: [day('2026-01-01', 'c'), day('2026-01-02', 'a')] }).picks, ['c', 'b', 'a']);
+});
+
 test('a resort goes with its last day, unless it was picked by hand', () => {
   assert.deepEqual(merge({ picks: [A, C], manual: new Set(['c']), days: [] }).picks, ['c']);
 });
