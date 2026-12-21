@@ -24,6 +24,26 @@ const notes = featuredNoteSlugs
   .map((slug) => allNotes.find((note) => note.slug === slug))
   .filter((note): note is (typeof allNotes)[number] => Boolean(note));
 
+const education = [
+  {
+    school: "ETH Zürich",
+    degree: "MSc in Information Technology and Electrical Engineering",
+    years: "2022–2025",
+    location: "Zürich, Switzerland"
+  },
+  {
+    anchor: "undergraduate-honors",
+    school: "Sun Yat-sen University",
+    degree: "BEng in Biomedical Engineering",
+    years: "2018–2022",
+    location: "Shenzhen, China",
+    honors: {
+      gpa: "3.8/4.0",
+      awards: "Multiple university scholarships and undergraduate research awards."
+    }
+  }
+];
+
 const recruiterInfo = {
   focus: "I’m looking for a software engineering role building reliable LLM systems, from the tools an assistant calls to the services that run the model.",
   locations: "Zurich, Munich, London, Dublin, US. Open to relocation."
@@ -76,6 +96,28 @@ const recruiterInfo = {
       </div>
     </Section>
 
+    <Section id="education" eyebrow="Education" class="bg-white sm:py-14">
+      {education.map((item) => (
+        <article
+          id={item.anchor}
+          class="grid scroll-mt-24 gap-x-6 gap-y-1 border-t border-[#dadce0] py-5 last:pb-0 md:grid-cols-[1fr_auto] md:items-baseline"
+        >
+          <h3 class="text-xl font-medium text-[#202124]">{item.school}</h3>
+          <p class="text-sm leading-6 text-[#5f6368] md:row-span-2 md:text-right">
+            <span class="font-medium tabular-nums">{item.years}</span>
+            <span class="md:hidden"> · </span>
+            <span class="md:mt-1 md:block">{item.location}</span>
+          </p>
+          <p class="text-pretty leading-6 text-[#5f6368]">{item.degree}</p>
+          {item.honors && (
+            <p class="mt-1 text-pretty text-sm leading-6 text-[#5f6368] md:col-span-2">
+              <span class="whitespace-nowrap font-medium text-[#3c4043]">GPA {item.honors.gpa}</span> · {item.honors.awards}
+            </p>
+          )}
+        </article>
+      ))}
+    </Section>
+
     <section id="research" aria-labelledby="research-heading" class="section-pad scroll-mt-6 border-b border-line bg-[#fafaf9]">
       <div class="page-shell">
         <div class="mb-8 grid gap-4 md:mb-11 md:grid-cols-2 md:items-center">
@@ -111,16 +153,6 @@ const recruiterInfo = {
               )}
             </article>
           ))}
-        </div>
-        <div id="undergraduate-honors" class="mt-10 grid scroll-mt-24 gap-x-6 gap-y-4 border-t border-[#9da1aa] pt-5 md:grid-cols-3">
-          <div>
-            <h3 class="text-base font-medium text-[#14171e]">Sun Yat-sen University</h3>
-            <p class="mt-1 text-sm leading-6 text-[#505561]">BEng in Biomedical Engineering</p>
-          </div>
-          <div class="md:col-span-2">
-            <h4 class="text-base font-medium text-[#14171e]">Honors &amp; Awards</h4>
-            <p class="mt-1 text-pretty text-[15.5px] leading-6 text-[#505561]">Multiple university scholarships and undergraduate research awards.</p>
-          </div>
         </div>
       </div>
     </section>
