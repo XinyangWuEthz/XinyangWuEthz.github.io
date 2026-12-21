@@ -236,3 +236,36 @@ test('posterFonts reads the three embedded font files', () => {
   const f = posterFonts();
   for (const k of ['plex', 'plexExt', 'fondamento']) assert.ok(Buffer.from(f[k], 'base64').subarray(0, 4).toString() === 'wOF2', k);
 });
+
+// ---- your own days -----------------------------------------------------------------------------------------
+const NUMBERS = '4 DAYS · 86 KM · 14\u2009200 M';
+const oneCell = (w, extra) => composePoster({
+  layout: { ...layoutPoster({ panels: [panels[0]] }), cells: [{ index: 0, x: 60, y: 300, w, h: 200, map: { x: 60, y: 340, w, h: 160 } }] },
+  title, stats, panels: [{ ...panels[0], ...extra }], fonts,
+});
+const captionOf = svg => svg.match(/<text [^>]*letter-spacing="[^"]*"[^>]*fill="#6e6f6b">([^<]*)</)?.[1];
+
+test('the numbers follow the country in the caption', () =>
+  assert.equal(captionOf(oneCell(400, { numbers: NUMBERS })), `SWITZERLAND · ${NUMBERS}`));
+
+test('in a narrow cell the country gives way, the numbers stay whole', () => {
+  assert.equal(captionOf(oneCell(200, { country: 'United States of America', numbers: NUMBERS })), NUMBERS);
+  const tiny = oneCell(130, { country: 'United States of America', numbers: NUMBERS });
+  assert.equal(captionOf(tiny), NUMBERS);
+  const [, x, size] = tiny.match(/<text x="([\d.]+)" y="[\d.]+" font-size="([\d.]+)" letter-spacing="[^"]*" fill="#6e6f6b">4 DAYS/);
+  assert.ok(+x + NUMBERS.length * +size * 0.68 <= 60 + 130 + 0.5, 'inside the cell');
+});
+
+test('the legend names your runs and lifts: beside the piste colours, or with one grey for all pistes', () => {
+  const layout = layoutPoster({ panels, band: { count: 3 } });
+  const entries = legend => {
+    const svg = composePoster({ layout, title, stats, band, panels, fonts, legend });
+    return [...svg.matchAll(/<text x="([\d.]+)" y="[\d.]+" font-size="10.5" fill="#6e6f6b">([^<]*)</g)].map(m => ({ x: +m[1], label: m[2] }));
+  };
+  const labels = l => entries(l).map(e => e.label);
+  assert.deepEqual(labels(undefined), LEGEND);
+  assert.deepEqual(labels('mixed'), [...LEGEND, 'Your runs', 'Your lifts']);
+  assert.deepEqual(labels('tracks'), ['Pistes', 'Lift', 'Your runs', 'Your lifts']);
+  const last = entries('mixed').at(-1);
+  assert.ok(last.x + last.label.length * 10.5 * 0.56 <= layout.legend.x + layout.legend.w, 'inside the legend box');
+});
