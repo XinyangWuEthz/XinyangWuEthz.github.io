@@ -12,6 +12,10 @@
 // or retried pick never overwrites newer data. The preview recomposes (debounced) whenever picks, title
 // or data change. A failure affects only its panel: the poster composes without it.
 //
+// The visitor's own days (dayList.mjs) are read from dropped GPX and FIT files, here in the browser only: no request
+// carries a track point, piste and terrain requests use the resorts' boxes. The picks follow from the resorts picked
+// by hand, the chips removed and the days (mergePicks); each panel draws the days skied at its resorts.
+//
 // Every request ends: tiles abort after 30 s (tiles.mjs), Overpass attempts after 30 s each (overpass.mjs), a
 // worker job with no answer after 90 s (the worker is restarted). Removing a pick aborts its Overpass request,
 // so the queue moves on; the aborted result is dropped, not shown. Overpass answers are cached for 30 days.
@@ -35,7 +39,10 @@ import { layoutPoster, layoutMaps } from '../layout.mjs';
 import { composePoster, composeMaps } from '../compose.mjs';
 import { PANEL_FADE, PHONE_CONTOUR } from '../style.mjs';
 import { chooseSummit, boxZoom, seedFor } from '../ridge.mjs';
+import { autoPicks } from '../match.mjs';
 import { cached } from './cache.mjs';
+import { droppedFiles } from './files.mjs';
+import { dayList } from './dayList.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
@@ -52,6 +59,7 @@ export const RIDGE_FAILED = 'Mountain view unavailable, try again';
 export const NO_RESULTS = 'No resorts found';
 export const LOADING_NOTE = 'Some maps were still loading, so they are missing from this file.';
 export const FAILED_NOTE = 'Some maps could not be drawn, so they are missing from this file.';
+export const INDEX_FAILED = 'The resort list could not be loaded. Reload the page to try again.';
 export const SHARP_NOTE = 'Some mountains are at screen resolution.';
 export const WORKER_TIMEOUT_MS = 90_000;           // a worker job with no answer fails after this
 const PISTE_MAX_AGE_MS = 30 * 864e5;                // Overpass answers are refetched after 30 days
@@ -64,6 +72,18 @@ export function addPick(picks, entry) {
   if (picks.some(p => p.id === entry.id)) return { picks };
   if (picks.length >= MAX_PICKS) return { picks, note: LIMIT_NOTE };
   return { picks: [...picks, entry] };
+}
+
+/** The picks once the visitor's days are counted: those shown that are still wanted, in their order, then the resorts the
+ *  days add. manual / dismissed: Set<id> of resorts picked by hand and of chips removed; days: { date, resorts }[]; byId:
+ *  Map<id, resort>. → { picks, left (resorts there was no place for), dismissed (only those that still have days, so a
+ *  resort removed before any day was dropped there can still come with one) }. */
+export function mergePicks({ picks, manual, dismissed, days, byId }) {
+  const skied = new Set(days.flatMap(d => d.resorts)), kept = new Set([...dismissed].filter(id => skied.has(id)));
+  const { add, left } = autoPicks({ days, manualIds: [...manual], dismissedIds: [...kept], max: MAX_PICKS });
+  const wanted = new Set([...manual, ...add]), shown = picks.filter(p => wanted.has(p.id)), have = new Set(shown.map(p => p.id));
+  const entries = ids => ids.map(id => byId.get(id)).filter(Boolean);
+  return { picks: [...shown, ...entries(add.filter(id => !have.has(id)))], left: entries(left), dismissed: kept };
 }
 
 export const defaultTitle = picks => picks.map(p => p.name).join(' · ');
@@ -632,6 +652,7 @@ export function start(doc = document) {
     title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
+    days: $('days-list'), daysNote: $('days-note'), daysDrop: $('days-drop'), daysInput: $('days-input'), daysClear: $('days-clear'),
     sizes: doc.querySelectorAll('[data-size]'), orientation: $('orientation'), pdf: $('format-pdf'), paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
   };
   const checked = name => doc.querySelector(`input[name="${name}"]:checked`)?.value;
@@ -657,6 +678,8 @@ export function start(doc = document) {
     pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data?, abort? }
     terrain: new Map(),   // panel key → { status, svg? }
     ridges: null,         // ridge key → { status, print? } (ridgeWork's jobs)
+    byId: new Map(),      // the index by resort id
+    manual: new Set(), dismissed: new Set(), left: [],   // picked by hand, chips removed, no place on the poster (mergePicks)
   };
   const memo = new Map();
 
@@ -780,7 +803,7 @@ export function start(doc = document) {
 
   const okMap = (m, pick) => new Map([...m].filter(([, v]) => v.status === 'ok').map(([k, v]) => [k, pick(v)]));
   const data = () => ({
-    plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo,
+    plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo, days: days.days(),
   });
   const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(state.picks));
 
@@ -927,9 +950,11 @@ export function start(doc = document) {
       x.textContent = '×';
       x.setAttribute('aria-label', `Remove ${entry.name}`);
       x.addEventListener('click', () => {
-        state.picks = state.picks.filter(p => p.id !== entry.id);
+        // its days stay in the list; the resort stays away until it is searched for
+        state.manual.delete(entry.id);
+        state.dismissed.add(entry.id);
         ui.note.textContent = '';
-        picksChanged();
+        syncPicks();
         // keyboard and mouse users carry on searching; on touch screens focusing would pop the keyboard up
         if (!matchMedia('(pointer: coarse)').matches) { quiet = true; ui.search.focus(); quiet = false; }
       });
@@ -965,15 +990,118 @@ export function start(doc = document) {
     ui.download.disabled = !state.picks.length || state.busy;
   }
 
+  // Picks made by hand come before those the days add: a tenth resort is refused only when nine were picked by hand.
   function pick(entry) {
-    const { picks, note } = addPick(state.picks, entry);
+    const byHand = state.picks.filter(p => state.manual.has(p.id)), { picks, note } = addPick(byHand, entry);
     ui.note.textContent = note ?? '';
-    if (picks === state.picks) return;
-    state.picks = picks;
+    if (picks === byHand) return;
+    state.manual.add(entry.id);
+    state.dismissed.delete(entry.id);
+    if (!isPicked(entry.id)) state.picks = [...state.picks, entry];
     ui.search.value = '';
     closeResults();
-    picksChanged();
+    syncPicks();
   }
+
+  // ---- your days: the files, their rows, and the resorts they add ----
+  let indexReady, indexFailed;
+  const index = new Promise((resolve, reject) => { indexReady = resolve; indexFailed = reject; });
+  index.catch(() => {});   // reported where the index is fetched
+  const days = dayList({
+    resorts: () => index,
+    // resorts are added once every file is read: a season of files then plans the poster once
+    onChange: () => (days.busy() ? renderDays() : syncPicks()),
+  });
+
+  // The picks from the manual ones and the days; the poster is planned again only when they changed.
+  function syncPicks() {
+    const before = state.picks.map(p => p.id).join();
+    Object.assign(state, mergePicks({ ...state, days: days.days() }));
+    renderDays();
+    if (state.picks.map(p => p.id).join() !== before) picksChanged(); else schedulePreview();
+  }
+
+  let filesAdded = false;
+  const addFiles = files => { filesAdded = true; days.add(files); };
+
+  const dayRows = new Map();   // row id → its li, made once, so a select or button keeps focus while files are read
+  const longDate = date => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const resortName = id => state.byId.get(id)?.name ?? '';
+
+  function dayRow(row) {
+    const li = doc.createElement('li'), what = doc.createElement('span'), x = doc.createElement('button');
+    const place = row.resortIds.map(resortName).join(' · '), label = row.reason ? row.file : `${longDate(row.date)}, ${place}`;
+    what.className = 'what';
+    if (row.reason) {
+      li.className = 'out';
+      what.textContent = `${row.file}: ${row.reason}`;
+      li.append(what);
+    } else if (row.options.length > 1) {
+      const date = doc.createElement('span'), select = doc.createElement('select');
+      date.className = 'date';
+      date.textContent = `${longDate(row.date)} ·`;
+      select.setAttribute('aria-label', `Resort on ${longDate(row.date)}`);
+      select.append(...row.options.map(id => new Option(resortName(id), id, false, id === row.resortIds[0])));
+      // choosing a resort asks for it, even if its chip was removed before
+      select.addEventListener('change', () => { state.dismissed.delete(select.value); days.setResort(row.id, select.value); });
+      li.append(date, select);
+    } else {
+      what.textContent = `${longDate(row.date)} · ${place}`;
+      li.append(what);
+    }
+    li.title = row.file;
+    x.type = 'button';
+    x.textContent = '×';
+    x.setAttribute('aria-label', `Remove ${label}`);
+    x.addEventListener('click', () => {
+      const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector('button') ?? ui.daysInput;
+      days.remove(row.id);
+      next.focus();
+    });
+    li.append(x);
+    return li;
+  }
+
+  function renderDays() {
+    const rows = days.rows(), ids = new Set(rows.map(r => r.id)), busy = days.busy(), ignored = days.ignored();
+    for (const [id, li] of dayRows) if (!ids.has(id)) { li.remove(); dayRows.delete(id); }
+    for (const row of rows) if (!dayRows.has(row.id)) {
+      dayRows.set(row.id, dayRow(row));
+      ui.days.append(dayRows.get(row.id));
+    }
+    ui.daysClear.hidden = !rows.length && !ignored && !busy;
+    const notes = [];
+    if (state.indexFailed && filesAdded) notes.push(INDEX_FAILED);
+    if (busy) notes.push(`Reading ${Math.min(busy.done + 1, busy.total)} of ${busy.total}…`);
+    if (ignored) notes.push(`${ignored} other ${ignored === 1 ? 'file' : 'files'} ignored.`);
+    if (state.left.length) notes.push(`Not on the poster (up to nine resorts): ${state.left.map(r => r.name).join(', ')}.`);
+    const note = notes.join(' ');
+    if (ui.daysNote.textContent !== note) ui.daysNote.textContent = note;
+  }
+
+  ui.daysInput.addEventListener('change', () => {
+    const files = [...ui.daysInput.files];
+    ui.daysInput.value = '';   // choosing the same file again counts
+    addFiles(files);
+  });
+  ui.daysClear.addEventListener('click', () => { days.clear(); ui.daysInput.focus(); });
+
+  // A drop beside the area must not make the browser open the file and leave the page, so all of it takes files.
+  const carriesFiles = e => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  const over = on => ui.daysDrop.classList.toggle('over', on);
+  window.addEventListener('dragover', e => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    over(true);
+  });
+  window.addEventListener('dragleave', e => { if (!e.relatedTarget) over(false); });
+  window.addEventListener('drop', async e => {
+    over(false);
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    addFiles(await droppedFiles(e.dataTransfer));
+  });
 
   // ---- search: a combobox with a keyboard-navigable list ----
   // An empty box suggests the largest resorts on focus, click, an arrow key or when it is cleared; nothing is active
@@ -1135,12 +1263,17 @@ export function start(doc = document) {
     .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
     .then(json => {
       state.index = json.resorts;
+      state.byId = new Map(json.resorts.map(r => [r.id, r]));
+      indexReady(state.index);
       ui.search.disabled = false;
       ui.search.placeholder = 'Zermatt, Niseko, Les Trois Vallées…';
     })
     .catch(e => {
       console.error('ski poster: resort index', e);
       ui.search.placeholder = 'Resort list unavailable';
-      ui.note.textContent = 'The resort list could not be loaded. Reload the page to try again.';
+      ui.note.textContent = INDEX_FAILED;
+      state.indexFailed = true;
+      indexFailed(e);
+      renderDays();
     });
 }

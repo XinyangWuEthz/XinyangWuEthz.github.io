@@ -1,0 +1,151 @@
+---
+// The visitor's own days: a drop area with a file picker, and the list of what was read. Static shell only:
+// src/lib/atlas/browser/app.mjs reads the files (a drop anywhere on the page counts) and fills the list.
+---
+<section class="days" aria-label="Your days">
+  <p class="field-label">Your days</p>
+  <div id="days-drop" class="drop">
+    <p>
+      Drop GPX or FIT files here, or
+      <input id="days-input" type="file" multiple accept=".gpx,.fit,.gz" /><label for="days-input">choose files</label>
+    </p>
+    <p class="small">Export them from your watch or Strava. Folders work too.</p>
+  </div>
+  <p id="days-note" class="small" aria-live="polite"></p>
+  <ul id="days-list" aria-label="Files read"></ul>
+  <button id="days-clear" type="button" hidden>Clear all</button>
+</section>
+
+<style>
+  .days {
+    margin-bottom: 32px;
+  }
+  .field-label {
+    margin: 0;
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #6e6f6b;
+  }
+  .drop {
+    position: relative;
+    margin-top: 10px;
+    padding: 14px 16px;
+    border: 1px dashed #d0d0ca;
+  }
+  .drop:global(.over) {
+    border-color: #1237b0;
+    background: #f0eee8;
+  }
+  .drop p {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  /* kept in the tab order; the label beside it is the button people see */
+  .drop input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+  .drop label {
+    color: #1237b0;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .drop input:focus-visible + label {
+    outline: 2px solid #1237b0;
+    outline-offset: 2px;
+  }
+  .small,
+  .drop p.small {
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #6e6f6b;
+  }
+  #days-note:not(:empty) {
+    margin-top: 8px;
+  }
+  #days-list {
+    max-height: 264px;
+    overflow-y: auto;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+  }
+  #days-list :global(li) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    border-bottom: 1px solid #ebe9e3;
+  }
+  #days-list :global(li.out) {
+    color: #6e6f6b;
+  }
+  #days-list :global(.what) {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #days-list :global(.date) {
+    flex: none;
+    white-space: nowrap;
+  }
+  #days-list :global(select) {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-overflow: ellipsis;
+  }
+  #days-list :global(select:focus-visible) {
+    outline: 2px solid #1237b0;
+  }
+  #days-list :global(button) {
+    flex: none;
+    min-width: 32px;
+    min-height: 32px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    color: #6e6f6b;
+    cursor: pointer;
+  }
+  #days-list :global(button:hover),
+  #days-list :global(button:focus-visible) {
+    color: #b43521;
+  }
+  #days-clear {
+    min-height: 32px;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    color: #1237b0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  #days-clear[hidden] {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    #days-list :global(select) {
+      font-size: 16px;
+    }
+  }
+</style>

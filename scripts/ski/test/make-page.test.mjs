@@ -62,7 +62,7 @@ test('for SVG it says how to keep the fonts in an editor', () => {
 });
 
 test('it states what the map servers see', () =>
-  assert.ok(text.includes('Your choices stay in this browser. The map data servers see which areas are drawn.')));
+  assert.ok(text.includes('Your choices and files stay in this browser. The map data servers see which areas are drawn.')));
 
 test('it credits OpenStreetMap, OpenSkiMap and the terrain sources', () => assert.ok(text.includes(ATTRIBUTION)));
 
@@ -122,4 +122,32 @@ test('each format has a place for its size, empty until a resort is picked', () 
     assert.ok(labels[i].includes(`value="${f}"`), f);
     assert.match(labels[i], new RegExp(`<span class="size" data-size="${f}"[^>]*></span>`));
   }
+});
+
+test('your days: a drop area with a file picker, the list, Clear all and a note that is read out', () => {
+  assert.match(html, /<[a-z]+[^>]*id="days-drop"/);
+  const input = html.match(/<input[^>]*id="days-input"[^>]*>/)?.[0] ?? '';
+  assert.match(input, /type="file"/);
+  assert.match(input, /\smultiple/);
+  assert.match(input, /accept="\.gpx,\.fit,\.gz"/);
+  assert.match(html, /<label[^>]*for="days-input"[^>]*>choose files<\/label>/);
+  assert.match(html, /<ul[^>]*id="days-list"/);
+  assert.match(html.match(/<button[^>]*id="days-clear"[^>]*>/)?.[0] ?? '', /\shidden/);
+  assert.match(html.match(/<p[^>]*id="days-note"[^>]*>/)?.[0] ?? '', /aria-live="polite"/);
+  for (const t of ['Your days', 'Drop GPX or FIT files here, or', 'Export them from your watch or Strava. Folders work too.']) assert.ok(text.includes(t), t);
+});
+
+test('the FIT library is in a chunk of its own, not loaded with the page', () => {
+  const dir = 'dist/_astro', isFit = f => read(`${dir}/${f}`).includes('developer_data_id');
+  const chunks = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.js')) : [];
+  assert.ok(chunks.some(isFit), 'the library is built');
+  // the page's scripts and everything they import statically
+  const first = [...html.matchAll(/(?:src|href)="\/_astro\/([^"]+\.js)"/g)].map(m => m[1]), seen = new Set();
+  assert.ok(first.length, 'the page has a script');
+  for (const f of first) {
+    if (seen.has(f)) continue;
+    seen.add(f);
+    for (const m of read(`${dir}/${f}`).matchAll(/(?:from|import)\s*"\.\/([^"]+\.js)"/g)) first.push(m[1]);
+  }
+  assert.deepEqual([...seen].filter(isFit), []);
 });

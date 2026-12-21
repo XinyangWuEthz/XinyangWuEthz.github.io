@@ -4,6 +4,7 @@
 import BaseLayout from "@layouts/BaseLayout.astro";
 import SkiDefs from "@components/ski/SkiDefs.astro";
 import Picker from "@components/ski/make/Picker.astro";
+import Days from "@components/ski/make/Days.astro";
 import Downloads from "@components/ski/make/Downloads.astro";
 import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
 ---
@@ -23,9 +24,11 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     </header>
 
     <div class="controls">
-      <Picker />
+      <Picker>
+        <Days />
+      </Picker>
       <Downloads />
-      <p class="privacy">Your choices stay in this browser. The map data servers see which areas are drawn.</p>
+      <p class="privacy">Your choices and files stay in this browser. The map data servers see which areas are drawn.</p>
     </div>
 
     <figure class="stage">
