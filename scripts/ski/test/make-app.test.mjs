@@ -8,6 +8,7 @@ import {
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
   ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec, bandPrints, csvChoices, renamed,
 } from '../../../src/lib/atlas/browser/app.mjs';
+import { splitHeight } from '../../../src/lib/atlas/compose.mjs';
 import { pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
 import { ridgeTiles } from '../../../src/lib/atlas/browser/ridgeJob.mjs';
@@ -1093,22 +1094,109 @@ test('the resort menu of a CSV offers the resorts on the poster and says what is
   assert.deepEqual(csvChoices(set, [ZERMATT]), { options: [ZERMATT.id, VERBIER.id], chosen: VERBIER.id, needs: '' }, 'kept when its chip is removed');
 });
 
-// ---- names written by the visitor --------------------------------------------------------------------------------
+// ---- words written by the visitor --------------------------------------------------------------------------------
+const nameKey = r => `name:${r.id}`;
 test('renamed resorts: the names written, else their own; the picks themselves are not changed', () => {
-  const names = new Map([[ZERMATT.id, '  Our first week '], [VERBIER.id, '   ']]), out = renamed(ALPS, names);
+  const texts = new Map([[nameKey(ZERMATT), '  Our first week '], [nameKey(VERBIER), '   ']]), out = renamed(ALPS, texts);
   assert.deepEqual(out.map(p => p.name), ['Our first week', VERBIER.name, TROIS.name, COURCHEVEL.name]);
   assert.equal(ZERMATT.name, byId(ZERMATT.id).name);
   assert.deepEqual(out.map(p => p.id), ALPS.map(p => p.id));
-  assert.equal(defaultTitle(renamed([ZERMATT, NISEKO], names)), `Our first week · ${NISEKO.name}`);
+  assert.equal(defaultTitle(renamed([ZERMATT, NISEKO], texts)), `Our first week · ${NISEKO.name}`);
 });
 
 test('a new name is on the caption and the map label, also when the map is remembered; the maps stay the same', () => {
   const args = { ...dayArgs(), memo: new Map() }, before = posterSvg(args);
-  const plan = planPoster(renamed(ALPS, new Map([[ZERMATT.id, 'Hut <week>']])));
+  const plan = planPoster(renamed(ALPS, new Map([[nameKey(ZERMATT), 'Hut <week>']])));
   const after = posterSvg({ ...args, plan });
   assert.equal((partOf(after, 0).match(/>Hut &lt;week&gt;</g) ?? []).length, 3, 'caption, dot label and its halo, escaped');
   assert.ok(!after.includes(ZERMATT.name));
   assert.equal(partOf(after, 1), partOf(before, 1));
   assert.deepEqual(plan.panels.map(p => p.key), args.plan.panels.map(p => p.key), 'nothing is loaded again');
   assert.deepEqual(plan.stats, args.plan.stats);
+});
+
+// a poster with every kind of text: prints for the summits, peaks on the maps, a day for the numbers and the legend
+const wordsArgs = () => {
+  const args = dayArgs(), f = args.plan.panels[0].frame;
+  const peak = { name: 'Testhorn', alt: 3500, lon: f.w + 0.3 * (f.e - f.w), lat: f.s + 0.7 * (f.n - f.s) };
+  args.pistes.set(ZERMATT.id, { ...fixture, peaks: [peak] });
+  return {
+    ...args, title: 'My title', days: [dayAt(ZERMATT)], memo: new Map(),
+    ridges: new Map(args.plan.panels.map(p => [ridgeKey(p), { png: 'data:,i', paper: 'data:,p', name: 'Matterhorn', alt: 4478, peakX: 0.5 }])),
+  };
+};
+const unescape = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+/** key → value of every text the preview lets the visitor change. */
+const wordsOf = svg => new Map([...svg.matchAll(/ data-text="([^"]*)" data-value="([^"]*)"/g)].map(m => [unescape(m[1]), unescape(m[2])]));
+
+test('every text but the data credit can be changed on the preview; a download has no trace of it', () => {
+  const args = wordsArgs(), svg = previewSvg(args);
+  const fixed = [...svg.matchAll(/<text([^>]*)>([\s\S]*?)<\/text>/g)].filter(([, a]) => !a.includes('data-text=') && !a.includes('stroke='));
+  assert.equal(fixed.length, 1, fixed.map(m => m[2]).join(' | '));
+  assert.match(fixed[0][2], /OpenStreetMap contributors \(ODbL\)/);
+  const words = wordsOf(svg), p = args.plan.panels[0];
+  assert.equal(words.get('title'), 'My title');
+  assert.match(words.get('stats'), /^3 resorts · /);
+  assert.equal(words.get(nameKey(ZERMATT)), ZERMATT.name);
+  assert.equal(words.get(`name:${args.plan.panels[2].key}`), 'Les Trois Vallées · Courchevel', 'a shared map has a caption of its own');
+  assert.match(words.get(`sub:${p.key}`), /1 DAY · /);
+  assert.equal(words.get(`numeral:${p.key}`), 'I');
+  assert.equal(words.get(`dot:${ZERMATT.id}`), 'Zermatt - Breuil-Cervinia');
+  assert.equal(words.get(`summit:${p.key}`), 'Matterhorn 4\u2009478');
+  assert.match(words.get(`scale:${p.key}`), /^\d+ k?m$/);
+  assert.equal(words.get('legend:Your runs'), 'Your runs');
+  assert.equal([...words].find(([k]) => k.startsWith('peak:'))?.[1], 'Testhorn 3500');
+  assert.doesNotMatch(posterSvg(args), /data-(text|value)/);
+});
+
+test('each text written is drawn in place of the poster\'s own, escaped, in the preview and the download', () => {
+  const args = wordsArgs(), keys = [...wordsOf(previewSvg(args)).keys()].filter(k => k !== 'title' && !/^name:(?!panel)/.test(k));
+  const texts = new Map(keys.map((k, i) => [k, `W${i}<`]));
+  const plan = planPoster(ALPS, texts), again = { ...args, plan, texts };
+  const words = wordsOf(previewSvg(again)), file = posterSvg(again);
+  for (const [k, v] of texts) {
+    assert.equal(words.get(k), v, k);
+    assert.ok(file.includes(`>${v.replace('<', '&lt;')}<`), k);
+  }
+  assert.equal(posterSvg({ ...args, texts: new Map(keys.map(k => [k, '  '])) }), posterSvg(args), 'emptied texts return');
+});
+
+test('one text changes alone: a map label leaves the caption, a numeral changes under the mountain and by the map', () => {
+  const args = wordsArgs(), p = args.plan.panels[0], texts = new Map([[`dot:${ZERMATT.id}`, 'Hut'], [`numeral:${p.key}`, 'A']]);
+  const plan = planPoster(ALPS, texts), words = wordsOf(previewSvg({ ...args, plan, texts }));
+  assert.equal(words.get(nameKey(ZERMATT)), ZERMATT.name);
+  assert.equal(words.get(`dot:${ZERMATT.id}`), 'Hut');
+  assert.equal(plan.panels[0].numeral, 'A');
+  assert.equal((posterSvg({ ...args, plan, texts }).match(/>A<\/text>/g) ?? []).length, 3, 'caption, band and its halo');
+  const nameX = svg => +svg.match(/<text x="([\d.]+)"[^>]*data-text="name:/)[1];
+  assert.ok(nameX(previewSvg({ ...args, plan, texts })) > nameX(previewSvg(args)) + 4, 'the name makes room for a letter wider than I');
+});
+
+test('a mountain\'s trailing digits stay its height; digits inside a name do not', () => {
+  assert.deepEqual(splitHeight('Matterhorn 4478'), { name: 'Matterhorn', alt: '4478' });
+  assert.deepEqual(splitHeight('Dent Blanche 4\u2009357 m'), { name: 'Dent Blanche', alt: '4\u2009357 m' });
+  assert.deepEqual(splitHeight('K2 8611'), { name: 'K2', alt: '8611' });
+  assert.deepEqual(splitHeight('K2'), { name: 'K2', alt: '' });
+  assert.deepEqual(splitHeight('4478'), { name: '', alt: '4478' });
+});
+
+test('a label the visitor wrote is drawn even where it finds no free place, so it can be changed back', () => {
+  const args = wordsArgs(), key = `dot:${ZERMATT.id}`, long = 'A very long label that has no room on this map at all, not even close to it';
+  const words = wordsOf(previewSvg({ ...args, texts: new Map([[key, long]]) }));
+  assert.equal(words.get(key), long);
+});
+
+test('texts in Chinese are measured one em wide, so they shrink to fit', () => {
+  const args = wordsArgs(), size = title => +previewSvg({ ...args, title }).match(/<text[^>]*font-size="([\d.]+)"[^>]*data-text="title"/)[1];
+  assert.equal(size('滑雪之旅'), 46);
+  const n = 26, s = size('雪'.repeat(n));
+  assert.ok(s < 46 && s * n <= 881, `${s}`);
+});
+
+test('a title that fits when shrunk is never cut, whatever its length', () => {
+  const args = wordsArgs();
+  for (let n = 39; n <= 73; n++) {
+    const title = 'x'.repeat(n);
+    assert.ok(previewSvg({ ...args, title }).includes(`>${title}<`), `${n} letters`);
+  }
 });
