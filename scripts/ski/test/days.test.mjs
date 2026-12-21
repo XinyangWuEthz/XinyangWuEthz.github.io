@@ -42,6 +42,31 @@ test('two dates in one GPX give two days', () => {
   assert.deepEqual(days.map(d => [d.date, d.points.length]), [['2026-01-12', a.length], ['2026-01-13', b.length]]);
 });
 
+const joined = (a, b) => a.replace('</gpx>', '') + b.slice(b.indexOf('<trk>'));
+
+test('each track of a GPX is judged by its own type', () => {
+  const later = skiPoints({ t0: utc(2026, 0, 13, 9) });
+  for (const text of [joined(gpx(hike, 'hiking'), gpx(later, 'alpine_ski')), joined(gpx(later, 'alpine_ski'), gpx(hike, 'hiking'))]) {
+    const day = one(daysFromGpx(text));
+    assert.deepEqual([day.date, day.points.length], ['2026-01-13', later.length]);
+  }
+  // skiing by its shape but named a ride: left out although another track is a ski day
+  assert.equal(one(daysFromGpx(joined(gpx(skiPoints(), 'cycling'), gpx(later, 'snowboard')))).date, '2026-01-13');
+  notSki(daysFromGpx(joined(gpx(hike, 'hiking'), gpx(skiPoints(), 'running'))));
+});
+
+test('the type of a link or an extension is not the type of the track', () => {
+  const extra = '<link href="https://example.com/"><type>text/html</type></link><extensions><x:type>watch</x:type></extensions>';
+  one(daysFromGpx(gpx(skiPoints(), 'alpine_ski').replace('<name>Day</name>', `<name>Day</name>${extra}`)));
+  one(daysFromGpx(gpx(skiPoints()).replace('<name>Day</name>', `<name>Day</name>${extra}`)));
+  notSki(daysFromGpx(gpx(skiPoints(), 'running').replace('<name>Day</name>', `<name>Day</name>${extra}`)));
+});
+
+test('a GPX cut off in the middle is read as far as it goes', () => {
+  const text = gpx(skiPoints({ laps: 4 }), 'alpine_ski');
+  assert.ok(one(daysFromGpx(text.slice(0, text.length * 0.7))).points.length > 300);
+});
+
 test('local dates follow the longitude', () => {
   assert.equal(localDate(utc(2026, 0, 11, 23, 30), 140.7), '2026-01-12');
   assert.equal(localDate(utc(2026, 0, 12, 2), -106.4), '2026-01-11');

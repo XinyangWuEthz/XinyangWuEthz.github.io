@@ -70,7 +70,9 @@ export function daysFromFit(data) {
 // Regular expressions, not DOMParser: the library runs in Node too. A tag may carry a namespace prefix.
 const NS = '(?:[\\w.-]+:)?';
 const TRKPT = new RegExp(`<${NS}trkpt\\b([^>]*?)(?:/>|>([\\s\\S]*?)</${NS}trkpt\\s*>)`, 'g');
-const TRK = new RegExp(`<${NS}trk\\b`);
+const TRK = new RegExp(`(?=<${NS}trk\\b)`);
+// parts of a track that may hold a <type> of their own
+const INNER = new RegExp(`<(${NS}(?:link|extensions|trkseg))\\b[^>]*?(?:/>|>[\\s\\S]*?</\\1\\s*>)`, 'g');
 const tag = name => new RegExp(`<${NS}${name}\\b[^>]*>\\s*([^<]*?)\\s*<`);
 const ELE = tag('ele'), TIME = tag('time'), TYPE = tag('type');
 const attr = name => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`);
@@ -79,16 +81,23 @@ const number = s => (s?.trim() ? Number(s) : NaN);
 // GPX times are UTC; one written without a zone would be read as the visitor's own.
 const seconds = s => (s ? Math.round(Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(s) ? s : `${s}Z`) / 1000) : NaN);
 
-/** GPX text → a day per local date. A ski day if its <type>, when it names a sport, is skiing or snowboarding, and
- *  the track holds a lift and a run. */
+const trackPoints = track => usable([...track.matchAll(TRKPT)].map(([, attrs, body = '']) => ({
+  lon: number(LON.exec(attrs)?.[1]), lat: number(LAT.exec(attrs)?.[1]),
+  alt: number(ELE.exec(body)?.[1]), t: seconds(TIME.exec(body)?.[1]),
+})));
+
+/** False when the track's own <type> names another sport. */
+function maySki(track) {
+  const type = TYPE.exec(track.replace(INNER, ''))?.[1] ?? '';   // Strava once wrote numbers here
+  return !type || Number.isFinite(Number(type)) || /ski|snowboard/i.test(type);
+}
+
+/** GPX text → a day per local date, from its tracks whose <type>, when it names a sport, is skiing or snowboarding.
+ *  A ski day holds a lift and a run. */
 export function daysFromGpx(text) {
-  const points = usable([...text.matchAll(TRKPT)].map(([, attrs, body = '']) => ({
-    lon: number(LON.exec(attrs)?.[1]), lat: number(LAT.exec(attrs)?.[1]),
-    alt: number(ELE.exec(body)?.[1]), t: seconds(TIME.exec(body)?.[1]),
-  })));
-  if (!points.length) return none(REASONS.unreadable);
-  const type = TYPE.exec(text.slice(text.search(TRK)))?.[1] ?? '';   // Strava once wrote numbers here
-  if (type && !Number.isFinite(Number(type)) && !/ski|snowboard/i.test(type)) return none(REASONS.notSki);
+  const tracks = text.split(TRK).map(track => ({ track, points: trackPoints(track) })).filter(t => t.points.length);
+  if (!tracks.length) return none(REASONS.unreadable);
+  const points = usable(tracks.filter(t => maySki(t.track)).flatMap(t => t.points));
   const byDate = new Map();
   for (const p of fillAltitudes(points)) {
     const date = localDate(p.t, p.lon);
