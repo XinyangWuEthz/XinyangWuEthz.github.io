@@ -3,7 +3,7 @@
 import { isTrackFile, readDays } from './files.mjs';
 import { REASONS, isDuplicate } from '../days.mjs';
 import { matchDay } from '../match.mjs';
-import { prepareDay } from '../tracks.mjs';
+import { prepareDay, compactDay } from '../tracks.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));   // lets the page update between files
 
@@ -21,7 +21,7 @@ export function dayList({ resorts, onChange }) {
     if (isDuplicate(day, rows.flatMap(r => r.day ?? []))) return addRow({ file, date: day.date, reason: REASONS.duplicate });
     const prepared = prepareDay(day), { ids, options } = matchDay(prepared.trimmed, index);
     if (!ids.length) return addRow({ file, date: day.date, reason: REASONS.noResort });
-    return addRow({ file, date: day.date, resortIds: ids, options, day: prepared });
+    return addRow({ file, date: day.date, resortIds: ids, options, day: compactDay(prepared) });
   }
 
   async function readAll(files, mine) {
@@ -46,7 +46,7 @@ export function dayList({ resorts, onChange }) {
   return {
     /** Reads files after those already waiting. */
     add(files) {
-      const tracks = files.filter(f => isTrackFile(f.name)), mine = generation;
+      const tracks = files.filter(f => f.unfinished || isTrackFile(f.name)), mine = generation;
       ignored += files.length - tracks.length;
       if (tracks.length) progress = { done: progress?.done ?? 0, total: (progress?.total ?? 0) + tracks.length };
       onChange();
@@ -66,7 +66,7 @@ export function dayList({ resorts, onChange }) {
       onChange();
     },
     rows: () => rows.map(({ day, ...row }) => ({ ...row })),
-    /** Prepared days (tracks.mjs) with id and resorts, as posterSvg takes them. */
+    /** Compact days (tracks.mjs) with id and resorts, as posterSvg takes them. */
     days: () => rows.filter(r => r.day).map(r => ({ ...r.day, id: r.id, resorts: r.resortIds })),
     ignored: () => ignored,
     busy: () => (progress ? { ...progress } : null),

@@ -15,7 +15,7 @@ import { tilesFor } from '../../../src/lib/atlas/terrain.mjs';
 import { renderMap } from '../../../src/lib/atlas/render.mjs';
 import { parsePistes, pisteLineSets } from '../../../src/lib/atlas/pistes.mjs';
 import { terrainSvg } from '../../../src/lib/atlas/terrain.mjs';
-import { prepareDay } from '../../../src/lib/atlas/tracks.mjs';
+import { prepareDay, compactDay } from '../../../src/lib/atlas/tracks.mjs';
 import { skiPoints } from './ski-day.mjs';
 
 const index = JSON.parse(fs.readFileSync('public/ski/make/resorts.json', 'utf8')).resorts;
@@ -1040,6 +1040,15 @@ test('points outside the frame are not in the lines', () => {
   const runs = far.match(/<g class="runs">([\s\S]*?)<\/g>/)[1];
   const xy = [...runs.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(m => [+m[1], +m[2]]);
   assert.ok(xy.length > 20 && xy.every(([x, y]) => x >= 0 && y >= 0 && x <= panel.w && y <= panel.h));
+});
+
+test('days kept compact give the same poster', () => {
+  const totals = { distance: 12500, descent: 2200 };
+  const days = [dayAt(ZERMATT, { laps: 4 }), { ...dayAt(ZERMATT, { id: 2, lon: ZERMATT.at[0] + 0.01 }), totals },
+    { ...dayAt(VERBIER, { id: 3 }), resorts: [VERBIER.id, COURCHEVEL.id] }, { ...dayAt(VERBIER, { id: 4 }), totals, resorts: [VERBIER.id, COURCHEVEL.id] }];
+  const svg = posterSvg({ ...dayArgs(), days });
+  assert.ok((svg.match(/ KM · /g) ?? []).length >= 2);
+  assert.equal(posterSvg({ ...dayArgs(), days: days.map(compactDay) }), svg);
 });
 
 test('the memo draws a map again when a day is added', () => {

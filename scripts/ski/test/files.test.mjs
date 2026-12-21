@@ -92,6 +92,16 @@ test('a file that cannot be opened is still listed, so it can be reported', asyn
   assert.deepEqual(await readDays(files[0]), unreadable);
 });
 
+test('a folder that stops answering is named after the files it did give', async () => {
+  const broken = { ...dirEntry('season', []), createReader: () => {
+    let asked = 0;
+    return { readEntries: (ok, fail) => (asked++ ? fail(new Error('unplugged')) : ok([fileEntry('a.gpx'), fileEntry('b.gpx')])) };
+  } };
+  const files = await droppedFiles(transfer([broken, fileEntry('c.gpx')]));
+  assert.deepEqual(names(files), ['a.gpx', 'b.gpx', 'season', 'c.gpx']);
+  assert.deepEqual(await readDays(files[2]), { days: [], reason: REASONS.folder });
+});
+
 test('without entries, the plain file list; dropped text gives nothing', async () => {
   const a = new File(['x'], 'a.gpx');
   assert.deepEqual(await droppedFiles({ items: [{ kind: 'file', getAsFile: () => a }], files: [a] }), [a]);

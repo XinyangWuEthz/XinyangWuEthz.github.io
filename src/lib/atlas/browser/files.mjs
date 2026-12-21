@@ -17,6 +17,7 @@ async function parseFit(bytes, loadFit) {
 
 /** One file → { days, reason } as daysFromGpx / daysFromFit. Never rejects: whatever goes wrong is REASONS.unreadable. */
 export async function readDays(file, { loadFit = loadFitParser } = {}) {
+  if (file.unfinished) return { days: [], reason: REASONS.folder };
   try {
     const [, kind, gz] = file.name.match(TRACK_FILE);
     let bytes = await file.arrayBuffer();
@@ -34,16 +35,18 @@ const openEntry = entry => new Promise(resolve => entry.file(resolve, () => reso
 async function walk(entry) {
   if (entry.isFile) return [await openEntry(entry)];
   const reader = entry.createReader(), out = [];
-  // readEntries gives at most 100 at a time; an empty answer is the end
+  // readEntries gives at most 100 at a time; an empty answer is the end. A folder that fails before it leaves a
+  // stand-in of its name, so the list can say that files may be missing.
   for (;;) {
-    const batch = await new Promise(resolve => reader.readEntries(resolve, () => resolve([])));
+    const batch = await new Promise(resolve => reader.readEntries(resolve, () => resolve(null)));
+    if (!batch) return [...out, { name: entry.name, unfinished: true }];
     if (!batch.length) return out;
     for (const e of batch) out.push(...await walk(e));
   }
 }
 
-/** Every file of a drop, folders walked to any depth. The DataTransfer is empty once the drop event has ended, so its
- *  items are taken before anything waits. */
+/** Every file of a drop, folders walked to any depth ({ name, unfinished } for one not read to the end). The
+ *  DataTransfer is empty once the drop event has ended, so its items are taken before anything waits. */
 export async function droppedFiles(dataTransfer) {
   const taken = [...(dataTransfer.items ?? [])].filter(i => i.kind === 'file')
     .map(i => i.webkitGetAsEntry?.() ?? i.getAsFile?.()).filter(Boolean);

@@ -14,6 +14,7 @@ const hike = Array.from({ length: 960 }, (_, k) => ({ lon: 7.7, lat: 46 + k * 1e
 
 test('the reasons a file is left out', () => assert.deepEqual(REASONS, {
   unreadable: 'could not read', notSki: 'not a ski day', noResort: 'no resort found', duplicate: 'already added',
+  folder: 'could not read the whole folder',
 }));
 
 test('a GPX ski day', () => {
@@ -127,6 +128,14 @@ test('a FIT ski day without usable totals has none, so its runs are measured ins
 test('a FIT file without positions is unreadable', () => {
   unreadable(daysFromFit({ records: [{ heart_rate: 90 }], sessions: [{ sport: 'alpine_skiing' }] }));
   unreadable(daysFromFit({}));
+});
+
+test('another sport without positions is not a ski day, rather than unreadable', () => {
+  notSki(daysFromFit({ records: [{ heart_rate: 90 }], sessions: [{ sport: 'running', total_distance: 5000 }] }));
+  notSki(daysFromGpx(gpx([], 'running')));
+  notSki(daysFromGpx(gpx(skiPoints().map(({ t, ...p }) => p), 'cycling')));
+  // a waypoint's type is not a sport
+  unreadable(daysFromGpx(gpx([], 'alpine_ski').replace('<trk>', '<wpt lat="46" lon="7.7"><type>Summit</type></wpt><trk>')));
 });
 
 test('FIT points keep the last known altitude where one is missing', () => {
