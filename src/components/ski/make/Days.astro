@@ -101,6 +101,7 @@
     flex: 1 1 auto;
     min-width: 0;
     width: 100%;
+    margin-left: -8px; /* browsers indent a select's text themselves */
     padding: 4px 0;
     border: 0;
     background: transparent;
@@ -144,7 +145,8 @@
     display: none;
   }
   @media (pointer: coarse) {
-    #days-list :global(select) {
+    /* iOS zooms in on a select with smaller type */
+    #days-list {
       font-size: 16px;
     }
   }
