@@ -2,12 +2,12 @@
 // line under the resort's name (days, km skied, metres of descent).
 import { PALETTE } from './style.mjs';
 import { LIFT_LAYER, runLayer } from './lines.mjs';
-import { haversineM, splitRunsLifts, trimEnds } from './segments.mjs';
+import { haversineM, splitRunsLifts, leaveEnds } from './segments.mjs';
 
 /** Adds what drawing and counting need: full (runs and lifts of the whole track, for the numbers), trimmed (the
- *  points without the first and last 300 m, so no lodging is drawn or matched) and drawn (its runs and lifts). */
+ *  points without the 300 m around its start and end, so no lodging is drawn or matched) and drawn (its runs and lifts). */
 export function prepareDay(day) {
-  const trimmed = trimEnds(day.points);
+  const trimmed = leaveEnds(day.points);
   return { ...day, full: splitRunsLifts(day.points), trimmed, drawn: splitRunsLifts(trimmed) };
 }
 
@@ -51,12 +51,13 @@ function measure(runs) {
 }
 
 /** The numbers of the prepared days on a panel. panelCountOf(day): how many panels it is drawn on. A day on one panel
- *  counts whole (the watch's totals, else its runs before trimming); a day on several gives each panel the runs
- *  drawn there, so no kilometre counts twice. */
+ *  counts the watch's totals, else its runs before trimming; a day on several gives each panel the runs drawn there,
+ *  so no kilometre counts twice. Only what is inside the frame is measured: the drive home is not skied. */
 export function panelNumbers(days, panel, panelCountOf) {
   let distance = 0, descent = 0;
   for (const day of days) {
-    const t = panelCountOf(day) > 1 ? measure(clipToFrame(day.drawn.runs, panel.frame)) : day.totals ?? measure(day.full.runs);
+    const measured = part => measure(clipToFrame(part.runs, panel.frame));
+    const t = panelCountOf(day) > 1 ? measured(day.drawn) : day.totals ?? measured(day.full);
     distance += t.distance;
     descent += t.descent;
   }

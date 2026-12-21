@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareDay, clipToFrame, runOpacity, trackLineSets, panelNumbers, numbersLine } from '../../../src/lib/atlas/tracks.mjs';
-import { splitRunsLifts, trimEnds, haversineM } from '../../../src/lib/atlas/segments.mjs';
+import { splitRunsLifts, leaveEnds, haversineM } from '../../../src/lib/atlas/segments.mjs';
 import { skiPoints } from './ski-day.mjs';
 
 const frame = { w: 7.6, e: 7.8, s: 45.9, n: 46.1 };
@@ -15,9 +15,34 @@ test('a prepared day keeps the whole track for numbers and a trimmed one for dra
   const points = skiPoints(), day = prepareDay({ date: 'x', points, totals: null, id: 3 });
   assert.equal(day.id, 3);
   assert.deepEqual(day.full, splitRunsLifts(points));
-  assert.deepEqual(day.trimmed, trimEnds(points));
-  assert.deepEqual(day.drawn, splitRunsLifts(trimEnds(points)));
+  assert.deepEqual(day.trimmed, leaveEnds(points));
+  assert.deepEqual(day.drawn, splitRunsLifts(leaveEnds(points)));
   assert.ok(day.drawn.runs.flat().length < day.full.runs.flat().length);
+});
+
+// Laps, then a walk of 900 m to a door at 1.5 m/s, then an hour indoors with the position wandering a few metres.
+function eveningAtTheDoor() {
+  const pts = skiPoints({ laps: 3 }), last = pts.at(-1), door = { lon: last.lon, lat: last.lat - 0.0081 };
+  for (let k = 1; k <= 120; k++) pts.push({ lon: last.lon, lat: last.lat - 0.0081 * k / 120, alt: 2000, t: last.t + k * 5 });
+  for (let k = 1; k <= 720; k++) pts.push({ lon: door.lon + Math.sin(k * 1.7) * 3e-5, lat: door.lat + Math.cos(k * 2.3) * 3e-5, alt: 2000, t: last.t + 600 + k * 5 });
+  return { pts, door };
+}
+
+test('a watch left on indoors: nothing is drawn within 300 m of the door, in the evening or the morning', () => {
+  const { pts, door } = eveningAtTheDoor();
+  const morning = pts.map((p, k) => ({ ...pts[pts.length - 1 - k], t: p.t }));
+  for (const points of [pts, morning]) {
+    const { trimmed } = prepareDay({ date: 'x', points, totals: null });
+    assert.ok(trimmed.length > 300, 'the laps stay');
+    const nearest = Math.min(...trimmed.map(p => haversineM(p, door)));
+    assert.ok(nearest > 290, `${Math.round(nearest)} m from the door`);
+  }
+});
+
+test('a day that never gets 300 m from its ends leaves nothing to draw', () => {
+  const small = skiPoints().map(p => ({ ...p, lat: 46 + (p.lat - 46) * 0.2 }));
+  assert.deepEqual(leaveEnds(small), []);
+  assert.deepEqual(leaveEnds([]), []);
 });
 
 test('clipping keeps only points in the frame; a line that leaves and returns becomes two', () => {
@@ -60,6 +85,18 @@ test('numbers: a FIT day gives the watch\'s totals, a GPX day its runs before tr
   close(n.km, day.full.runs.reduce((t, r) => t + lengthM(r), 0) / 1000);
   close(n.m, day.full.runs.reduce((t, r) => t + r[0].alt - r.at(-1).alt, 0));
   assert.ok(n.m > 700 && n.m < 810, `two laps of 400 m: ${n.m}`);
+});
+
+test('numbers: a drive home out of the map is not skied', () => {
+  const points = skiPoints(), last = points.at(-1), skied = panelNumbers([gpxDay()], panel, () => 1);
+  // 1 km steps north-east at 72 km/h, 5 m down each: leaves the frame after about 8 km
+  for (let k = 1; k <= 100; k++) for (let j = 0; j < 10; j++) {
+    const d = (k - 1 + (j + 1) / 10);
+    points.push({ lon: last.lon + d * 0.0129, lat: last.lat, alt: last.alt - d * 5, t: last.t + d * 50 });
+  }
+  const n = panelNumbers([prepareDay({ date: 'x', points, totals: null })], panel, () => 1);
+  assert.ok(n.km - skied.km < 9, `${n.km} km, ${skied.km} skied`);
+  assert.ok(n.m - skied.m < 50, `${n.m} m, ${skied.m} skied`);
 });
 
 test('numbers: a run that ends higher than it began takes nothing off', () => {
