@@ -1,5 +1,5 @@
 ---
-// Download choices: paper size and orientation, Poster or Maps only (all panels or one), PDF, PNG or SVG. The button
+// Download choices: paper size and orientation, Poster or Maps only (all panels or one), PDF, JPG or SVG. The button
 // stays disabled until at least one resort is picked (app.mjs never composes with zero picks). The sharpness line says
 // what the file will be at that size. The font note shows for SVG only: editors ignore the embedded fonts.
 import { PAPER_SIZES, DEFAULT_PAPER } from "../../../lib/atlas/paper.mjs";
@@ -32,7 +32,7 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
     </div>
     <div class="choice">
       <label><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span></label>
-      <label><input type="radio" name="dl-format" value="png" /><span>PNG</span></label>
+      <label><input type="radio" name="dl-format" value="jpg" /><span>JPG</span></label>
       <label><input type="radio" name="dl-format" value="svg" /><span>SVG</span></label>
     </div>
     <div id="download-panel-field" class="panel-field" hidden>
@@ -43,8 +43,8 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
   <button id="download" type="button" disabled>Download</button>
   <p id="sharpness" class="small" aria-live="polite"></p>
   <p id="download-note" class="note" aria-live="polite"></p>
-  <p id="font-note" class="small" hidden>In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.</p>
-  <p id="phone-note" class="small" hidden>On a phone the PNG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.</p>
+  <p id="font-note" class="small" hidden>In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PDF.</p>
+  <p id="phone-note" class="small" hidden>On a phone the JPG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.</p>
 </section>
 
 <style>

@@ -1,4 +1,4 @@
-// The /ski/make/ page: search resorts, pick up to nine, preview the poster, download it as SVG or PNG.
+// The /ski/make/ page: search resorts, pick up to nine, preview the poster, download it as PDF, JPG or SVG.
 //
 // Pure half (exported, tested in Node): picks, the panel plan, composing the poster or the maps from
 // whatever terrain and piste data has arrived. Browser half (`start`, browser globals only inside
@@ -54,7 +54,7 @@ export const SHARP_NOTE = 'Some mountains are at screen resolution.';
 export const WORKER_TIMEOUT_MS = 90_000;           // a worker job with no answer fails after this
 const PISTE_MAX_AGE_MS = 30 * 864e5;                // Overpass answers are refetched after 30 days
 const PNG = { w: 4961, h: 7016 };   // the poster page: A2 at 300 dpi
-const PNG_LONG = PNG.h;              // every PNG's long side; a single map's page has its own proportions
+const PNG_LONG = PNG.h;              // every image's long side; a single map's page has its own proportions
 
 // ---- picks ---------------------------------------------------------------------------------------------
 /** Adds a pick unless it is already there; a tenth is refused with LIMIT_NOTE. */
@@ -191,7 +191,7 @@ export function layoutFor(plan, { kind = 'poster', only, page } = {}) {
   return kind === 'maps' ? layoutMaps({ panels, band: plan.band, only, page }) : layoutPoster({ panels, band: plan.band, page });
 }
 
-/** PNG pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, or with `page` (pageFor)
+/** Image pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, or with `page` (pageFor)
  *  the sheet's long side at 300 dpi, scaled down to the device's pixel budget. The poster page gives 4961 × 7016.
  *  With `page` the result also carries the dpi the sheet prints at. */
 export function pngSizeFor(svg, maxPixels, page) {
@@ -223,7 +223,7 @@ export function bandPrints({ scales, sharp, prints }) {
 export function downloadSpec(read, plan) {
   const v = read();
   const kind = v.kind === 'maps' ? 'maps' : 'poster';
-  const format = ['pdf', 'png', 'svg'].includes(v.format) ? v.format : 'pdf';
+  const format = ['pdf', 'jpg', 'svg'].includes(v.format) ? v.format : 'pdf';
   const i = plan.panels.findIndex(p => p.key === v.panelKey);
   return { kind, format, page: pageFor(v.paper, v.orientation), only: kind === 'maps' && i >= 0 ? i : undefined };
 }
@@ -597,7 +597,7 @@ function base64(bytes) {
   return btoa(s);
 }
 
-// Sizes the composed SVG's root to the PNG so the browser rasterises the vectors at full resolution.
+// Sizes the composed SVG's root to the image so the browser rasterises the vectors at full resolution.
 const sizedSvg = (svg, w, h) => svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${w}" height="${h}"`);
 
 export function start(doc = document) {
@@ -1045,9 +1045,9 @@ export function start(doc = document) {
       if (format === 'svg') save(new Blob([physicalSvg(svg, page)], { type: 'image/svg+xml' }), `${name}.svg`);
       else {
         const { width, height } = pngSizeFor(svg, maxPixels(), page);
-        if (format === 'png') save(await rasterise(sizedSvg(svg, width, height), width, height), `${name}.png`);
+        const jpeg = await rasterise(sizedSvg(svg, width, height), width, height, { type: 'image/jpeg', quality: 0.92 });
+        if (format === 'jpg') save(jpeg, `${name}.jpg`);
         else {
-          const jpeg = await rasterise(sizedSvg(svg, width, height), width, height, { type: 'image/jpeg', quality: 0.92 });
           const pdf = pdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), { width, height, mm: page.mm });
           save(new Blob([pdf], { type: 'application/pdf' }), `${name}.pdf`);
         }

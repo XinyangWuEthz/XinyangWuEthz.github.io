@@ -24,7 +24,7 @@ test('it has the resort search', () => {
 test('it has the editable title, the preview and the downloads', () => {
   assert.match(html, /<input[^>]*id="poster-title"/);
   assert.match(html, /id="poster-preview"/);
-  for (const label of ['Poster', 'Maps only', 'SVG', 'PNG']) assert.ok(text.includes(`>${label}<`), label);
+  for (const label of ['Poster', 'Maps only', 'SVG', 'JPG']) assert.ok(text.includes(`>${label}<`), label);
 });
 
 test('an empty search result has a place to say so, read out when it changes', () => {
@@ -58,7 +58,7 @@ test('for SVG it says how to keep the fonts in an editor', () => {
   const note = html.match(/<p[^>]*id="font-note"[^>]*>[\s\S]*?<\/p>/)?.[0];
   assert.ok(note, 'font note');
   assert.match(note.match(/<p[^>]*>/)[0], /\shidden/, 'hidden: PDF is the default format');
-  assert.ok(text.includes('In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PNG.'));
+  assert.ok(text.includes('In Illustrator or Inkscape, install IBM Plex Sans and Fondamento (both free), or use the PDF.'));
 });
 
 test('it states what the map servers see', () =>
@@ -94,11 +94,14 @@ test('orientation: portrait or landscape, portrait checked', () => {
   assert.match(radios[0], /\schecked/);
 });
 
-test('formats: PDF, PNG, SVG, PDF checked', () => {
+test('formats: PDF, JPG, SVG, PDF checked; no PNG', () => {
   const radios = [...html.matchAll(/<input[^>]*name="dl-format"[^>]*>/g)].map(m => m[0]);
-  assert.deepEqual(radios.map(r => r.match(/value="([^"]+)"/)[1]), ['pdf', 'png', 'svg']);
+  assert.deepEqual(radios.map(r => r.match(/value="([^"]+)"/)[1]), ['pdf', 'jpg', 'svg']);
   assert.match(radios[0], /\schecked/);
   assert.ok(text.includes('>PDF<'));
+  const section = html.match(/<section[^>]*aria-label="Download"[^>]*>[\s\S]*?<\/section>/)?.[0];
+  assert.ok(section, 'downloads section');
+  assert.doesNotMatch(section, /png/i);
 });
 
 test('the sharpness line is read out when it changes', () =>
@@ -109,5 +112,5 @@ test('the portrait hint and the phone note say it plainly', () => {
   assert.ok(hint, 'portrait hint');
   assert.match(hint[0], /\shidden/);
   assert.equal(hint[1].trim(), 'Portrait gives these maps more room.');
-  assert.ok(text.includes('On a phone the PNG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.'));
+  assert.ok(text.includes('On a phone the JPG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.'));
 });

@@ -1,5 +1,5 @@
 // Paper sizes for the poster: a size id and an orientation give the page in units (short side always 1000, so type,
-// margins and line weights keep their proportion to the sheet) and in millimetres (for PNG/PDF pixels and SVG size).
+// margins and line weights keep their proportion to the sheet) and in millimetres (for JPG/PDF pixels and SVG size).
 import { PAGE } from './layout.mjs';
 
 const cm = (id, s, l) => ({ id, group: 'cm', label: `${s / 10} × ${l / 10} cm`, mm: [s, l] });
