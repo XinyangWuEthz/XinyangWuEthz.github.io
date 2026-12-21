@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { searchResorts, fold } from '../../../src/lib/atlas/search.mjs';
+import { searchResorts, largestResorts, fold } from '../../../src/lib/atlas/search.mjs';
 import { overpass } from '../../../src/lib/atlas/overpass.mjs';
 
 const { resorts } = JSON.parse(fs.readFileSync(new URL('../../../public/ski/make/resorts.json', import.meta.url), 'utf8'));
@@ -26,6 +26,18 @@ test('limit applies; locality and country match after names', () => {
   assert.equal(searchResorts(resorts, 'a', 5).length, 5);
   const r = [{ name: 'Alpha Peak', country: 'Zedland' }, { name: 'Zed Hill', country: 'Other' }];
   assert.deepEqual(searchResorts(r, 'zed').map(x => x.name), ['Zed Hill', 'Alpha Peak']);
+});
+
+test('largest resorts: twelve, most piste km first, the index left as it was', () => {
+  const order = resorts.map(r => r.id);
+  const top = largestResorts(resorts);
+  assert.equal(top.length, 12);
+  assert.equal(top[0].name, 'Dolomiti Superski');
+  const kms = top.map(r => Object.values(r.km).reduce((a, b) => a + b, 0));
+  for (let i = 1; i < kms.length; i++) assert.ok(kms[i] <= kms[i - 1], `${top[i].name} is larger than ${top[i - 1].name}`);
+  assert.deepEqual(resorts.map(r => r.id), order);
+  const tie = [{ name: 'B', km: { easy: 5 } }, { name: 'C', km: { easy: 9 } }, { name: 'A', km: { easy: 2, advanced: 3 } }];
+  assert.deepEqual(largestResorts(tie, 3).map(r => r.name), ['C', 'A', 'B'], 'ties by name');
 });
 
 const res = (status, body) => ({ ok: status >= 200 && status < 300, status, text: async () => body });

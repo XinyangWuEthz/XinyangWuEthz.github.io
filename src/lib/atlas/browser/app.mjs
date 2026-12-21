@@ -22,7 +22,7 @@
 // `window.__skiPoster.endpoints` (an array or "a,b"; `.endpoint` sets one) can be changed from the console (set it to
 // null for the real servers) before pressing Retry. On any other host both are ignored, so a crafted link cannot send
 // visitors' picks elsewhere.
-import { searchResorts } from '../search.mjs';
+import { searchResorts, largestResorts } from '../search.mjs';
 import { overpass, ENDPOINTS } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
 import { groupPicks, posterStats, panelScale } from '../poster.mjs';
@@ -636,7 +636,7 @@ export function start(doc = document) {
   if (LOCAL_HOSTS.has(host)) window.__skiPoster = dev;
 
   const state = {
-    index: [], picks: [], plan: planPoster([]), titleEdited: false, query: '', results: [], active: -1, busy: false,
+    index: [], picks: [], plan: planPoster([]), titleEdited: false, query: '', results: [], suggesting: false, active: -1, busy: false,
     pistes: new Map(),    // resort id → { status: 'queued' | 'loading' | 'ok' | 'error', data?, abort? }
     terrain: new Map(),   // panel key → { status, svg? }
     ridges: null,         // ridge key → { status, print? } (ridgeWork's jobs)
@@ -914,7 +914,7 @@ export function start(doc = document) {
         ui.note.textContent = '';
         picksChanged();
         // keyboard and mouse users carry on searching; on touch screens focusing would pop the keyboard up
-        if (!matchMedia('(pointer: coarse)').matches) ui.search.focus();
+        if (!matchMedia('(pointer: coarse)').matches) { quiet = true; ui.search.focus(); quiet = false; }
       });
       li.append(name, x);
       return li;
@@ -954,15 +954,32 @@ export function start(doc = document) {
     if (picks === state.picks) return;
     state.picks = picks;
     ui.search.value = '';
-    state.query = '';
-    state.results = [];
-    renderResults();
+    closeResults();
     picksChanged();
   }
 
   // ---- search: a combobox with a keyboard-navigable list ----
+  // An empty box suggests the largest resorts on focus, click, an arrow key or when it is cleared; nothing is active
+  // then, so Enter picks nothing until an arrow key has moved. quiet: focus given back by the page opens nothing.
+  let quiet = false;
+  function suggest() {
+    if (quiet || state.results.length || ui.search.value.trim() || !state.index.length) return;
+    Object.assign(state, { query: '', results: largestResorts(state.index), suggesting: true, active: -1 });
+    renderResults();
+  }
+  function closeResults() {
+    Object.assign(state, { query: '', results: [], suggesting: false, active: -1 });
+    renderResults();
+  }
+  function heading() {
+    const li = doc.createElement('li');
+    li.className = 'heading';
+    li.setAttribute('role', 'presentation');
+    li.textContent = 'Large resorts';
+    return li;
+  }
   function renderResults(scroll = false) {
-    ui.results.replaceChildren(...state.results.map((r, i) => {
+    const options = state.results.map((r, i) => {
       const li = doc.createElement('li');
       li.id = `resort-option-${i}`;
       li.setAttribute('role', 'option');
@@ -978,39 +995,41 @@ export function start(doc = document) {
       li.append(name, where);
       li.addEventListener('click', () => pick(r));
       return li;
-    }));
+    });
+    ui.results.replaceChildren(...(state.suggesting ? [heading()] : []), ...options);
     const open = state.results.length > 0;
     ui.results.hidden = !open;
     ui.none.textContent = resultsNote(state.query, state.results);   // a live region: read out when it changes
     ui.search.setAttribute('aria-expanded', String(open));
     if (state.active >= 0 && open) {
       ui.search.setAttribute('aria-activedescendant', `resort-option-${state.active}`);
-      if (scroll) ui.results.children[state.active]?.scrollIntoView({ block: 'nearest' });
+      if (scroll) options[state.active]?.scrollIntoView({ block: 'nearest' });
     } else ui.search.removeAttribute('aria-activedescendant');
   }
 
   ui.search.addEventListener('input', () => {
     state.query = ui.search.value;
     state.results = searchResorts(state.index, state.query);
+    state.suggesting = false;
     state.active = state.results.length ? 0 : -1;
-    renderResults();
+    if (state.query.trim()) renderResults(); else suggest();
   });
+  ui.search.addEventListener('focus', suggest);
+  ui.search.addEventListener('click', suggest);
   ui.search.addEventListener('keydown', e => {
     const n = state.results.length;
-    if (e.key === 'ArrowDown' && n) { state.active = (state.active + 1) % n; renderResults(true); e.preventDefault(); }
-    else if (e.key === 'ArrowUp' && n) { state.active = (state.active - 1 + n) % n; renderResults(true); e.preventDefault(); }
+    if (!n && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { suggest(); if (state.results.length) e.preventDefault(); }
+    else if (e.key === 'ArrowDown' && n) { state.active = (state.active + 1) % n; renderResults(true); e.preventDefault(); }
+    else if (e.key === 'ArrowUp' && n) { state.active = (state.active > 0 ? state.active : n) - 1; renderResults(true); e.preventDefault(); }
     else if (e.key === 'Enter') { e.preventDefault(); if (state.active >= 0 && n) pick(state.results[state.active]); }
     else if (e.key === 'Escape') {
-      if (n || state.query) { state.query = ''; state.results = []; state.active = -1; renderResults(); } else ui.search.value = '';
+      e.preventDefault();   // a search input clears itself on Escape, which would open the suggestions again
+      if (n || state.query) closeResults(); else ui.search.value = '';
     }
   });
   ui.results.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the search box
   ui.search.addEventListener('blur', () => setTimeout(() => {
-    if (doc.activeElement === ui.search) return;
-    state.query = '';
-    state.results = [];
-    state.active = -1;
-    renderResults();
+    if (doc.activeElement !== ui.search) closeResults();
   }, 150));
 
   ui.title.addEventListener('input', () => {
