@@ -114,3 +114,12 @@ test('the portrait hint and the phone note say it plainly', () => {
   assert.equal(hint[1].trim(), 'Portrait gives these maps more room.');
   assert.ok(text.includes('On a phone the JPG and PDF are smaller (about 16 megapixels). Download the SVG to print it large.'));
 });
+
+test('each format has a place for its size, empty until a resort is picked', () => {
+  const labels = [...html.matchAll(/<label[^>]*>(?:(?!<\/label>)[\s\S])*name="dl-format"[\s\S]*?<\/label>/g)].map(m => m[0]);
+  assert.equal(labels.length, 3);
+  for (const [i, f] of ['pdf', 'jpg', 'svg'].entries()) {
+    assert.ok(labels[i].includes(`value="${f}"`), f);
+    assert.match(labels[i], new RegExp(`<span class="size" data-size="${f}"[^>]*></span>`));
+  }
+});

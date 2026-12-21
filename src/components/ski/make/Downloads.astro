@@ -30,10 +30,10 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["scr
       <label><input type="radio" name="dl-kind" value="poster" checked /><span>Poster</span></label>
       <label><input type="radio" name="dl-kind" value="maps" /><span>Maps only</span></label>
     </div>
-    <div class="choice">
-      <label id="format-pdf"><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span></label>
-      <label><input type="radio" name="dl-format" value="jpg" /><span>JPG</span></label>
-      <label><input type="radio" name="dl-format" value="svg" /><span>SVG</span></label>
+    <div class="choice formats">
+      <label id="format-pdf"><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span><span class="size" data-size="pdf"></span></label>
+      <label><input type="radio" name="dl-format" value="jpg" /><span>JPG</span><span class="size" data-size="jpg"></span></label>
+      <label><input type="radio" name="dl-format" value="svg" /><span>SVG</span><span class="size" data-size="svg"></span></label>
     </div>
     <div id="download-panel-field" class="panel-field" hidden>
       <label class="field-label" for="download-panel">Maps</label>
@@ -87,6 +87,12 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["scr
     color: #6e6f6b;
     border-bottom: 1px solid transparent;
   }
+  .choice .size {
+    display: block;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+  }
   .choice input:checked + span {
     color: #1b1d21;
     border-bottom-color: #1b1d21;
@@ -94,6 +100,10 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["scr
   .choice input:focus-visible + span {
     outline: 2px solid #1237b0;
     outline-offset: 2px;
+  }
+  /* each size sits under its format; the row keeps its height while the sizes are empty */
+  .formats {
+    min-height: 50px;
   }
   .panel-field {
     margin-top: 14px;

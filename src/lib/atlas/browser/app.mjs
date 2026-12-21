@@ -41,6 +41,7 @@ import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
 import { printDpi, pageFor, formatsFor, sharpnessLine, fileSuffix } from '../paper.mjs';
 import { pdfFromJpeg } from '../pdf.mjs';
+import { jpegBytes, svgBytes, sizeHint } from '../sizes.mjs';
 
 export const MAX_PICKS = 9;
 export const LIMIT_NOTE = 'Up to nine resorts';
@@ -592,7 +593,7 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
 }
 
 // ---- browser -------------------------------------------------------------------------------------------
-const FONT_FILES = {
+export const FONT_FILES = {
   plex: '/fonts/ibm-plex-sans-latin-wght-normal.woff2',
   plexExt: '/fonts/ibm-plex-sans-latin-ext-wght-normal.woff2',
   fondamento: '/fonts/fondamento-latin-400-normal.woff2',
@@ -614,10 +615,15 @@ export function start(doc = document) {
     title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
-    orientation: $('orientation'), pdf: $('format-pdf'), paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
+    sizes: doc.querySelectorAll('[data-size]'), orientation: $('orientation'), pdf: $('format-pdf'), paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
   };
   const checked = name => doc.querySelector(`input[name="${name}"]:checked`)?.value;
   const currentPage = () => pageFor(ui.paper.value, checked('orientation'));
+  // the download controls: the preview and the download both read them, through downloadSpec
+  const readControls = () => ({
+    kind: checked('dl-kind'), format: checked('dl-format'), paper: ui.paper.value, orientation: checked('orientation'),
+    panelKey: ui.panel.value,
+  });
   const params = new URLSearchParams(location.search);
   const host = location.hostname;
   let override = devEndpoints(host, params.get('endpoints')) ?? devEndpoints(host, [params.get('endpoint')]);
@@ -767,13 +773,30 @@ export function start(doc = document) {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(renderPreview, delay);
   }
+  // It shows what the download will contain: the poster, all the maps, or one map.
   function renderPreview() {
-    const has = state.picks.length > 0, page = currentPage();
+    const has = state.picks.length > 0, { kind, only, page } = downloadSpec(readControls, state.plan);
     ui.empty.hidden = has;
     ui.sheet?.style.setProperty('--sheet-ratio', `${page.w} / ${page.h}`);
     // compose escapes every name, so the markup is safe to insert
     // the preview's prints are object URLs (a few bytes each); downloads embed the data URLs
-    ui.preview.innerHTML = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle(), page }) : '';
+    const svg = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle(), kind, only, page }) : '';
+    ui.preview.innerHTML = svg;
+    renderSizes(svg.length, { kind, only, page });
+  }
+
+  // The approximate size beside each format, for the file the controls describe; empty while there is nothing to download.
+  function renderSizes(previewLength, { kind, only, page }) {
+    let hints = {};
+    if (state.picks.length) {
+      const layout = layoutFor(state.plan, { kind, only, page });
+      const jpg = sizeHint(jpegBytes(pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page)));
+      const svg = svgBytes({
+        previewLength, prints: layout.band ? ridges.prints() : new Map(), scales: ridgeScales(state.plan, layout, page, 300),
+      });
+      hints = { pdf: jpg, jpg, svg: sizeHint(svg) };
+    }
+    for (const el of ui.sizes) el.textContent = hints[el.dataset.size] ?? '';
   }
 
   // ---- status lines: one per resort, and one for the band of prints ----
@@ -995,9 +1018,8 @@ export function start(doc = document) {
     schedulePreview(300);
   });
 
-  for (const r of doc.querySelectorAll('input[name="dl-kind"], input[name="dl-format"]')) r.addEventListener('change', renderDownloads);
-  ui.panel.addEventListener('change', renderDownloads);
-  for (const el of [ui.paper, ...doc.querySelectorAll('input[name="orientation"]')]) {
+  for (const r of doc.querySelectorAll('input[name="dl-format"]')) r.addEventListener('change', renderDownloads);
+  for (const el of [ui.paper, ui.panel, ...doc.querySelectorAll('input[name="orientation"], input[name="dl-kind"]')]) {
     el.addEventListener('change', () => { renderDownloads(); schedulePreview(0); });
   }
 
@@ -1027,10 +1049,7 @@ export function start(doc = document) {
     ui.downloadNote.textContent = 'Preparing…';
     try {
       // the controls are read once, here: changing the paper while the file is made does not change this file
-      const { kind, format, page, only } = downloadSpec(() => ({
-        kind: checked('dl-kind'), format: checked('dl-format'), paper: ui.paper.value, orientation: checked('orientation'),
-        panelKey: ui.panel.value,
-      }), state.plan);
+      const { kind, format, page, only } = downloadSpec(readControls, state.plan);
       const panelKey = only === undefined ? null : state.plan.panels[only].key;
       const px = format === 'svg' ? null : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page);
       const layout = layoutFor(state.plan, { kind, only, page });

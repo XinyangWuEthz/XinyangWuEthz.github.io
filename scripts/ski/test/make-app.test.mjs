@@ -123,6 +123,13 @@ test('the preview leaves the embedded fonts out (the page has them already)', ()
   assert.ok(svg.includes('Zermatt'));
 });
 
+test('the preview can show the maps alone, or one of them', () => {
+  const plan = planPoster(ALPS), args = { plan, terrain: new Map(), pistes: new Map(), title: 'My title' };
+  const one = previewSvg({ ...args, kind: 'maps', only: 1 });
+  assert.ok(one.includes(plan.panels[1].name) && !one.includes(plan.panels[0].name));
+  assert.doesNotMatch(previewSvg({ ...args, kind: 'maps' }), /My title/);
+});
+
 test('one panel made of overlapping picks gets one print slot, and no overview', () => {
   const plan = planPoster([TROIS, COURCHEVEL]);
   assert.equal(plan.panels.length, 1);
