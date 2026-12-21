@@ -73,7 +73,7 @@ function measure(runs) {
 
 /** The numbers of the prepared days on a panel. panelCountOf(day): how many panels it is drawn on. A day on one panel
  *  counts the watch's totals, else its runs before trimming; a day on several gives each panel the runs drawn there,
- *  so no kilometre counts twice. Only what is inside the frame is measured: the drive home is not skied. */
+ *  so no kilometre counts twice. A day may have totals alone (a Garmin CSV, at one resort). Only what is inside the frame is measured: the drive home is not skied. */
 export function panelNumbers(days, panel, panelCountOf) {
   let distance = 0, descent = 0;
   for (const day of days) {
@@ -85,9 +85,14 @@ export function panelNumbers(days, panel, panelCountOf) {
   return { days: new Set(days.map(d => d.date)).size, km: distance / 1000, m: descent };
 }
 
-/** "4 DAYS · 86 KM · 14 200 M": km to one decimal below 100, metres to the nearest 100. */
-export function numbersLine({ days, km, m }) {
-  const dist = km < 100 ? Math.round(km * 10) / 10 : Math.round(km);
-  const drop = (Math.round(m / 100) * 100).toLocaleString('en-US').replace(/,/g, '\u2009');
-  return `${days} ${days === 1 ? 'DAY' : 'DAYS'} · ${dist.toLocaleString('en-US').replace(/,/g, '\u2009')} KM · ${drop} M`;
+/** Written amounts: km to one decimal below 100, metres to the nearest 100, thousands with a thin space. */
+export function amounts({ km, m }) {
+  const grouped = n => n.toLocaleString('en-US').replace(/,/g, '\u2009');
+  return { km: grouped(km < 100 ? Math.round(km * 10) / 10 : Math.round(km)), m: grouped(Math.round(m / 100) * 100) };
+}
+
+/** "4 DAYS · 86 KM · 14 200 M" */
+export function numbersLine({ days, ...rest }) {
+  const { km, m } = amounts(rest);
+  return `${days} ${days === 1 ? 'DAY' : 'DAYS'} · ${km} KM · ${m} M`;
 }

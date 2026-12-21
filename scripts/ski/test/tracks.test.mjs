@@ -1,7 +1,7 @@
 // Your runs and lifts as map layers, and the numbers under a resort's name; synthetic tracks only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareDay, clipToFrame, runOpacity, trackLineSets, panelNumbers, numbersLine } from '../../../src/lib/atlas/tracks.mjs';
+import { prepareDay, clipToFrame, runOpacity, trackLineSets, panelNumbers, numbersLine, amounts } from '../../../src/lib/atlas/tracks.mjs';
 import { splitRunsLifts, leaveEnds, haversineM } from '../../../src/lib/atlas/segments.mjs';
 import { skiPoints } from './ski-day.mjs';
 
@@ -118,4 +118,9 @@ test('numbers: a day on two maps gives each only the runs drawn on it, even with
   close(n.km, clipped.reduce((t, r) => t + lengthM(r), 0) / 1000);
   assert.ok(n.m > 0 && n.m < 900);
   assert.equal(n.days, 1);
+});
+
+test('amounts are written as on the poster', () => {
+  assert.deepEqual(amounts({ km: 12.34, m: 3456 }), { km: '12.3', m: '3\u2009500' });
+  assert.deepEqual(amounts({ km: 1234.5, m: 40 }), { km: '1\u2009235', m: '0' });
 });

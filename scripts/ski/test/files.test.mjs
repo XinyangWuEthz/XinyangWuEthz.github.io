@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { FitEncoder, FitBaseType as T } from 'fit-file-parser/encoder';
-import { isTrackFile, readDays, droppedFiles } from '../../../src/lib/atlas/browser/files.mjs';
+import { isTrackFile, readDays, droppedFiles, activityNumber } from '../../../src/lib/atlas/browser/files.mjs';
 import { REASONS } from '../../../src/lib/atlas/days.mjs';
 import { skiPoints, gpx } from './ski-day.mjs';
+import { csv } from './ski-csv.mjs';
 
 const unreadable = { days: [], reason: REASONS.unreadable };
 const noFit = () => { throw new Error('the FIT library was loaded'); };
@@ -25,7 +26,7 @@ function fitBytes(points, { sport = 13, distance = 12500.5, descent = 2200 } = {
 }
 
 test('GPX and FIT files, zipped with gzip or not, in any case', () => {
-  for (const n of ['a.gpx', 'b.FIT', 'c.gpx.gz', 'D.Fit.GZ']) assert.ok(isTrackFile(n), n);
+  for (const n of ['a.gpx', 'b.FIT', 'c.gpx.gz', 'D.Fit.GZ', 'e.csv', 'F.CSV.gz']) assert.ok(isTrackFile(n), n);
   for (const n of ['a.jpg', 'gpx', 'a.gpx.zip', 'a.gz', 'a.tcx', '.DS_Store', 'a.gpx.bak']) assert.ok(!isTrackFile(n), n);
 });
 
@@ -107,4 +108,19 @@ test('without entries, the plain file list; dropped text gives nothing', async (
   assert.deepEqual(await droppedFiles({ items: [{ kind: 'file', getAsFile: () => a }], files: [a] }), [a]);
   assert.deepEqual(await droppedFiles({ files: [a] }), [a]);
   assert.deepEqual(await droppedFiles({ items: [{ kind: 'string' }], files: [] }), []);
+});
+
+test('a Garmin CSV gives its totals and no day, gzipped too; another CSV says why not', async () => {
+  const totals = { days: [], reason: null, totals: { distance: 7500, descent: 1900 } };
+  assert.deepEqual(await readDays(new File([csv()], 'activity_1.csv'), { loadFit: noFit }), totals);
+  assert.deepEqual(await readDays(new File([gzipSync(csv())], 'a.csv.gz'), { loadFit: noFit }), totals);
+  assert.deepEqual(await readDays(new File(['name,age\nx,3\n'], 'other.csv')), { days: [], reason: REASONS.notGarmin });
+  assert.deepEqual(await readDays(new File([], 'empty.csv')), { days: [], reason: REASONS.notGarmin });
+});
+
+test('the activity number is found in the names Garmin gives its exports', () => {
+  for (const n of ['activity_12345678901.csv', 'activity_12345678901 (1).csv', 'activity_12345678901.gpx', '12345678901_ACTIVITY.fit', '12345678901.fit.gz']) {
+    assert.equal(activityNumber(n), '12345678901', n);
+  }
+  for (const n of ['day.gpx', '2026-01-12.csv', '20260112_ski.fit', 'activity_12.csv']) assert.equal(activityNumber(n), null, n);
 });

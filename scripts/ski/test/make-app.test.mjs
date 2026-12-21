@@ -6,7 +6,7 @@ import {
   MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
-  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec, bandPrints,
+  ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec, bandPrints, csvChoices, renamed,
 } from '../../../src/lib/atlas/browser/app.mjs';
 import { pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { VIEWS, boxZoom, seedFor, chooseSummit } from '../../../src/lib/atlas/ridge.mjs';
@@ -1058,4 +1058,57 @@ test('the memo draws a map again when a day is added', () => {
   const two = posterSvg({ ...args, days: [...one, dayAt(ZERMATT, { id: 2, lon: ZERMATT.at[0] + 0.01 })] });
   assert.notEqual(partOf(two, 0), partOf(first, 0));
   assert.equal(two, posterSvg({ ...args, memo: undefined, days: [...one, dayAt(ZERMATT, { id: 2, lon: ZERMATT.at[0] + 0.01 })] }));
+});
+
+// ---- numbers without a track (a Garmin CSV) --------------------------------------------------------------------
+const numbersOf = (entry, o = {}) => ({ id: '9@2026-01-12', date: '2026-01-12', resorts: [entry.id], totals: { distance: 7500, descent: 1900 }, ...o });
+
+test('numbers without a track change the numbers line and nothing else', () => {
+  const args = dayArgs(), before = posterSvg(args), after = posterSvg({ ...args, days: [numbersOf(ZERMATT)] });
+  assert.match(partOf(after, 0), /SWITZERLAND[^<]* · 1 DAY · 7\.5 KM · 1\u2009900 M</);
+  assert.ok(partOf(after, 0).includes('stroke="#B43521"'), 'the pistes keep their colours');
+  assert.ok(!after.includes('>Your runs<') && after.includes('>Intermediate<'), 'the legend gains nothing');
+  const plain = svg => svg.replace(/<text[^>]*>[^<]*SWITZERLAND[^<]*<\/text>/g, '');
+  assert.equal(plain(after), plain(before));
+});
+
+test('numbers without a track add to those of the tracks on the map', () => {
+  const track = { ...dayAt(ZERMATT), totals: { distance: 10_000, descent: 2000 } };
+  const both = date => partOf(posterSvg({ ...dayArgs(), days: [track, numbersOf(ZERMATT, { date })] }), 0);
+  assert.match(both('2026-01-13'), / · 2 DAYS · 17\.5 KM · 3\u2009900 M</);
+  assert.match(both('2026-01-12'), / · 1 DAY · 17\.5 KM · 3\u2009900 M</);
+  assert.equal(panelLines(planPoster([ZERMATT]).panels[0], [fixture], [track]).includes('class="runs"'), true);
+  const all = posterSvg({ ...dayArgs(), days: [track, ...[VERBIER, COURCHEVEL].map(e => numbersOf(e))] });
+  assert.ok(all.includes('>Your runs<') && all.includes('>Intermediate<'), 'maps with numbers alone still show piste colours');
+});
+
+test('the resort menu of a CSV offers the resorts on the poster and says what is missing', () => {
+  const row = (o = {}) => ({ date: null, resortIds: [], ...o });
+  assert.deepEqual(csvChoices(row(), []), { options: [], chosen: '', needs: 'needs its date and resort' });
+  assert.deepEqual(csvChoices(row(), [ZERMATT, VERBIER]), { options: [ZERMATT.id, VERBIER.id], chosen: '', needs: 'needs its date and resort' });
+  assert.deepEqual(csvChoices(row(), [ZERMATT]), { options: [ZERMATT.id], chosen: ZERMATT.id, needs: 'needs its date' }, 'the only one is chosen');
+  assert.deepEqual(csvChoices(row({ date: '2026-01-12' }), [ZERMATT, VERBIER]), { options: [ZERMATT.id, VERBIER.id], chosen: '', needs: 'needs its resort' });
+  const set = row({ date: '2026-01-12', resortIds: [VERBIER.id] });
+  assert.deepEqual(csvChoices(set, [ZERMATT, VERBIER]), { options: [ZERMATT.id, VERBIER.id], chosen: VERBIER.id, needs: '' });
+  assert.deepEqual(csvChoices(set, [ZERMATT]), { options: [ZERMATT.id, VERBIER.id], chosen: VERBIER.id, needs: '' }, 'kept when its chip is removed');
+});
+
+// ---- names written by the visitor --------------------------------------------------------------------------------
+test('renamed resorts: the names written, else their own; the picks themselves are not changed', () => {
+  const names = new Map([[ZERMATT.id, '  Our first week '], [VERBIER.id, '   ']]), out = renamed(ALPS, names);
+  assert.deepEqual(out.map(p => p.name), ['Our first week', VERBIER.name, TROIS.name, COURCHEVEL.name]);
+  assert.equal(ZERMATT.name, byId(ZERMATT.id).name);
+  assert.deepEqual(out.map(p => p.id), ALPS.map(p => p.id));
+  assert.equal(defaultTitle(renamed([ZERMATT, NISEKO], names)), `Our first week · ${NISEKO.name}`);
+});
+
+test('a new name is on the caption and the map label, also when the map is remembered; the maps stay the same', () => {
+  const args = { ...dayArgs(), memo: new Map() }, before = posterSvg(args);
+  const plan = planPoster(renamed(ALPS, new Map([[ZERMATT.id, 'Hut <week>']])));
+  const after = posterSvg({ ...args, plan });
+  assert.equal((partOf(after, 0).match(/>Hut &lt;week&gt;</g) ?? []).length, 3, 'caption, dot label and its halo, escaped');
+  assert.ok(!after.includes(ZERMATT.name));
+  assert.equal(partOf(after, 1), partOf(before, 1));
+  assert.deepEqual(plan.panels.map(p => p.key), args.plan.panels.map(p => p.key), 'nothing is loaded again');
+  assert.deepEqual(plan.stats, args.plan.stats);
 });

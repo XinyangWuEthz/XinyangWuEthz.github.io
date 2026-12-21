@@ -1,15 +1,17 @@
 // The dropped files and the ski days in them: read one at a time, matched to resorts, listed with what became of
-// each. No DOM: app.mjs draws the rows and turns the days into picks.
-import { isTrackFile, readDays } from './files.mjs';
+// each. A Garmin CSV has only numbers (totals): it is a day once the visitor has set its date and resort. No DOM:
+// app.mjs draws the rows and turns the days into picks.
+import { isTrackFile, readDays, activityNumber } from './files.mjs';
 import { REASONS, isDuplicate } from '../days.mjs';
 import { matchDay } from '../match.mjs';
 import { prepareDay, compactDay } from '../tracks.mjs';
 
+const sameActivity = (a, b) => activityNumber(a) !== null && activityNumber(a) === activityNumber(b);
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));   // lets the page update between files
 
 /** resorts(): Promise<resort[]>, the index once it has loaded. onChange(): after every change. */
 export function dayList({ resorts, onChange }) {
-  let rows = [];            // { id, file, date?, resortIds, options, reason?, day? } in the order read
+  let rows = [];            // { id, file, date?, resortIds, options, reason?, day? | totals? } in the order read
   let ignored = 0;          // files of other kinds (a dropped folder is full of them)
   let progress = null;      // { done, total } while files are read
   let nextId = 1, generation = 0;
@@ -21,7 +23,16 @@ export function dayList({ resorts, onChange }) {
     if (isDuplicate(day, rows.flatMap(r => r.day ?? []))) return addRow({ file, date: day.date, reason: REASONS.duplicate });
     const prepared = prepareDay(day), { ids, options } = matchDay(prepared.trimmed, index);
     if (!ids.length) return addRow({ file, date: day.date, reason: REASONS.noResort });
-    return addRow({ file, date: day.date, resortIds: ids, options, day: compactDay(prepared) });
+    // its recording says more than a CSV of the same activity: that one is listed again, as a copy
+    const copies = rows.filter(r => r.totals && sameActivity(r.file, file));
+    rows = rows.filter(r => !copies.includes(r));
+    addRow({ file, date: day.date, resortIds: ids, options, day: compactDay(prepared) });
+    for (const copy of copies) addRow({ file: copy.file, reason: REASONS.duplicate });
+  }
+
+  function addTotals(file, totals) {
+    if (rows.some(r => !r.reason && sameActivity(r.file, file))) return addRow({ file, reason: REASONS.duplicate });
+    return addRow({ file, date: null, totals });
   }
 
   async function readAll(files, mine) {
@@ -32,9 +43,10 @@ export function dayList({ resorts, onChange }) {
     }
     for (const file of files) {
       if (mine !== generation) return;   // cleared meanwhile
-      const { days, reason } = await readDays(file);
+      const { days, reason, totals } = await readDays(file);
       if (mine !== generation) return;
       if (reason) addRow({ file: file.name, reason });
+      if (totals) addTotals(file.name, totals);
       for (const day of days) addDay(file.name, day, index);
       progress.done++;
       onChange();
@@ -65,9 +77,19 @@ export function dayList({ resorts, onChange }) {
       r.resortIds = [resortId];
       onChange();
     },
+    /** Sets the date and the resort of a CSV's numbers; null for one not known yet. */
+    place(id, { date, resortId }) {
+      const r = rows.find(row => row.id === id);
+      if (!r?.totals) return;
+      r.date = date;
+      r.resortIds = resortId ? [resortId] : [];
+      onChange();
+    },
     rows: () => rows.map(({ day, ...row }) => ({ ...row })),
-    /** Compact days (tracks.mjs) with id and resorts, as posterSvg takes them. */
-    days: () => rows.filter(r => r.day).map(r => ({ ...r.day, id: r.id, resorts: r.resortIds })),
+    /** Compact days (tracks.mjs) with id and resorts, as posterSvg takes them; a placed CSV has only its totals. */
+    days: () => rows.filter(r => r.day || (r.totals && r.date && r.resortIds.length)).map(r => (r.day
+      ? { ...r.day, id: r.id, resorts: r.resortIds }
+      : { id: `${r.id}@${r.date}`, date: r.date, resorts: r.resortIds, totals: r.totals })),
     ignored: () => ignored,
     busy: () => (progress ? { ...progress } : null),
   };

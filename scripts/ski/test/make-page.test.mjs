@@ -129,12 +129,13 @@ test('your days: a drop area with a file picker, the list, Clear all and a note 
   const input = html.match(/<input[^>]*id="days-input"[^>]*>/)?.[0] ?? '';
   assert.match(input, /type="file"/);
   assert.match(input, /\smultiple/);
-  assert.match(input, /accept="\.gpx,\.fit,\.gz"/);
+  assert.match(input, /accept="\.gpx,\.fit,\.csv,\.gz"/);
   assert.match(html, /<label[^>]*for="days-input"[^>]*>choose files<\/label>/);
   assert.match(html, /<ul[^>]*id="days-list"/);
   assert.match(html.match(/<button[^>]*id="days-clear"[^>]*>/)?.[0] ?? '', /\shidden/);
   assert.match(html.match(/<p[^>]*id="days-note"[^>]*>/)?.[0] ?? '', /aria-live="polite"/);
-  for (const t of ['Your days', 'Drop GPX or FIT files here, or', 'Export them from your watch or Strava. Folders work too.']) assert.ok(text.includes(t), t);
+  for (const t of ['Your days', 'Drop GPX, FIT or CSV files here, or', 'Export them from your watch or Strava. Folders work too.',
+    'A Garmin activity CSV adds only its numbers, no runs on the map.']) assert.ok(text.includes(t), t);
 });
 
 test('the FIT library is in a chunk of its own, not loaded with the page', () => {
@@ -150,4 +151,11 @@ test('the FIT library is in a chunk of its own, not loaded with the page', () =>
     for (const m of read(`${dir}/${f}`).matchAll(/(?:from|import)\s*"\.\/([^"]+\.js)"/g)) first.push(m[1]);
   }
   assert.deepEqual([...seen].filter(isFit), []);
+});
+
+test('names on the maps: a labelled list the script fills, hidden until a resort is picked', () => {
+  const field = html.match(/<div[^>]*id="names-field"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.match(field, /^<div[^>]*\shidden/);
+  assert.ok(field.includes('Names on the maps'));
+  assert.match(field, /<ul[^>]*id="poster-names"/);
 });

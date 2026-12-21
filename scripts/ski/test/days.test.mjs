@@ -1,9 +1,10 @@
 // Reading ski days from GPX text and parsed FIT data, on synthetic tracks only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REASONS, localDate, daysFromGpx, daysFromFit, isDuplicate, skiTotals, pointsFromFit } from '../../../src/lib/atlas/days.mjs';
+import { REASONS, localDate, daysFromGpx, daysFromFit, isDuplicate, skiTotals, pointsFromFit, totalsFromCsv } from '../../../src/lib/atlas/days.mjs';
 import { splitRunsLifts } from '../../../src/lib/atlas/segments.mjs';
 import { skiPoints, gpx } from './ski-day.mjs';
+import { csv } from './ski-csv.mjs';
 
 const utc = (...a) => Date.UTC(...a) / 1000;
 const one = r => { assert.equal(r.reason, null); assert.equal(r.days.length, 1); return r.days[0]; };
@@ -14,7 +15,7 @@ const hike = Array.from({ length: 960 }, (_, k) => ({ lon: 7.7, lat: 46 + k * 1e
 
 test('the reasons a file is left out', () => assert.deepEqual(REASONS, {
   unreadable: 'could not read', notSki: 'not a ski day', noResort: 'no resort found', duplicate: 'already added',
-  folder: 'could not read the whole folder',
+  folder: 'could not read the whole folder', notGarmin: 'not a Garmin ski activity',
 }));
 
 test('a GPX ski day', () => {
@@ -157,4 +158,39 @@ test('the same day twice', () => {
   const afternoon = skiPoints({ t0: utc(2026, 0, 12, 13) });
   assert.equal(isDuplicate(day(afternoon), [day(morning)]), false);
   assert.equal(isDuplicate(day(morning), []), false);
+});
+
+// ---- a Garmin CSV --------------------------------------------------------------------------------------------
+const near = (got, distance, descent) => {
+  assert.ok(got, 'read');
+  assert.ok(Math.abs(got.distance - distance) < 1 && Math.abs(got.descent - descent) < 1, JSON.stringify(got));
+};
+
+test('a Garmin ski CSV gives the distance and descent of its summary, whatever the language of its header', () => {
+  near(totalsFromCsv(csv()), 7500, 1900);
+  near(totalsFromCsv(`\ufeff${csv({ head: ['Runs', 'Time', 'Moving Time', 'Distance', 'Total Descent', 'Max Speed', 'Avg Speed'] })}`), 7500, 1900);
+  near(totalsFromCsv(csv().replaceAll('"7:38.4"', '"a ""quoted"", name"').replaceAll('\r\n', '\n')), 7500, 1900);
+  near(totalsFromCsv(csv({ runs: [['2.50', '480']], total: ['2.50', '480'] })), 2500, 480);
+});
+
+test('a decimal comma is read as one', () =>
+  near(totalsFromCsv(csv({ runs: [['2,50', '480'], ['3,10', '1.020'], ['1,90', '400']], total: ['7,50', '1.900'] })), 7500, 1900));
+
+test('miles and feet are recognised by how steep the numbers are', () =>
+  near(totalsFromCsv(csv({ runs: [['1.55', '1,575'], ['1.93', '3,346'], ['1.18', '1,312']], total: ['4.66', '6,233'] })), 4.66 * 1609.344, 6233 * 0.3048));
+
+test('a run without a number counts as nothing', () =>
+  near(totalsFromCsv(csv({ runs: [['7.50', '1,900'], ['--', '--']] })), 7500, 1900));
+
+test('any other CSV is refused', () => {
+  const refused = text => assert.equal(totalsFromCsv(text), null, text.slice(0, 60));
+  refused('');
+  refused('name,age\nx,3\n');
+  refused(csv({ runs: [] }));
+  refused(csv({ total: ['9.50', '1,900'] }));                         // the runs do not add up to the summary
+  refused(csv({ total: ['7.50', '2,900'] }));
+  refused(csv({ total: ['--', '--'] }));
+  refused(csv({ runs: [['1.00', '5:30'], ['1.00', '5:40']], total: ['2.00', '5:35'] }));   // a run on foot: laps with a pace
+  refused(csv({ runs: [['30.00', '25.1']], total: ['30.00', '25.1'] }));                   // one lap on a bike: its speed
+  refused(csv({ runs: [['1.00', '9,000']], total: ['1.00', '9,000'] }));                   // steeper than falling
 });

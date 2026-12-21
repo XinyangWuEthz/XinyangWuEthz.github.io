@@ -12,9 +12,9 @@
 // or retried pick never overwrites newer data. The preview recomposes (debounced) whenever picks, title
 // or data change. A failure affects only its panel: the poster composes without it.
 //
-// The visitor's own days (dayList.mjs) are read from dropped GPX and FIT files, here in the browser only: no request
-// carries a track point, piste and terrain requests use the resorts' boxes. The picks follow from the resorts picked
-// by hand, the chips removed and the days (mergePicks); each panel draws the days skied at its resorts.
+// The visitor's own days (dayList.mjs) are read from dropped GPX, FIT and Garmin CSV files, here in the browser only:
+// no request carries a track point, piste and terrain requests use the resorts' boxes. The picks follow from the
+// resorts picked by hand, the chips removed and the days (mergePicks); each panel draws the days skied at its resorts.
 //
 // Every request ends: tiles abort after 30 s (tiles.mjs), Overpass attempts after 30 s each (overpass.mjs), a
 // worker job with no answer after 90 s (the worker is restarted). Removing a pick aborts its Overpass request,
@@ -48,7 +48,7 @@ import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
 import { printDpi, pageFor, formatsFor, sharpnessLine, fileSuffix } from '../paper.mjs';
 import { pdfFromJpeg } from '../pdf.mjs';
-import { clipToFrame, trackLineSets, panelNumbers, numbersLine } from '../tracks.mjs';
+import { clipToFrame, trackLineSets, panelNumbers, numbersLine, amounts } from '../tracks.mjs';
 import { jpegBytes, svgBytes, sizeHint } from '../sizes.mjs';
 
 export const MAX_PICKS = 9;
@@ -85,6 +85,19 @@ export function mergePicks({ picks, manual, dismissed, days, byId }) {
   const entries = ids => ids.map(id => byId.get(id)).filter(Boolean);
   return { picks: [...shown, ...entries([...wanted].filter(id => !have.has(id)))], left: entries(left), dismissed: kept };
 }
+
+/** The resort menu of a Garmin CSV's row (dayList) and what it still needs: options are the resorts on the poster and
+ *  its own, should that chip be gone; the only one is chosen. */
+export function csvChoices(row, picks) {
+  const own = row.resortIds[0], options = picks.map(p => p.id);
+  if (own && !options.includes(own)) options.push(own);
+  const chosen = own ?? (options.length === 1 ? options[0] : '');
+  const missing = [!row.date && 'date', !chosen && 'resort'].filter(Boolean);
+  return { options, chosen, needs: missing.length ? `needs its ${missing.join(' and ')}` : '' };
+}
+
+/** The picks under the names the visitor wrote (names: Map<id, text>); an empty one leaves the resort's own. */
+export const renamed = (picks, names) => picks.map(p => ({ ...p, name: names.get(p.id)?.trim() || p.name }));
 
 export const defaultTitle = picks => picks.map(p => p.name).join(' · ');
 
@@ -189,16 +202,16 @@ function composePanels(plan, terrain, pistes, memo, days) {
   const panels = plan.panels.map(p => {
     const own = daysOn(p, days);
     const parsed = p.entries.map(e => pistes.get(e.id)).filter(Boolean);
-    const key = `${p.key}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`
+    const key = `${p.key}|${JSON.stringify(p.entries.map(e => e.name))}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`
       + (own.length ? `|days:${own.map(d => `${d.id}/${panelCountOf(d)}`).join(',')}` : '');
     const drawn = memo?.get(key) ?? {
-      linesSvg: panelLines(p, parsed, own), marks: panelMarks(p, parsed),
+      linesSvg: panelLines(p, parsed, own.filter(d => d.drawn)), marks: panelMarks(p, parsed),
       ...(own.length ? { numbers: numbersLine(panelNumbers(own, p, panelCountOf)) } : {}),
     };
     used.set(key, drawn);
     return {
       numeral: p.numeral, name: p.name, country: p.country, w: p.w, h: p.h, mPerUnit: p.mPerUnit,
-      terrainSvg: terrain.get(p.key) ?? blankSvg(p.w, p.h), ...drawn,
+      terrainSvg: terrain.get(p.key) ?? blankSvg(p.w, p.h), tracked: own.some(d => d.drawn), ...drawn,
     };
   });
   if (memo) { memo.clear(); for (const [k, v] of used) memo.set(k, v); }
@@ -211,7 +224,8 @@ function composePanels(plan, terrain, pistes, memo, days) {
  * ridges (optional): Map<ridge key, { png, paper, name, alt, peakX }>, the prints drawn so far; the band gets one slot
  * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
  * between calls. days: your days, prepareDay or compactDay output with id (one per content) and resorts
- * (resort ids); each is drawn on every panel with one of its resorts.
+ * (resort ids); each is drawn on every panel with one of its resorts. A day with totals and no track (a Garmin CSV)
+ * only adds to the numbers.
  */
 export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page, days = [] }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
@@ -219,7 +233,7 @@ export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 
   const band = plan.panels.map(p => ({ numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
   const layout = layoutFor(plan, { kind, only, page });
   if (kind === 'maps') return composeMaps({ layout, band, panels, fonts });
-  const tracked = panels.filter(p => p.numbers).length;
+  const tracked = panels.filter(p => p.tracked).length;
   const legend = !tracked ? 'pistes' : tracked === panels.length ? 'tracks' : 'mixed';
   return composePoster({ layout, title, stats: plan.stats, band, panels, fonts, legend });
 }
@@ -650,7 +664,7 @@ export function start(doc = document) {
   const $ = id => doc.getElementById(id);
   const ui = {
     search: $('resort-search'), results: $('resort-results'), none: $('resort-none'), note: $('pick-note'), picks: $('picks'),
-    title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
+    title: $('poster-title'), namesField: $('names-field'), names: $('poster-names'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
     days: $('days-list'), daysNote: $('days-note'), daysDrop: $('days-drop'), daysInput: $('days-input'), daysClear: $('days-clear'),
@@ -680,6 +694,7 @@ export function start(doc = document) {
     terrain: new Map(),   // panel key → { status, svg? }
     ridges: null,         // ridge key → { status, print? } (ridgeWork's jobs)
     byId: new Map(),      // the index by resort id
+    names: new Map(),     // resort id → the name the visitor wrote for the poster
     manual: new Set(), dismissed: new Set(), left: [],   // picked by hand, chips removed, no place on the poster (mergePicks)
   };
   const memo = new Map();
@@ -687,6 +702,7 @@ export function start(doc = document) {
   // ---- work queues: one Overpass request and one terrain panel at a time ----
   const pistesQueue = [], terrainQueue = [];
   let pistesBusy = false, terrainBusy = false;
+  const named = () => renamed(state.picks, state.names);   // the picks as the poster names them
   const isPicked = id => state.picks.some(p => p.id === id);
   const neededKeys = () => new Set(state.plan.panels.map(p => p.key));
 
@@ -806,7 +822,7 @@ export function start(doc = document) {
   const data = () => ({
     plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo, days: days.days(),
   });
-  const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(state.picks));
+  const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(named()));
 
   // ---- preview ----
   let previewTimer = 0;
@@ -929,16 +945,48 @@ export function start(doc = document) {
 
   // ---- picks, chips, title, downloads ----
   function picksChanged() {
-    state.plan = planPoster(state.picks);
     if (!state.picks.length) state.titleEdited = false;
-    ui.title.placeholder = defaultTitle(state.picks) || 'Pick a resort first';
-    if (!state.titleEdited) ui.title.value = defaultTitle(state.picks);
     ui.title.disabled = !state.picks.length;
+    namesChanged();
     renderChips();
-    renderDownloads();
+    renderNames();
     ensureWork();
     renderStatus();
     schedulePreview(0);
+  }
+
+  // The same maps under other names: nothing is loaded again.
+  function namesChanged() {
+    state.plan = planPoster(named());
+    ui.title.placeholder = defaultTitle(named()) || 'Pick a resort first';
+    if (!state.titleEdited) ui.title.value = defaultTitle(named());
+    renderDownloads();
+  }
+
+  // A field per resort for its name on the poster, made once so it keeps focus and text. Emptied, it shows the
+  // resort's own name again, as the title does; a resort that is removed and picked again keeps what was written.
+  const nameRows = new Map();   // resort id → li
+  function renderNames() {
+    ui.namesField.hidden = !state.picks.length;
+    for (const { id, name } of state.picks) if (!nameRows.has(id)) {
+      const li = doc.createElement('li'), input = doc.createElement('input');
+      input.type = 'text';
+      input.maxLength = 80;
+      input.autocomplete = 'off';
+      input.value = state.names.get(id) ?? name;
+      input.placeholder = name;
+      input.setAttribute('aria-label', `Name on the map for ${name}`);
+      input.addEventListener('input', () => {
+        state.names.set(id, input.value);
+        namesChanged();
+        renderStatus();
+        schedulePreview(300);
+      });
+      li.append(input);
+      nameRows.set(id, li);
+    }
+    const now = state.picks.map(p => nameRows.get(p.id));
+    if (now.length !== ui.names.children.length || now.some((li, i) => li !== ui.names.children[i])) ui.names.replaceChildren(...now);
   }
 
   function renderChips() {
@@ -1019,17 +1067,20 @@ export function start(doc = document) {
     Object.assign(state, mergePicks({ ...state, days: days.days() }));
     renderDays();
     if (state.picks.map(p => p.id).join() !== before) picksChanged(); else schedulePreview();
+    // a dated CSV takes the only resort there is, which its menu shows as chosen
+    const waiting = days.rows().find(r => r.totals && r.date && !r.resortIds.length);
+    if (waiting && state.picks.length === 1) days.place(waiting.id, { date: waiting.date, resortId: state.picks[0].id });
   }
 
   let filesAdded = false;
   const addFiles = files => { filesAdded = true; days.add(files); };
 
-  const dayRows = new Map();   // row id → its li, made once, so a select or button keeps focus while files are read
+  const dayRows = new Map();   // row id → { li, update? }, made once, so a field or button keeps focus while files are read
   const longDate = date => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const resortName = id => state.byId.get(id)?.name ?? '';
 
   function dayRow(row) {
-    const li = doc.createElement('li'), what = doc.createElement('span'), x = doc.createElement('button');
+    const li = doc.createElement('li'), what = doc.createElement('span');
     const place = row.resortIds.map(resortName).join(' · '), label = row.reason ? row.file : `${longDate(row.date)}, ${place}`;
     what.className = 'what';
     if (row.reason) {
@@ -1049,6 +1100,43 @@ export function start(doc = document) {
       what.textContent = `${longDate(row.date)} · ${place}`;
       li.append(what);
     }
+    addRemove(li, row, label);
+    return { li };
+  }
+
+  // The numbers of a Garmin CSV, with a date field and a resort menu: the file names neither.
+  function csvRow(row) {
+    const [li, what, needs, date, select] = ['li', 'span', 'span', 'input', 'select'].map(tag => doc.createElement(tag));
+    const { km, m } = amounts({ km: row.totals.distance / 1000, m: row.totals.descent }), numbers = `${km} km · ${m} m`;
+    li.className = 'csv';
+    what.className = 'what';
+    needs.className = 'needs';
+    what.append(numbers, needs);
+    date.type = 'date';
+    date.min = '1980-01-01';   // a year half typed (0002) is no date yet
+    date.max = new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+    date.setAttribute('aria-label', `Date of ${row.file}`);
+    select.setAttribute('aria-label', `Resort of ${row.file}`);
+    const place = () => days.place(row.id, { date: date.validity.valid && date.value ? date.value : null, resortId: select.value || null });
+    date.addEventListener('change', place);
+    select.addEventListener('change', () => { state.dismissed.delete(select.value); place(); });
+    li.append(what);
+    addRemove(li, row, `${row.file}, ${numbers}`);
+    li.append(date, select);
+    let shown;
+    const update = now => {
+      const { options, chosen, needs: text } = csvChoices(now, state.picks), key = JSON.stringify([options, chosen]);
+      needs.textContent = text && ` · ${text}`;
+      if (key === shown) return;
+      shown = key;
+      select.replaceChildren(...(chosen ? [] : [new Option(options.length ? 'Choose resort' : 'Add its resort above', '')]),
+        ...options.map(id => new Option(resortName(id), id, false, id === chosen)));
+    };
+    return { li, update };
+  }
+
+  function addRemove(li, row, label) {
+    const x = doc.createElement('button');
     li.title = row.file;
     x.type = 'button';
     x.textContent = '×';
@@ -1059,15 +1147,17 @@ export function start(doc = document) {
       next.focus();
     });
     li.append(x);
-    return li;
   }
 
   function renderDays() {
     const rows = days.rows(), ids = new Set(rows.map(r => r.id)), busy = days.busy(), ignored = days.ignored();
-    for (const [id, li] of dayRows) if (!ids.has(id)) { li.remove(); dayRows.delete(id); }
-    for (const row of rows) if (!dayRows.has(row.id)) {
-      dayRows.set(row.id, dayRow(row));
-      ui.days.append(dayRows.get(row.id));
+    for (const [id, { li }] of dayRows) if (!ids.has(id)) { li.remove(); dayRows.delete(id); }
+    for (const row of rows) {
+      if (!dayRows.has(row.id)) {
+        dayRows.set(row.id, row.totals ? csvRow(row) : dayRow(row));
+        ui.days.append(dayRows.get(row.id).li);
+      }
+      dayRows.get(row.id).update?.(row);
     }
     ui.daysClear.hidden = !rows.length && !ignored && !busy;
     const notes = [];

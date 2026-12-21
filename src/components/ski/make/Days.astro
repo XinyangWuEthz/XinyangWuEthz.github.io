@@ -6,10 +6,11 @@
   <p class="field-label">Your days</p>
   <div id="days-drop" class="drop">
     <p>
-      Drop GPX or FIT files here, or
-      <input id="days-input" type="file" multiple accept=".gpx,.fit,.gz" /><label for="days-input">choose files</label>
+      Drop GPX, FIT or CSV files here, or
+      <input id="days-input" type="file" multiple accept=".gpx,.fit,.csv,.gz" /><label for="days-input">choose files</label>
     </p>
     <p class="small">Export them from your watch or Strava. Folders work too.</p>
+    <p class="small">A Garmin activity CSV adds only its numbers, no runs on the map.</p>
   </div>
   <p id="days-note" class="small" aria-live="polite"></p>
   <ul id="days-list" aria-label="Files read"></ul>
@@ -92,6 +93,34 @@
     flex: 1 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  /* a CSV's numbers and its remove button, then its date and resort */
+  #days-list :global(li.csv) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 4px;
+  }
+  #days-list :global(.csv .what) {
+    flex-basis: calc(100% - 40px);
+  }
+  #days-list :global(.needs) {
+    color: #6e6f6b;
+  }
+  #days-list :global(input) {
+    flex: none;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+  }
+  #days-list :global(input:focus-visible) {
+    outline: 2px solid #1237b0;
+  }
+  #days-list :global(.csv select) {
+    flex-basis: 8em; /* beside the date, a long name cut */
+    width: auto;
+    margin-left: 0;
   }
   #days-list :global(.date) {
     flex: none;

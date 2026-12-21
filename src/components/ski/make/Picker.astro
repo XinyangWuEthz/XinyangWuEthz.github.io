@@ -1,5 +1,6 @@
 ---
-// Resort search (combobox + listbox), the picked resorts as chips, the slot (your days), and the editable title.
+// Resort search (combobox + listbox), the picked resorts as chips, the slot (your days), the editable title and the
+// names on the maps.
 // Static shell only: src/lib/atlas/browser/app.mjs fills the lists and enables the inputs.
 ---
 <section class="picker" aria-label="Pick resorts">
@@ -27,6 +28,11 @@
 
   <label class="field-label" for="poster-title">Title</label>
   <input id="poster-title" type="text" maxlength="120" autocomplete="off" placeholder="Pick a resort first" disabled />
+
+  <div id="names-field" class="names" hidden>
+    <p id="names-label" class="field-label">Names on the maps</p>
+    <ul id="poster-names" aria-labelledby="names-label"></ul>
+  </div>
 </section>
 
 <style>
@@ -43,7 +49,8 @@
   .field-label + * {
     margin-top: 6px;
   }
-  input {
+  input,
+  .names :global(input) {
     width: 100%;
     border: 0;
     border-bottom: 1px solid #d0d0ca;
@@ -56,18 +63,35 @@
     -webkit-appearance: none;
     appearance: none;
   }
-  input:focus {
+  input:focus,
+  .names :global(input:focus) {
     outline: none;
     border-bottom-color: #1237b0;
   }
-  input:focus-visible {
+  input:focus-visible,
+  .names :global(input:focus-visible) {
     box-shadow: 0 1px 0 #1237b0;
   }
   input:disabled {
     color: #6e6f6b;
   }
-  input::placeholder {
+  input::placeholder,
+  .names :global(input::placeholder) {
     color: #9a9a95;
+  }
+  .names {
+    margin-top: 24px;
+  }
+  .names p {
+    margin: 0;
+  }
+  .names ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .names :global(input) {
+    font-size: 16px;
   }
   .search {
     position: relative;

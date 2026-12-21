@@ -1,9 +1,13 @@
 // The visitor's recordings, read in the browser and never sent anywhere: .gpx and .fit files, gzipped or not (Strava
-// exports .fit.gz and .gpx.gz), dropped, picked, or inside dropped folders.
-import { daysFromGpx, daysFromFit, REASONS } from '../days.mjs';
+// exports .fit.gz and .gpx.gz), and Garmin's .csv of one activity; dropped, picked, or inside dropped folders.
+import { daysFromGpx, daysFromFit, totalsFromCsv, REASONS } from '../days.mjs';
 
-const TRACK_FILE = /\.(gpx|fit)(\.gz)?$/i;
+const TRACK_FILE = /\.(gpx|fit|csv)(\.gz)?$/i;
 export const isTrackFile = name => TRACK_FILE.test(name);
+
+/** Garmin's number of the activity, which it puts in the name of every export of it (activity_….csv and .gpx,
+ *  …_ACTIVITY.fit), or null. Nine digits or more: shorter ones are dates. */
+export const activityNumber = name => /(?:^|_)(\d{9,})(?=[_. ])/.exec(name)?.[1] ?? null;
 
 // The parser is large, so it is fetched only when a FIT file is read.
 const loadFitParser = () => import('fit-file-parser');
@@ -15,14 +19,19 @@ async function parseFit(bytes, loadFit) {
   return new FitParser({ force: true, lengthUnit: 'm', mode: 'list' }).parseAsync(bytes);
 }
 
-/** One file → { days, reason } as daysFromGpx / daysFromFit. Never rejects: whatever goes wrong is REASONS.unreadable. */
+/** One file → { days, reason } as daysFromGpx / daysFromFit; a Garmin CSV has no day but adds totals ({ distance,
+ *  descent }). Never rejects: whatever goes wrong is REASONS.unreadable. */
 export async function readDays(file, { loadFit = loadFitParser } = {}) {
   if (file.unfinished) return { days: [], reason: REASONS.folder };
   try {
     const [, kind, gz] = file.name.match(TRACK_FILE);
     let bytes = await file.arrayBuffer();
     if (gz) bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    return kind.toLowerCase() === 'gpx' ? daysFromGpx(new TextDecoder().decode(bytes)) : daysFromFit(await parseFit(bytes, loadFit));
+    if (kind.toLowerCase() === 'fit') return daysFromFit(await parseFit(bytes, loadFit));
+    const text = new TextDecoder().decode(bytes);
+    if (kind.toLowerCase() === 'gpx') return daysFromGpx(text);
+    const totals = totalsFromCsv(text);
+    return totals ? { days: [], reason: null, totals } : { days: [], reason: REASONS.notGarmin };
   } catch {
     return { days: [], reason: REASONS.unreadable };
   }

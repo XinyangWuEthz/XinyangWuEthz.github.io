@@ -1,11 +1,12 @@
-// Ski days from a recording's content: GPX text, or FIT data as fit-file-parser returns it. Nothing here reads files.
+// Ski days from a recording's content: GPX text, or FIT data as fit-file-parser returns it, and the numbers of a day
+// from a Garmin CSV. Nothing here reads files.
 // A day is { date, points: [{ lon, lat, alt, t }], totals: { distance, descent } | null }, t in seconds, metres.
 import { splitRunsLifts, countRuns } from './segments.mjs';
 
 export const SKI_SPORTS = ['alpine_skiing', 'snowboarding'];
 export const REASONS = {
   unreadable: 'could not read', notSki: 'not a ski day', noResort: 'no resort found', duplicate: 'already added',
-  folder: 'could not read the whole folder',
+  folder: 'could not read the whole folder', notGarmin: 'not a Garmin ski activity',
 };
 const none = reason => ({ days: [], reason });
 
@@ -112,6 +113,39 @@ export function daysFromGpx(text) {
   }
   const days = [...byDate].filter(([, pts]) => skied(pts)).map(([date, pts]) => ({ date, points: pts, totals: null }));
   return days.length ? { days, reason: null } : none(REASONS.notSki);
+}
+
+// ---- a Garmin CSV ------------------------------------------------------------------------------------------
+// What Garmin Connect exports for one ski activity: a row per run, then the summary. It has no positions and no date,
+// only the numbers. The header's language varies and is not read: the runs must add up to the summary instead.
+const DISTANCE = 3, DESCENT = 4;   // columns
+const cellsOf = line => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map(([, quoted, bare]) => (quoted ?? bare).replace(/""/g, '"').trim());
+
+// 1,102.5 or 1.102,5; what does not fit the reading is no number
+const readings = [[/^(\d+|\d{1,3}([,’'\s]\d{3})+)(\.\d+)?$/, /[,’'\s]/g], [/^(\d+|\d{1,3}([.’'\s]\d{3})+)(,\d+)?$/, /[.’'\s]/g]]
+  .map(([shape, grouping]) => cell => (shape.test(cell) ? Number(cell.replace(grouping, '').replace(',', '.')) : NaN));
+
+/** The summary's number in a column, or NaN when the runs do not add up to it (within 1 % and their rounding). */
+function checkedTotal(rows, column, read, unit) {
+  const value = row => (/^-*$/.test(row[column] ?? '') ? 0 : read(row[column]));
+  const runs = rows.slice(0, -1), total = value(rows[rows.length - 1]);
+  const off = Math.abs(runs.reduce((sum, row) => sum + value(row), 0) - total);
+  return off <= 0.01 * total + 0.5 * unit * runs.length ? total : NaN;
+}
+
+/** CSV text → { distance, descent } in metres, or null when it is not a Garmin ski activity. */
+export function totalsFromCsv(text) {
+  const rows = text.replace(/^\ufeff/, '').split(/\r?\n/).filter(line => line.trim()).slice(1).map(cellsOf);
+  if (rows.length < 2) return null;
+  for (const read of readings) {
+    const distance = checkedTotal(rows, DISTANCE, read, 0.01), descent = checkedTotal(rows, DESCENT, read, 1);
+    // The units are not named, but skiing drops 50 to 400 m per km, which is over 400 ft per mile. A speed or a
+    // misread decimal in either column falls outside both.
+    const steepness = descent / distance;
+    if (steepness >= 50 && steepness <= 400) return { distance: distance * 1000, descent };
+    if (steepness > 400 && steepness <= 2600) return { distance: distance * 1609.344, descent: descent * 0.3048 };
+  }
+  return null;
 }
 
 // ---- the same day again ------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import { dayList } from '../../../src/lib/atlas/browser/dayList.mjs';
 import { mergePicks } from '../../../src/lib/atlas/browser/app.mjs';
 import { REASONS } from '../../../src/lib/atlas/days.mjs';
 import { skiPoints, gpx } from './ski-day.mjs';
+import { csv } from './ski-csv.mjs';
 
 const A = { id: 'a', name: 'Alpha', at: [7.7, 46.005], box: [7.6, 45.95, 7.8, 46.05] };
 const B = { id: 'b', name: 'Beta', at: [7.75, 46.05], box: [7.5, 45.9, 7.9, 46.1] };   // holds Alpha
@@ -123,6 +124,55 @@ test('without a resort index the files are not read, and the list is not stuck',
   const { l } = list(async () => { throw new Error('offline'); });
   await l.add([file('one.gpx')]);
   assert.deepEqual([l.rows(), l.busy()], [[], null]);
+});
+
+// ---- a Garmin CSV: numbers only, placed by hand ---------------------------------------------------------------
+const csvFile = (name = 'activity_12345678901.csv') => new File([csv()], name);
+
+test('a CSV is listed with its numbers and is a day once it has a date and a resort', async () => {
+  const { l } = list();
+  await l.add([csvFile()]);
+  const [row] = l.rows();
+  assert.deepEqual([row.file, row.totals, row.date, row.resortIds, row.reason],
+    ['activity_12345678901.csv', { distance: 7500, descent: 1900 }, null, [], undefined]);
+  l.place(row.id, { date: '2026-01-12', resortId: null });
+  assert.deepEqual(l.days(), [], 'no resort yet');
+  l.place(row.id, { date: null, resortId: 'c' });
+  assert.deepEqual(l.days(), [], 'no date yet');
+  l.place(row.id, { date: '2026-01-12', resortId: 'c' });
+  assert.deepEqual(l.days().map(({ id, ...d }) => d), [{ date: '2026-01-12', resorts: ['c'], totals: { distance: 7500, descent: 1900 } }]);
+  l.place(row.id, { date: null, resortId: 'c' });
+  assert.deepEqual(l.days(), [], 'a date taken away takes the day away');
+});
+
+test('another date or resort is another content: the id a map is remembered by changes', async () => {
+  const { l } = list();
+  await l.add([csvFile(), file('one.gpx')]);
+  const [{ id }, track] = l.rows(), idOn = date => { l.place(id, { date, resortId: 'c' }); return l.days()[0].id; };
+  assert.notEqual(idOn('2026-01-12'), idOn('2026-01-13'));
+  assert.equal(new Set(l.days().map(d => d.id)).size, 2);
+  l.place(track.id, { date: '2026-02-01', resortId: 'c' });
+  assert.deepEqual([l.rows()[1].date, l.rows()[1].resortIds], ['2026-01-12', ['a']], 'a recording is not placed by hand');
+});
+
+test('the recording of the same activity wins over its CSV, in either order; a second CSV is the first again', async () => {
+  const states = async files => { const { l } = list(); await l.add(files); return l.rows().map(r => [r.file, r.reason]); };
+  const track = file('activity_12345678901.gpx'), other = file('activity_99945678901.gpx');
+  const kept = ['activity_12345678901.gpx', undefined], out = ['activity_12345678901.csv', REASONS.duplicate];
+  assert.deepEqual(await states([track, csvFile()]), [kept, out]);
+  assert.deepEqual(await states([csvFile(), track]), [kept, out]);
+  assert.deepEqual(await states([csvFile(), other]), [[out[0], undefined], ['activity_99945678901.gpx', undefined]]);
+  assert.deepEqual(await states([csvFile(), csvFile('activity_12345678901 (1).csv')]), [[out[0], undefined], ['activity_12345678901 (1).csv', REASONS.duplicate]]);
+  assert.deepEqual(await states([csvFile('a.csv'), csvFile('b.csv')]), [['a.csv', undefined], ['b.csv', undefined]], 'without a number they cannot be told apart');
+});
+
+test('a recording that is left out does not push out its CSV', async () => {
+  const { l } = list();
+  await l.add([csvFile(), file('activity_12345678901.gpx', { lon: -30, lat: 40 })]);
+  assert.deepEqual(l.rows().map(r => r.reason), [undefined, REASONS.noResort]);
+  const again = list().l;
+  await again.add([file('activity_12345678901.gpx', { lon: -30, lat: 40 }), csvFile()]);
+  assert.deepEqual(again.rows().map(r => r.reason), [REASONS.noResort, undefined]);
 });
 
 // ---- the picks the days make -------------------------------------------------------------------------------
