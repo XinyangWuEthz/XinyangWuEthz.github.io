@@ -71,7 +71,7 @@ The site build reads the generated files. Peak heights compare daily distance, d
 
 ## Ski Poster Tool
 
-`/ski/make/` lets a visitor pick resorts and download a poster as PDF (the default), PNG or SVG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `https://tiles.openskimap.org/geojson/ski_areas.geojson` (OpenSkiMap) to `data-raw/ski/openskimap/ski_areas.geojson`, then run:
+`/ski/make/` lets a visitor pick resorts and download a poster as PDF (the default), JPG or SVG. Piste and lift data is fetched in the browser from Overpass and terrain from AWS terrain tiles. Only the resort search list is prebuilt. To rebuild it, download `https://tiles.openskimap.org/geojson/ski_areas.geojson` (OpenSkiMap) to `data-raw/ski/openskimap/ski_areas.geojson`, then run:
 
 ```bash
 npm run ski:resorts -- --in data-raw/ski/openskimap/ski_areas.geojson --out public/ski/make/resorts.json --date YYYY-MM-DD
@@ -83,4 +83,6 @@ Data credits come from the `ATTRIBUTION` constant in `src/lib/atlas/compose.mjs`
 
 The poster's top band draws an engraved mountain per map panel from real terrain. The page tries these Overpass servers in order and falls back between them: overpass-api.de, overpass.openstreetmap.fr, overpass.private.coffee, overpass.kumi.systems.
 
-Paper sizes are listed in `src/lib/atlas/paper.mjs`: A4 to A1, 30 × 40 to 60 × 80 cm, and 11 × 14 to 24 × 36 in, each portrait or landscape. The layout is drawn for the chosen sheet, whose short side is always 1000 units. PNG and PDF aim for 300 dpi, capped at 36 megapixels on desktop and 16 on phones. Under the Download button a line gives the pixels and dpi the file will have. The PDF is one page at the sheet's size, holding the rasterised poster as a JPEG (`src/lib/atlas/pdf.mjs`, no dependency). The SVG states its size in millimetres. For downloads, mountain prints are engraved again at up to 4× so they reach 200 dpi on the chosen sheet.
+Visitors can add their own ski days by dropping GPX or FIT files (also `.gpx.gz` and `.fit.gz`, and whole folders, but not zip archives) on the page. The files are read in the browser and never uploaded: map requests only use resort areas. Each day is matched to a resort (`src/lib/atlas/match.mjs`), its first and last 300 m are cut, and its runs and lifts are drawn over grey pistes with a line of days, distance and descent under the resort's name (`src/lib/atlas/tracks.mjs`). `fit-file-parser` loads only when a FIT file is read.
+
+Paper sizes are listed in `src/lib/atlas/paper.mjs`: A4 to A1, 30 × 40 to 60 × 80 cm, and 11 × 14 to 24 × 36 in, each portrait or landscape, plus a phone screen of 1080 × 1920 px (JPG or SVG, portrait only). The layout is drawn for the chosen sheet, whose short side is always 1000 units. JPG and PDF aim for 300 dpi, capped at 36 megapixels on desktop and 16 on phones. Under the Download button a line gives the pixels and dpi the file will have, and each format shows its approximate size (`src/lib/atlas/sizes.mjs`). The PDF is one page at the sheet's size, holding the rasterised poster as a JPEG (`src/lib/atlas/pdf.mjs`, no dependency). The SVG states its size in millimetres. For downloads, mountain prints are engraved again at up to 4× so they reach 200 dpi on the chosen sheet.
