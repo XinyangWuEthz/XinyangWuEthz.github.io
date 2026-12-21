@@ -935,9 +935,10 @@ test('a print queued while sharp runs waits for the sharp draw to end', async ()
 test('downloadSpec reads the controls once and names the sheet and the map', () => {
   const plan = planPoster(ALPS);
   let reads = 0;
-  const read = () => { reads++; return { kind: 'maps', format: 'png', paper: '50x70cm', orientation: 'landscape', panelKey: plan.panels[1].key }; };
-  assert.deepEqual(downloadSpec(read, plan), { kind: 'maps', format: 'png', page: pageFor('50x70cm', 'landscape'), only: 1 });
+  const read = () => { reads++; return { kind: 'maps', format: 'jpg', paper: '50x70cm', orientation: 'landscape', panelKey: plan.panels[1].key }; };
+  assert.deepEqual(downloadSpec(read, plan), { kind: 'maps', format: 'jpg', page: pageFor('50x70cm', 'landscape'), only: 1 });
   assert.equal(reads, 1);
+  assert.equal(downloadSpec(() => ({ ...read(), format: 'png' }), plan).format, 'pdf', 'PNG is gone: the default instead');
   const poster = downloadSpec(() => ({ kind: 'poster', format: 'weird', paper: 'A2', orientation: 'portrait', panelKey: 'all' }), plan);
   assert.deepEqual(poster, { kind: 'poster', format: 'pdf', page: pageFor('A2'), only: undefined });
 });
