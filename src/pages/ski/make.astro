@@ -34,9 +34,10 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     <figure class="stage">
       <div class="sheet">
         <p id="preview-empty" class="empty">Pick a resort to start the poster.</p>
-        <div id="poster-preview" class="preview" aria-label="Poster preview" role="img"></div>
+        <div id="poster-preview" class="preview" aria-label="Poster preview" role="group"></div>
       </div>
       <figcaption>
+        <p id="edit-hint" class="hint" hidden>Click any text on the poster to change it.</p>
         <ul id="resort-status" class="status" aria-label="Map status" aria-live="polite"></ul>
       </figcaption>
     </figure>
@@ -143,6 +144,42 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     display: block;
     width: 100%;
     height: auto;
+  }
+  .preview :global([data-text]) {
+    cursor: text;
+  }
+  .preview :global([data-text]:hover) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .preview :global([data-text]:focus) {
+    outline: none;
+  }
+  .preview :global([data-text]:focus-visible) {
+    outline: 2px solid #1237b0;
+    outline-offset: 2px;
+  }
+  /* laid over a text of the preview (textEdit.mjs sets its font and place) */
+  .sheet :global(.text-edit) {
+    position: absolute;
+    z-index: 10;
+    box-sizing: border-box;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fbfaf7;
+    box-shadow: 0 1px 0 #1237b0;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .sheet :global(.text-edit:focus) {
+    outline: none;
+  }
+  .hint {
+    margin: 14px 0 0;
+    font-size: 13px;
+    color: #6e6f6b;
   }
   .status {
     margin: 18px 0 0;

@@ -36,13 +36,14 @@ import { toPathD } from '../paths.mjs';
 import { linesSvg } from '../lines.mjs';
 import { pickPeaks } from '../labels.mjs';
 import { layoutPoster, layoutMaps } from '../layout.mjs';
-import { composePoster, composeMaps } from '../compose.mjs';
+import { composePoster, composeMaps, splitHeight, written } from '../compose.mjs';
 import { PANEL_FADE, PHONE_CONTOUR } from '../style.mjs';
 import { chooseSummit, boxZoom, seedFor } from '../ridge.mjs';
 import { autoPicks } from '../match.mjs';
 import { cached } from './cache.mjs';
 import { droppedFiles } from './files.mjs';
 import { dayList } from './dayList.mjs';
+import { textEditor } from './textEdit.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
@@ -96,8 +97,17 @@ export function csvChoices(row, picks) {
   return { options, chosen, needs: missing.length ? `needs its ${missing.join(' and ')}` : '' };
 }
 
-/** The picks under the names the visitor wrote (names: Map<id, text>); an empty one leaves the resort's own. */
-export const renamed = (picks, names) => picks.map(p => ({ ...p, name: names.get(p.id)?.trim() || p.name }));
+// The visitor's own wording: texts is a Map<key, text>, where an empty text leaves the poster's own.
+//   name:<resort id>  a resort's name: the caption of its map, and by default its label there and in the title
+//   name:<panel key>  the caption of a map several resorts share
+//   numeral:<panel key>   under the mountain and by the map      sub:<panel key>    the line under the caption
+//   dot:<resort id>       the label on the map                   summit:<panel key> the mountain in the band
+//   peak:<panel key>:…    a mountain on the map                  scale:<panel key>  the scale's label
+//   stats, legend:<label>
+// The title has its field (#poster-title) and is not in the Map; on the preview its key is 'title'.
+
+/** The picks under the names the visitor wrote; an empty one leaves the resort's own. */
+export const renamed = (picks, texts) => picks.map(p => ({ ...p, name: written(texts, `name:${p.id}`) || p.name }));
 
 export const defaultTitle = picks => picks.map(p => p.name).join(' · ');
 
@@ -119,15 +129,18 @@ export function sizeFor(frame, mPerUnit, refLat) {
 const frameKey = f => `${f.w},${f.s},${f.e},${f.n}`;
 
 /** Picks → numbered panels (overlapping picks share one), the ridge band (one print per panel; none without
- *  panels) and the statistics. */
-export function planPoster(picks) {
+ *  panels) and the statistics. texts: the visitor's numerals and captions of shared maps. */
+export function planPoster(picks, texts) {
   const panels = groupPicks(picks).map((g, i) => {
     const frame = { w: g.box.w, e: g.box.e, s: g.box.s, n: g.box.n }, refLat = frame.n;
     const { mPerUnit, zoom, step } = panelScale(frame);
+    const key = `panel:${frameKey(frame)}`, nameKey = `name:${g.entries.length === 1 ? g.entries[0].id : key}`;
     return {
-      key: `panel:${frameKey(frame)}`, entries: g.entries, box: g.box, frame, mPerUnit, zoom, step, refLat,
+      key, nameKey, entries: g.entries, box: g.box, frame, mPerUnit, zoom, step, refLat,
       ...sizeFor(frame, mPerUnit, refLat),
-      numeral: toRoman(i + 1), name: g.entries.map(e => e.name).join(' · '), country: [...new Set(g.entries.map(e => e.country).filter(Boolean))].join(' · '),
+      numeral: written(texts, `numeral:${key}`) || toRoman(i + 1),
+      name: (g.entries.length > 1 && written(texts, nameKey)) || g.entries.map(e => e.name).join(' · '),
+      country: [...new Set(g.entries.map(e => e.country).filter(Boolean))].join(' · '),
     };
   });
   return { picks, panels, ...(panels.length ? { band: { count: panels.length } } : {}), stats: picks.length ? posterStats(picks) : null };
@@ -178,12 +191,19 @@ export function shortName(name, max = 26) {
 function panelMarks(panel, parsedList) {
   const proj = projFor(panel), xy = (lon, lat) => { const [x, y] = proj.toXY(lon, lat); return { x, y }; };
   const inside = m => m.x >= 0 && m.y >= 0 && m.x <= panel.w && m.y <= panel.h;
-  const resorts = panel.entries.map(e => ({ kind: 'resort', name: shortName(e.name), ...xy(e.at[0], e.at[1]) })).filter(inside);
+  const resorts = panel.entries.map(e => ({ kind: 'resort', key: `dot:${e.id}`, name: shortName(e.name), ...xy(e.at[0], e.at[1]) })).filter(inside);
   const candidates = (parsedList.length ? mergeParsed(parsedList).peaks : [])
-    .map(p => ({ name: p.name, alt: p.alt, ...xy(p.lon, p.lat) })).filter(inside);
+    .map(p => ({ key: `peak:${panel.key}:${p.name}@${p.lon},${p.lat}`, name: p.name, alt: p.alt, ...xy(p.lon, p.lat) })).filter(inside);
   const peaks = pickPeaks(candidates, { w: panel.w, h: panel.h }, { max: 4, inset: 30 })
-    .map(p => ({ kind: 'peak', name: p.name, alt: p.alt, x: p.x, y: p.y }));
+    .map(p => ({ kind: 'peak', key: p.key, name: p.name, alt: p.alt, x: p.x, y: p.y }));
   return [...resorts, ...peaks];
+}
+
+// A mark under the visitor's wording, if there is one.
+function rewrittenMark(mark, texts) {
+  const own = written(texts, mark.key);
+  if (!own) return mark;
+  return { ...mark, ...(mark.kind === 'peak' ? splitHeight(own) : { name: own }), written: true };
 }
 
 // A panel whose terrain has not arrived (or failed) is drawn on plain paper: pistes, lifts, dots and labels.
@@ -197,7 +217,7 @@ const blankSvg = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
 // The days of a panel: those skied at one of its resorts.
 const daysOn = (panel, days) => days.filter(d => panel.entries.some(e => d.resorts.includes(e.id)));
 
-function composePanels(plan, terrain, pistes, memo, days) {
+function composePanels(plan, terrain, pistes, memo, days, texts) {
   const used = new Map(), panelCountOf = day => plan.panels.filter(p => daysOn(p, [day]).length).length;
   const panels = plan.panels.map(p => {
     const own = daysOn(p, days);
@@ -210,8 +230,9 @@ function composePanels(plan, terrain, pistes, memo, days) {
     };
     used.set(key, drawn);
     return {
-      numeral: p.numeral, name: p.name, country: p.country, w: p.w, h: p.h, mPerUnit: p.mPerUnit,
+      key: p.key, nameKey: p.nameKey, numeral: p.numeral, name: p.name, country: p.country, w: p.w, h: p.h, mPerUnit: p.mPerUnit,
       terrainSvg: terrain.get(p.key) ?? blankSvg(p.w, p.h), tracked: own.some(d => d.drawn), ...drawn,
+      marks: drawn.marks.map(m => rewrittenMark(m, texts)),   // after the memo, which keeps the poster's own
     };
   });
   if (memo) { memo.clear(); for (const [k, v] of used) memo.set(k, v); }
@@ -225,17 +246,18 @@ function composePanels(plan, terrain, pistes, memo, days) {
  * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
  * between calls. days: your days, prepareDay or compactDay output with id (one per content) and resorts
  * (resort ids); each is drawn on every panel with one of its resorts. A day with totals and no track (a Garmin CSV)
- * only adds to the numbers.
+ * only adds to the numbers. texts: the visitor's wording by key (above); plan carries its names and numerals.
+ * editable: mark the texts for the editor on the preview.
  */
-export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page, days = [] }) {
+export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page, days = [], texts, editable }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
-  const panels = composePanels(plan, terrain, pistes, memo, days);
-  const band = plan.panels.map(p => ({ numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
+  const panels = composePanels(plan, terrain, pistes, memo, days, texts);
+  const band = plan.panels.map(p => ({ key: p.key, numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
   const layout = layoutFor(plan, { kind, only, page });
-  if (kind === 'maps') return composeMaps({ layout, band, panels, fonts });
+  if (kind === 'maps') return composeMaps({ layout, band, panels, fonts, texts, editable });
   const tracked = panels.filter(p => p.tracked).length;
   const legend = !tracked ? 'pistes' : tracked === panels.length ? 'tracks' : 'mixed';
-  return composePoster({ layout, title, stats: plan.stats, band, panels, fonts, legend });
+  return composePoster({ layout, title, stats: plan.stats, band, panels, fonts, legend, texts, editable });
 }
 
 /** The layout posterSvg draws into, from the plan's panel sizes alone. page: pageFor(...) or undefined (A2 portrait). */
@@ -305,9 +327,10 @@ export function ridgeScales(plan, layout, page, fileDpi) {
   return new Map(plan.panels.map((p, i) => [ridgeKey(p), ridgeScale(layout.band.slots[i].w, page, fileDpi)]));
 }
 
-/** The poster for the page: no embedded fonts (the page declares the same faces), so it stays light. */
+/** The poster for the page: no embedded fonts (the page declares the same faces), so it stays light, and its texts
+ *  marked for the editor. */
 export function previewSvg(args) {
-  return posterSvg({ ...args, fonts: { plex: '', plexExt: '', fondamento: '' } }).replace(/<style>[\s\S]*?<\/style>/, '');
+  return posterSvg({ ...args, editable: true, fonts: { plex: '', plexExt: '', fondamento: '' } }).replace(/<style>[\s\S]*?<\/style>/, '');
 }
 
 /** The Overpass endpoint list for the dev hook: on a local host, `value` ("a,b" or an array of URLs) as a
@@ -664,7 +687,7 @@ export function start(doc = document) {
   const $ = id => doc.getElementById(id);
   const ui = {
     search: $('resort-search'), results: $('resort-results'), none: $('resort-none'), note: $('pick-note'), picks: $('picks'),
-    title: $('poster-title'), namesField: $('names-field'), names: $('poster-names'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
+    title: $('poster-title'), editHint: $('edit-hint'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
     days: $('days-list'), daysNote: $('days-note'), daysDrop: $('days-drop'), daysInput: $('days-input'), daysClear: $('days-clear'),
@@ -694,7 +717,7 @@ export function start(doc = document) {
     terrain: new Map(),   // panel key → { status, svg? }
     ridges: null,         // ridge key → { status, print? } (ridgeWork's jobs)
     byId: new Map(),      // the index by resort id
-    names: new Map(),     // resort id → the name the visitor wrote for the poster
+    texts: new Map(),     // the visitor's wording by key (see `renamed`)
     manual: new Set(), dismissed: new Set(), left: [],   // picked by hand, chips removed, no place on the poster (mergePicks)
   };
   const memo = new Map();
@@ -702,7 +725,7 @@ export function start(doc = document) {
   // ---- work queues: one Overpass request and one terrain panel at a time ----
   const pistesQueue = [], terrainQueue = [];
   let pistesBusy = false, terrainBusy = false;
-  const named = () => renamed(state.picks, state.names);   // the picks as the poster names them
+  const named = () => renamed(state.picks, state.texts);   // the picks as the poster names them
   const isPicked = id => state.picks.some(p => p.id === id);
   const neededKeys = () => new Set(state.plan.panels.map(p => p.key));
 
@@ -820,11 +843,26 @@ export function start(doc = document) {
 
   const okMap = (m, pick) => new Map([...m].filter(([, v]) => v.status === 'ok').map(([k, v]) => [k, pick(v)]));
   const data = () => ({
-    plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo, days: days.days(),
+    plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo, days: days.days(), texts: state.texts,
   });
   const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(named()));
 
   // ---- preview ----
+  // A text changed on the preview; the title's wording is in its field, so both show the same.
+  const editor = textEditor({
+    preview: ui.preview, sheet: ui.sheet,
+    read: key => (key !== 'title' ? state.texts.get(key) ?? '' : state.titleEdited ? ui.title.value : ''),
+    write(key, value) {
+      if (key !== 'title') { state.texts.set(key, value); return; }
+      ui.title.value = value;
+      state.titleEdited = value.trim() !== '';
+    },
+    done() {
+      namesChanged();
+      renderStatus();
+      schedulePreview(0);
+    },
+  });
   let previewTimer = 0;
   function schedulePreview(delay = 150) {
     clearTimeout(previewTimer);
@@ -834,11 +872,12 @@ export function start(doc = document) {
   function renderPreview() {
     const has = state.picks.length > 0, { kind, only, page } = downloadSpec(readControls, state.plan);
     ui.empty.hidden = has;
+    ui.editHint.hidden = !has;
     ui.sheet?.style.setProperty('--sheet-ratio', `${page.w} / ${page.h}`);
     // compose escapes every name, so the markup is safe to insert
     // the preview's prints are object URLs (a few bytes each); downloads embed the data URLs
     const svg = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle(), kind, only, page }) : '';
-    ui.preview.innerHTML = svg;
+    editor.draw(svg);
     renderSizes(svg.length, { kind, only, page });
   }
 
@@ -945,11 +984,10 @@ export function start(doc = document) {
 
   // ---- picks, chips, title, downloads ----
   function picksChanged() {
-    if (!state.picks.length) state.titleEdited = false;
+    if (!state.picks.length) { state.titleEdited = false; state.texts.delete('stats'); }   // a new poster starts with its own
     ui.title.disabled = !state.picks.length;
     namesChanged();
     renderChips();
-    renderNames();
     ensureWork();
     renderStatus();
     schedulePreview(0);
@@ -957,36 +995,10 @@ export function start(doc = document) {
 
   // The same maps under other names: nothing is loaded again.
   function namesChanged() {
-    state.plan = planPoster(named());
+    state.plan = planPoster(named(), state.texts);
     ui.title.placeholder = defaultTitle(named()) || 'Pick a resort first';
     if (!state.titleEdited) ui.title.value = defaultTitle(named());
     renderDownloads();
-  }
-
-  // A field per resort for its name on the poster, made once so it keeps focus and text. Emptied, it shows the
-  // resort's own name again, as the title does; a resort that is removed and picked again keeps what was written.
-  const nameRows = new Map();   // resort id → li
-  function renderNames() {
-    ui.namesField.hidden = !state.picks.length;
-    for (const { id, name } of state.picks) if (!nameRows.has(id)) {
-      const li = doc.createElement('li'), input = doc.createElement('input');
-      input.type = 'text';
-      input.maxLength = 80;
-      input.autocomplete = 'off';
-      input.value = state.names.get(id) ?? name;
-      input.placeholder = name;
-      input.setAttribute('aria-label', `Name on the map for ${name}`);
-      input.addEventListener('input', () => {
-        state.names.set(id, input.value);
-        namesChanged();
-        renderStatus();
-        schedulePreview(300);
-      });
-      li.append(input);
-      nameRows.set(id, li);
-    }
-    const now = state.picks.map(p => nameRows.get(p.id));
-    if (now.length !== ui.names.children.length || now.some((li, i) => li !== ui.names.children[i])) ui.names.replaceChildren(...now);
   }
 
   function renderChips() {
@@ -1325,7 +1337,7 @@ export function start(doc = document) {
       // the same moment as the snapshot: whatever had not arrived is not in the file
       const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges, only: i });
       if (band.soft) notes.push(SHARP_NOTE);
-      const base = kind === 'poster' ? 'ski-poster' : i === undefined ? 'ski-maps' : `ski-map-${d.plan.panels[i].numeral}`;
+      const base = kind === 'poster' ? 'ski-poster' : i === undefined ? 'ski-maps' : `ski-map-${toRoman(i + 1)}`;
       const name = base + fileSuffix(page);
       if (format === 'svg') save(new Blob([physicalSvg(svg, page)], { type: 'image/svg+xml' }), `${name}.svg`);
       else {

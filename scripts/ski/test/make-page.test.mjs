@@ -153,9 +153,10 @@ test('the FIT library is in a chunk of its own, not loaded with the page', () =>
   assert.deepEqual([...seen].filter(isFit), []);
 });
 
-test('names on the maps: a labelled list the script fills, hidden until a resort is picked', () => {
-  const field = html.match(/<div[^>]*id="names-field"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
-  assert.match(field, /^<div[^>]*\shidden/);
-  assert.ok(field.includes('Names on the maps'));
-  assert.match(field, /<ul[^>]*id="poster-names"/);
+test('the words are changed on the preview: a hint under it, and no separate list of names', () => {
+  assert.match(html.match(/<p[^>]*id="edit-hint"[^>]*>/)?.[0] ?? '', /\shidden/, 'hidden until a resort is picked');
+  assert.ok(text.includes('Click any text on the poster to change it.'));
+  assert.doesNotMatch(html, /Names on the maps|poster-names/);
+  const preview = html.match(/<div[^>]*id="poster-preview"[^>]*>/)?.[0] ?? '';
+  assert.doesNotMatch(preview, /role="img"/, 'an image would hide its texts from the keyboard and screen readers');
 });

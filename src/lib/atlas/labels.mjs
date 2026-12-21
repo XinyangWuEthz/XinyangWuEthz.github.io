@@ -6,9 +6,12 @@ import { M_PER_UNIT } from './style.mjs';
 // 'br' / 'bl' below and running right / left from the symbol; 't' / 'tr' / 'tl' the same above it
 // (hand-set only: labelSide and placeLabels never pick them).
 const CHAR_PX = 12 * 0.56;
+const WIDE = /[\u1100-\u115f\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/g;
+/** A text's length in letters of `em` width: Chinese, Japanese and Korean ones take a full em each. */
+export const letters = (s, em = 0.56) => s.length + (s.match(WIDE)?.length ?? 0) * (1 / em - 1);
 export function labelBox(mark, pxPerUnit, side) {
   const u = px => px / pxPerUnit;
-  const textPx = mark.name.length * CHAR_PX;
+  const textPx = letters(mark.name) * CHAR_PX;
   if (side[0] === 'b' || side[0] === 't') {
     // below / above the symbol: centred, starting at it (…r) or ending at it (…l)
     const x0 = side.length === 1 ? mark.x - u(textPx / 2) : side[1] === 'r' ? mark.x - u(5) : mark.x + u(5) - u(textPx);
