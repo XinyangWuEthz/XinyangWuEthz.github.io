@@ -1,5 +1,5 @@
 ---
-// Resort search (combobox + listbox), the picked resorts as chips, and the editable title.
+// Resort search (combobox + listbox), the picked resorts as chips, the slot (your days), and the editable title.
 // Static shell only: src/lib/atlas/browser/app.mjs fills the lists and enables the inputs.
 ---
 <section class="picker" aria-label="Pick resorts">
@@ -22,6 +22,8 @@
   </div>
   <p id="pick-note" class="note" aria-live="polite"></p>
   <ul id="picks" class="chips" aria-label="Picked resorts"></ul>
+
+  <slot />
 
   <label class="field-label" for="poster-title">Title</label>
   <input id="poster-title" type="text" maxlength="120" autocomplete="off" placeholder="Pick a resort first" disabled />
