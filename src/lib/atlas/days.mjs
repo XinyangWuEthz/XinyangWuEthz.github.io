@@ -1,0 +1,111 @@
+// Ski days from a recording's content: GPX text, or FIT data as fit-file-parser returns it. Nothing here reads files.
+// A day is { date, points: [{ lon, lat, alt, t }], totals: { distance, descent } | null }, t in seconds, metres.
+import { splitRunsLifts, countRuns } from './segments.mjs';
+
+export const SKI_SPORTS = ['alpine_skiing', 'snowboarding'];
+export const REASONS = { unreadable: 'could not read', notSki: 'not a ski day', noResort: 'no resort found', duplicate: 'already added' };
+const none = reason => ({ days: [], reason });
+
+// A point without an altitude takes the one before it (the first ones the first known), so a gap never looks like
+// a lift or a fall.
+function fillAltitudes(points) {
+  let last = points.find(p => Number.isFinite(p.alt))?.alt ?? 0;
+  for (const p of points) { if (Number.isFinite(p.alt)) last = p.alt; else p.alt = last; }
+  return points;
+}
+
+// ---- FIT -------------------------------------------------------------------------------------------------
+// A recording can start with an empty session. The watch's ski distance
+// covers the runs before any trimming or simplification for the maps.
+export function skiTotals(sessions = [], sports = ['alpine_skiing']) {
+  let distance = 0, descent = 0;
+  for (const session of sessions) {
+    if (session.sport && !sports.includes(session.sport)) continue;
+    distance += session.total_distance ?? 0;
+    descent += session.total_descent ?? 0;
+  }
+  return { distance, descent };
+}
+
+export function pointsFromFit(data) {
+  return fillAltitudes((data.records || [])
+    .filter(r => r.position_lat != null && r.position_long != null)
+    .map(r => ({
+      lon: r.position_long, lat: r.position_lat,
+      alt: r.enhanced_altitude ?? r.altitude,
+      t: Math.round(new Date(r.timestamp).getTime() / 1000),
+    })));
+}
+
+// ---- days ------------------------------------------------------------------------------------------------
+/** The date where the day was skied, from the longitude alone (one hour per 15°): good enough to count days. */
+export const localDate = (t, lon) => new Date((t + Math.round(lon / 15) * 3600) * 1000).toISOString().slice(0, 10);
+
+/** At least one lift and one real run: what a hike, a drive or a flat ski tour does not have. */
+function skied(points) {
+  const { runs, lifts } = splitRunsLifts(points);
+  return lifts.length > 0 && countRuns(runs) >= 1;
+}
+
+const usable = points => points.filter(p => Number.isFinite(p.t) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+  .sort((a, b) => a.t - b.t);
+
+/** Parsed FIT data → one day. totals only when the watch gave both numbers; otherwise the runs are measured. */
+export function daysFromFit(data) {
+  const points = usable(pointsFromFit(data)), sessions = data.sessions ?? [];
+  if (!points.length) return none(REASONS.unreadable);
+  const sports = sessions.map(s => s.sport).filter(Boolean);
+  if (sports.length ? !sports.some(s => SKI_SPORTS.includes(s)) : !skied(points)) return none(REASONS.notSki);
+  const totals = skiTotals(sessions, SKI_SPORTS);
+  return {
+    days: [{
+      date: localDate(points[0].t, points[0].lon), points,
+      totals: sports.length && totals.distance > 0 && totals.descent > 0 ? totals : null,
+    }],
+    reason: null,
+  };
+}
+
+// ---- GPX -------------------------------------------------------------------------------------------------
+// Regular expressions, not DOMParser: the library runs in Node too. A tag may carry a namespace prefix.
+const NS = '(?:[\\w.-]+:)?';
+const TRKPT = new RegExp(`<${NS}trkpt\\b([^>]*?)(?:/>|>([\\s\\S]*?)</${NS}trkpt\\s*>)`, 'g');
+const TRK = new RegExp(`<${NS}trk\\b`);
+const tag = name => new RegExp(`<${NS}${name}\\b[^>]*>\\s*([^<]*?)\\s*<`);
+const ELE = tag('ele'), TIME = tag('time'), TYPE = tag('type');
+const attr = name => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`);
+const LAT = attr('lat'), LON = attr('lon');
+const number = s => (s?.trim() ? Number(s) : NaN);
+// GPX times are UTC; one written without a zone would be read as the visitor's own.
+const seconds = s => (s ? Math.round(Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(s) ? s : `${s}Z`) / 1000) : NaN);
+
+/** GPX text → a day per local date. A ski day if its <type>, when it names a sport, is skiing or snowboarding, and
+ *  the track holds a lift and a run. */
+export function daysFromGpx(text) {
+  const points = usable([...text.matchAll(TRKPT)].map(([, attrs, body = '']) => ({
+    lon: number(LON.exec(attrs)?.[1]), lat: number(LAT.exec(attrs)?.[1]),
+    alt: number(ELE.exec(body)?.[1]), t: seconds(TIME.exec(body)?.[1]),
+  })));
+  if (!points.length) return none(REASONS.unreadable);
+  const type = TYPE.exec(text.slice(text.search(TRK)))?.[1] ?? '';   // Strava once wrote numbers here
+  if (type && !Number.isFinite(Number(type)) && !/ski|snowboard/i.test(type)) return none(REASONS.notSki);
+  const byDate = new Map();
+  for (const p of fillAltitudes(points)) {
+    const date = localDate(p.t, p.lon);
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push(p);
+  }
+  const days = [...byDate].filter(([, pts]) => skied(pts)).map(([date, pts]) => ({ date, points: pts, totals: null }));
+  return days.length ? { days, reason: null } : none(REASONS.notSki);
+}
+
+// ---- the same day again ------------------------------------------------------------------------------------
+/** Its time overlaps a day already read by more than half of the shorter one: the file again, or its GPX or FIT twin. */
+export function isDuplicate(day, days) {
+  const span = d => [d.points[0].t, d.points[d.points.length - 1].t];
+  const [a0, a1] = span(day);
+  return days.some(d => {
+    const [b0, b1] = span(d);
+    return Math.min(a1, b1) - Math.max(a0, b0) > 0.5 * Math.min(a1 - a0, b1 - b0);
+  });
+}
