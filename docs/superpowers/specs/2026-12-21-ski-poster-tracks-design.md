@@ -123,6 +123,8 @@ The PDF already embeds a 0.92 JPEG, and its engraving and text were checked cris
   share it; `scripts/ski/fit.mjs` keeps only the file reading.
 - Reading many files must not freeze the page: files are read one at a time with the page updating between them (or
   in the existing worker, the builder's call).
+- A day whose time span mostly overlaps one already read (the same file twice, or GPX and FIT of one day) is left out as
+  "already added", so nothing is counted twice.
 - A status list under the drop area shows each file once read: its resort and date, or why it was left out ("could
   not read", "not a ski day", "no resort found"). Each matched day has a remove button; a "clear all" removes every
   file's days.
@@ -131,14 +133,17 @@ The PDF already embeds a 0.92 JPEG, and its engraving and text were checked cris
 
 - A day is matched against the resort index (`resorts.json`, 3807 resorts, each with `box` [w, s, e, n]) using its
   trimmed points.
-- The index is full of nested boxes (Val Gardena inside Dolomiti Superski, Flachau inside Snow Space Salzburg inside
-  Ski amadé). A day must go to the specific resort, not the umbrella: an umbrella panel is drawn at a much coarser
-  scale (`panelScale`), so the runs would be tiny. Rule (my call):
-  1. If some boxes hold at least 80 % of the day's trimmed points, the day goes to the smallest of them (by area).
-  2. Otherwise (a day across several resorts, such as a Sella Ronda), cover it greedily: take the box holding the
-     most points not yet covered (among boxes within 10 % of that count, the smallest), and repeat until 80 % of the
-     points are covered or three resorts are taken. A box only counts points not already covered.
-  - This replaces "most points wins" and the separate 80 %-nested rule.
+- The index is full of nested boxes (Val Gardena inside Dolomiti Superski), and the boxes are padded, so neighbours
+  overlap too. A day must go to the resort skied, not the umbrella. Rule, checked against the real index on 29 known
+  spots while planning (the first draft's "smallest box holding 80 %" files a Jakobshorn day under Schatzalp, 8 km of
+  piste, so it was dropped):
+  1. Score of a resort for a day = km from the day's median point to the resort's `at`, plus 0.04 × √(box area in
+     km²). Lower is better. The second term keeps umbrellas from winning by a hair.
+  2. Among boxes holding at least 80 % of the day's trimmed points, the best score wins.
+  3. If no box does, cover the day greedily: the box holding the most points not yet covered (within 10 % of that
+     count, the best score), repeated until 80 % is covered or three resorts are taken. A box must add at least 10 %
+     of the day's points, so a drive home past other ski areas adds nothing.
+- No rule is right every time, so a day's row lets the visitor change the resort when other boxes also hold the day.
 - A day with no point inside any box is "no resort found".
 - Matched resorts are added as picks, in order of first date, unless already picked. Picks the visitor added by hand
   stay. If the season has more than nine resorts, the nine with the most days are on the poster and the rest are
@@ -150,6 +155,8 @@ The PDF already embeds a 0.92 JPEG, and its engraving and text were checked cris
 
 - Tracks attach to panels by resort: a panel draws every day matched to any of its entries, projected with the
   panel's projection.
+- Track points outside the panel's frame are dropped before drawing, not only hidden: a watch left running on the drive
+  home would otherwise leave the lodging in the SVG file.
 - Each day: `trimEnds`, then `splitRunsLifts` (runs and lifts by climb rate, breaks on GPS gaps, as the Atlas).
 - On a panel with tracks, every piste set is drawn in pencil grey (`#C4C3BC` in the mockup; `PALETTE.pencil` is the
   likely constant) at a thin width; the resort's own lifts stay the light grey dotted line. Over them: your runs in
