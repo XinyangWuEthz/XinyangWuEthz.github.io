@@ -41,3 +41,7 @@ export function searchResorts(resorts, query, limit = 12) {
   out.sort((a, b) => b.score - a.score || a.r.name.length - b.r.name.length || (a.r.name < b.r.name ? -1 : 1));
   return out.slice(0, limit).map(x => x.r);
 }
+
+/** The areas with the most piste km (ties by name), for a search box nobody has typed in yet. */
+export const largestResorts = (resorts, limit = 12) => [...resorts]
+  .sort((a, b) => pisteKm(b) - pisteKm(a) || (a.name < b.name ? -1 : 1)).slice(0, limit);
