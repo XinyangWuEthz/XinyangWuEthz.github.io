@@ -158,7 +158,15 @@ function posterCells(panels, area, cols, { captionH, beside, alternate, inset = 
       : box(x, y + captionH, cw, ch - captionH - 12);
     const s = Math.min(space.w / p.w, space.h / p.h);
     const map = box(space.x + (space.w - p.w * s) / 2, space.y + (space.h - p.h * s) / 2, p.w * s, p.h * s);
-    return { index: i, ...box(x, y, cw, ch), caption, map };
+    const cell = { index: i, ...box(x, y, cw, ch), caption, map };
+    if (alternate && beside) {
+      // The next drawing is on the other side. Let the relief taper into
+      // that gap and the outer margin, stopping at the summary and key.
+      const outer = Math.max(0, x - 24);
+      const above = row ? ch * 0.24 : 0, below = row < rows - 1 ? ch * 0.24 : 0;
+      cell.relief = box(space.x - (reverse ? outer : 0), y - above, space.w + outer, ch + above + below);
+    }
+    return cell;
   });
 }
 

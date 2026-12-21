@@ -19,6 +19,22 @@ export function tilesFor(bbox, z) {
   return out;
 }
 
+// Reveal a margin around a route using only the tiles for the public resort.
+// Whole cells keep both grids registered. Reserve a pixel for interpolation.
+export function reliefFrame({ frame, box, w, h, mPerUnit, refLat, zoom }) {
+  const { x0, x1, y0, y1 } = tileRange(box, zoom), scale = TILE * 2 ** zoom;
+  const proj = makeProjection({ lat: frame.n, lon: frame.w }, mPerUnit, refLat);
+  const lon = x => x / scale * 360 - 180;
+  const lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / scale))) * 180 / Math.PI;
+  const [left, top] = proj.toXY(lon(x0 * TILE + 1), lat(y0 * TILE + 1));
+  const [right, bottom] = proj.toXY(lon((x1 + 1) * TILE - 1), lat((y1 + 1) * TILE - 1));
+  const pad = (room, target) => Math.max(0, Math.floor(Math.min(room, target)));
+  const x = pad(-left, w * 0.16), y = pad(-top, h * 0.1);
+  const [west, north] = proj.toLonLat(-x, -y);
+  const [east, south] = proj.toLonLat(w + pad(right - w, w * 0.16) - 0.5, h + pad(bottom - h, h * 0.1) - 0.5);
+  return { frame: { w: west, n: north, e: east, s: south }, core: { x, y, w, h } };
+}
+
 function blur3(data, w, h) {
   const out = new Float32Array(data.length);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -145,12 +161,16 @@ export function hillshade(grid, exaggerate = 1.4) {
 }
 
 // fade: the feathered edge, in map units (inset of the clear area, blur radius).
-export function terrainSvg({ w, h, contours, shadeHref, shadeOpacity = 0.06, fade = { inset: 70, blur: 38 }, line = { width: 0.75, opacity: 0.85 } }) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
+export function terrainSvg({ w, h, core, contours, shadeHref, shadeOpacity = 0.06, fade = { inset: 70, blur: 38 }, line = { width: 0.75, opacity: 0.85 } }) {
+  // One drawing supports both the ordinary map and the wider relief on
+  // alternating rows. The default view and fade still match the line map.
+  const full = { x: 0, y: 0, w, h }, view = core ?? full;
+  const mask = (id, b) => `<mask id="${id}" maskUnits="userSpaceOnUse" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}">`
+    + `<rect x="${b.x + fade.inset}" y="${b.y + fade.inset}" width="${b.w - 2 * fade.inset}" height="${b.h - 2 * fade.inset}" fill="#fff" filter="url(#feather)"/></mask>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${view.w} ${view.h}" width="${view.w}" height="${view.h}">`
     + `<defs><filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${fade.blur}"/></filter>`
-    + `<mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}">`
-    + `<rect x="${fade.inset}" y="${fade.inset}" width="${w - 2 * fade.inset}" height="${h - 2 * fade.inset}" fill="#fff" filter="url(#feather)"/></mask></defs>`
-    + `<g mask="url(#fade)">`
+    + mask('fade', view) + (core ? mask('wide', full) : '') + '</defs>'
+    + `<g mask="url(#fade)"${core ? ` transform="translate(${-core.x} ${-core.y})"` : ''}>`
     + `<image href="${shadeHref}" width="${w}" height="${h}" preserveAspectRatio="none" opacity="${shadeOpacity}"/>`
     + `<path d="${contours}" fill="none" stroke="#D0D0CA" stroke-width="${line.width}" stroke-opacity="${line.opacity}" vector-effect="non-scaling-stroke"/>`
     + `</g></svg>`;

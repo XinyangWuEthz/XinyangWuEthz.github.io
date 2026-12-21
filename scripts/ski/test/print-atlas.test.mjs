@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { layoutPoster } from '../../../src/lib/atlas/layout.mjs';
 import { PAPER_SIZES, pageFor } from '../../../src/lib/atlas/paper.mjs';
 import { layoutFor, planPoster, posterSvg, previewSvg, ridgeKey } from '../../../src/lib/atlas/browser/app.mjs';
+import { reliefFrame, terrainSvg } from '../../../src/lib/atlas/terrain.mjs';
 
 const eps = 0.04; // Coordinates and dimensions are independently rounded.
 const leftOf = (a, b) => a.x + a.w <= b.x + eps;
@@ -47,6 +48,48 @@ test('Atlas uses the same type and aligns each caption with its route in preview
       }
     }
   }
+});
+
+test('Atlas reveals terrain beyond alternating routes at the same map scale and origin', () => {
+  const picks = [10, 11, 12].map(lon => ({
+    id: String(lon), name: 'Test', country: 'Austria', at: [lon, 47], box: [lon - 0.1, 46.9, lon + 0.1, 47.1], top: 3200,
+  }));
+  const days = picks.map(({ id, at: [lon] }) => ({
+    id, date: '2026-02-01', resorts: [id], totals: { distance: 2000, descent: 400 },
+    drawn: { runs: [[{ lon, lat: 47 }, { lon: lon + 0.02, lat: 47.01 }]], lifts: [] },
+  }));
+  const plan = planPoster(picks, days);
+  const terrain = new Map(plan.panels.map(p => {
+    const { core } = reliefFrame(p);
+    return [p.key, terrainSvg({ core, w: p.w + 2 * core.x, h: p.h + 2 * core.y, contours: '', shadeHref: '', fade: { inset: 15, blur: 8 } })];
+  }));
+  const ridges = new Map(plan.panels.map(p => [ridgeKey(p), { png: 'data:,peak' }]));
+  const args = { plan, days, title: 'Alps', terrain, ridges, pistes: new Map(), fonts: { plex: '', fondamento: '' } };
+  for (const page of [pageFor('A2', 'portrait', 'atlas'), pageFor('phone', 'portrait', 'atlas')]) {
+    const { cells, stats, legend } = layoutFor(plan, { page });
+    const file = posterSvg({ ...args, page });
+    // Only the relief gets the curved feather, leaving the routes sharp.
+    assert.equal([...file.matchAll(/<g filter="url\(#poster-p\d+-edge\)"><path [^>]*d="M[^"]+C[^"]+Z"\/><\/g><\/mask>/g)].length, cells.length);
+    assert.doesNotMatch(file, /<radialGradient id="poster-p\d+-edge"/);
+    const layers = [...file.matchAll(/<svg x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" viewBox="([^"]+)"/g)]
+      .map(([, x, y, w, h, view]) => ({ x: +x, y: +y, w: +w, h: +h, view: view.split(' ').map(Number) }));
+    for (const { index, map, caption } of cells) {
+      const ground = layers[index * 2], line = layers[index * 2 + 1];
+      assert.ok(inside(line, map) && inside(map, line));
+      assert.ok(inside(map, ground) && ground.w > map.w && ground.h > map.h);
+      assert.ok(beside(ground, caption) && above(stats, ground) && above(ground, legend));
+      assert.ok(file.includes(`mask="url(#poster-p${index}t-wide)"`));
+      const project = ({ x, y, w, h, view: [vx, vy, vw, vh] }, px, py) => [x + (px - vx) * w / vw, y + (py - vy) * h / vh];
+      for (const point of [[0, 0], [plan.panels[index].w, plan.panels[index].h]]) {
+        const a = project(ground, ...point), b = project(line, ...point);
+        assert.ok(Math.abs(a[0] - b[0]) < eps && Math.abs(a[1] - b[1]) < eps);
+      }
+    }
+  }
+  const stats = posterSvg({ ...args, page: pageFor('phone') });
+  assert.match(stats, /<radialGradient id="poster-p0-edge"/);
+  assert.match(stats, /mask="url\(#poster-p0t-fade\)"/);
+  assert.doesNotMatch(stats, /mask="url\(#poster-p\dt-wide\)"/);
 });
 
 for (const orientation of ['portrait', 'landscape']) {

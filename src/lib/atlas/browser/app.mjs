@@ -30,7 +30,7 @@ import { searchResorts, largestResorts } from '../search.mjs';
 import { overpass, ENDPOINTS } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
 import { groupPicks, posterStats, panelScale, posterFrame } from '../poster.mjs';
-import { tilesFor } from '../terrain.mjs';
+import { reliefFrame, tilesFor } from '../terrain.mjs';
 import { makeProjection } from '../project.mjs';
 import { toPathD } from '../paths.mjs';
 import { linesSvg } from '../lines.mjs';
@@ -830,12 +830,14 @@ export function start(doc = document) {
 
   const terrainJobs = workerClient(() => new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }));
 
-  async function drawTerrain(job) {
-    const tiles = await fetchTiles(tilesFor(job.box, job.zoom));
+  async function drawTerrain(job, wide) {
+    const requested = tilesFor(job.box, job.zoom);
+    const tiles = await fetchTiles(requested);
+    const { frame, core } = wide && tiles.size === requested.length ? reliefFrame(job) : job;
     // The Map is not used again, so its buffers can be transferred (detached) rather than copied.
     const list = [...tiles].map(([k, a]) => [k, a.buffer]);
-    const terrain = { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE };
-    const r = await terrainJobs.run({ frame: job.frame, mPerUnit: job.mPerUnit, refLat: job.refLat, zoom: job.zoom, terrain, tiles: list },
+    const terrain = { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE, core };
+    const r = await terrainJobs.run({ frame, mPerUnit: job.mPerUnit, refLat: job.refLat, zoom: job.zoom, terrain, tiles: list },
       list.map(([, b]) => b));
     return r.terrainSvg;
   }
@@ -862,7 +864,7 @@ export function start(doc = document) {
         job.status = 'loading';
         renderStatus();
         try {
-          const svg = await drawTerrain(spec);
+          const svg = await drawTerrain(spec, job.wide);
           if (state.terrain.get(spec.key) === job) Object.assign(job, { status: 'ok', svg });
         } catch (e) {
           console.warn(`ski poster: terrain ${spec.key}:`, e);
@@ -889,10 +891,14 @@ export function start(doc = document) {
       state.pistes.set(entry.id, { status: 'queued' });
       pistesQueue.push(entry);
     }
+    // Two or three routes can switch to alternating rows without reloading.
+    // A wider drawing also serves the regular layouts, including maps-only.
+    const count = state.plan.panels.length, tracks = days.days().filter(d => d.drawn);
     for (const spec of state.plan.panels) {
-      const view = frameKey(spec.frame);
-      if (state.terrain.get(spec.key)?.view === view) continue;
-      const job = { status: 'queued', view };
+      const wide = (count === 2 || count === 3) && daysOn(spec, tracks).length > 0;
+      const view = frameKey(spec.frame), previous = state.terrain.get(spec.key);
+      if (previous?.view === view && (!wide || previous.wide)) continue;
+      const job = { status: 'queued', view, wide };
       state.terrain.set(spec.key, job);
       terrainQueue.push({ spec, job });
     }

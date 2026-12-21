@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { elevationGrid, contourPaths, hillshade, terrainSvg, sampleGrid, tilesFor } from '../../../src/lib/atlas/terrain.mjs';
+import { elevationGrid, contourPaths, hillshade, reliefFrame, terrainSvg, sampleGrid, tilesFor } from '../../../src/lib/atlas/terrain.mjs';
 import { diskTiles, pngDataUrl } from '../tiles.mjs';
 
 // 6 x 6 km around 46.0 N, 7.75 E
@@ -29,6 +29,21 @@ test('a constant 2000 m tile gives a flat grid', () => {
   const g = elevationGrid(frame, diskTiles(dir, 12));
   assert.ok(g.w > 100, `w ${g.w}`);
   assert.ok(Math.abs(g.data[(g.h >> 1) * g.w + (g.w >> 1)] - 2000) < 0.5);
+});
+
+test('wider relief uses the original tiles and preserves the elevation at each map point', () => {
+  const zoom = 12, options = { mPerUnit: 28, refLat: frame.n };
+  const tile = new Uint8ClampedArray(256 * 256 * 4);
+  for (let i = 0; i < 256 * 256; i++) tile.set([136, (i % 256 + (i >> 8)) % 256, 0, 255], i * 4);
+  const available = tilesFor(frame, zoom);
+  const getTile = (x, y) => available.some(t => t.x === x && t.y === y) ? tile : null;
+  const grid = elevationGrid(frame, getTile, zoom, options);
+  const { frame: extra, core } = reliefFrame({ frame, box: frame, w: grid.w, h: grid.h, zoom, ...options });
+  const wide = elevationGrid(extra, getTile, zoom, options);
+  assert.ok(wide.w > grid.w && wide.h > grid.h);
+  for (const x of [1, 100, grid.w - 2]) for (const y of [1, 100, grid.h - 2]) {
+    assert.equal(sampleGrid(wide, core.x + x, core.y + y), sampleGrid(grid, x, y));
+  }
 });
 
 test('a cone has one ring per level', () => {

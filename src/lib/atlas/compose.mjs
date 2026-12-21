@@ -19,6 +19,7 @@ const PLEX = "'IBM Plex Sans', sans-serif", FONDAMENTO = 'Fondamento, serif';
 const LINE = 0.6;   // page units per Atlas screen pixel for every stroke width (Atlas maps are drawn ~1 px per unit)
 const LABEL = 11;   // label type, page units; labelBox models 12 px type, so its geometry scales by LABEL / 12
 const CAPTION = { numeral: 26, name: 13.5, country: 9.5 };
+const STATS_WEIGHT = { title: 350, name: 400 };
 const COUNTRY_MIN = 7.5;   // the country line shrinks no further than this
 
 const r2 = v => Math.round(v * 100) / 100;
@@ -258,12 +259,12 @@ function dayCaption({ x, y, w }, panel, texts) {
   const name = fit(panel.name, 17, w - indent, 10), sub = subtitle(panel, texts);
   const country = fit(sub.value, 10, w - indent, COUNTRY_MIN, 0.7);
   return text(x, y + 26, esc(panel.numeral), { size: 26, family: FONDAMENTO, edit: numeralEdit(panel) })
-    + text(x + indent, y + 14, esc(name.s), { size: name.size, weight: 500, edit: nameEdit(panel) })
+    + text(x + indent, y + 14, esc(name.s), { size: name.size, weight: STATS_WEIGHT.name, edit: nameEdit(panel) })
     + text(x + indent, y + 28, esc(country.s), { size: country.size, fill: GREY, spacing: r2(country.size * 0.08), edit: sub })
     + dayLine(x + indent, y + 49, w - indent, panel, texts, 14);
 }
 
-function caption(cell, panel, texts) {
+function caption(cell, panel, texts, nameWeight) {
   if (panel.totals && cell.caption) return dayCaption(cell.caption, panel, texts);
   const m = cell.map, gap = 8, numW = numeralWidth(panel.numeral, CAPTION.numeral);
   const key = `sub:${panel.key}`, own = written(texts, key);
@@ -282,12 +283,11 @@ function caption(cell, panel, texts) {
     ? { s: country, size: Math.min(CAPTION.country, avail / (country.length * cEm)) }   // never cut
     : fit(country, CAPTION.country, avail, COUNTRY_MIN, cEm);
   return text(x0, cell.y + 27, esc(panel.numeral), { size: CAPTION.numeral, family: FONDAMENTO, edit: numeralEdit(panel) })
-    + text(x0 + numW + gap, cell.y + 15, esc(name.s), { size: name.size, weight: 500, edit: nameEdit(panel) })
+    + text(x0 + numW + gap, cell.y + 15, esc(name.s), { size: name.size, weight: nameWeight, edit: nameEdit(panel) })
     + (country ? text(x0 + numW + gap, cell.y + 29.5, esc(ctry.s), { size: ctry.size, fill: GREY, spacing: r2(ctry.size * 0.08), edit: { key, value: country } }) : '');
 }
 
-// Crop both layers together so even a short track reads on a small map. Keep
-// all runs and rides in view and never look beyond the rendered terrain.
+// Fit the runs and rides together so even a short track reads on a small map.
 function trackView({ w, h, focus }, fill) {
   if (!focus) return;
   const { left, right, top, bottom } = focus;
@@ -298,32 +298,55 @@ function trackView({ w, h, focus }, fill) {
 
 // A close view can cut away the terrain's original feathered border. Soften
 // just the relief at the new edges, keeping the routes sharp all the way out.
-function featherTerrain(id, m, terrain) {
-  return `<defs><radialGradient id="${id}-edge"><stop offset=".56" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>`
-    + `<mask id="${id}-relief" maskUnits="userSpaceOnUse" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}">`
-    + `<rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" fill="url(#${id}-edge)"/></mask></defs>`
+function featherTerrain(id, { x, y, w, h }, terrain, wide) {
+  const bounds = `x="${x}" y="${y}" width="${w}" height="${h}"`;
+  // A slightly asymmetric curve keeps the wide relief free of straight
+  // borders. Feather each axis in proportion to the available space.
+  const edge = wide
+    ? `<filter id="${id}-edge" filterUnits="userSpaceOnUse" ${bounds}><feGaussianBlur stdDeviation="${r2(w * 0.047)} ${r2(h * 0.047)}"/></filter>`
+    : `<radialGradient id="${id}-edge"><stop offset=".56" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>`;
+  const shape = wide
+    ? `<g filter="url(#${id}-edge)"><path transform="translate(${x} ${y}) scale(${w} ${h})" fill="white" `
+      + 'd="M.46 .1 C.74 .08 .91 .18 .9 .47 S.77 .88 .55 .9 S.09 .83 .1 .53 S.18 .12 .46 .1Z"/></g>'
+    : `<rect ${bounds} fill="url(#${id}-edge)"/>`;
+  return `<defs>${edge}<mask id="${id}-relief" maskUnits="userSpaceOnUse" ${bounds}>${shape}</mask></defs>`
     + `<g mask="url(#${id}-relief)">${terrain}</g>`;
 }
 
-function drawPanel(cell, panel, texts, { phone, design } = {}) {
+function panelTerrain(id, { map, relief }, source, view, stroke) {
+  const wide = Boolean(view && relief);
+  const box = wide ? relief : map;
+  // Project the wider paper area back into map units. The terrain and
+  // tracks must agree at every point, including on rounded page dimensions.
+  if (wide) {
+    const dx = view.w / map.w, dy = view.h / map.h;
+    view = { x: view.x + (box.x - map.x) * dx, y: view.y + (box.y - map.y) * dy, w: box.w * dx, h: box.h * dy };
+    if (source.includes('id="wide"')) source = source.replace('mask="url(#fade)"', 'mask="url(#wide)"');
+  }
+  const terrain = nest(printTerrain(scopeIds(source, `${id}t`), stroke), box, view);
+  return view ? featherTerrain(id, box, terrain, wide) : terrain;
+}
+
+function drawPanel(cell, panel, texts, { phone, design, title }) {
   const atlas = design === 'atlas';
   const m = cell.map, id = `poster-p${cell.index}`;
   const view = (phone || atlas) && trackView(panel, phone && atlas ? 0.85 : 0.76);
   const scale = m.w / (view?.w ?? panel.w);
   const contour = phone ? (atlas ? 1.3 : 1.1) : atlas ? 0.83 : LINE;
-  const terrain = nest(printTerrain(scopeIds(panel.terrainSvg, `${id}t`), contour / scale), m, view);
+  const terrain = panelTerrain(id, cell, panel.terrainSvg, view, contour / scale);
   const line = phone ? (panel.tracked ? 1.2 : 1.6) : atlas ? 0.85 : LINE;
   const lines = nest(inlineLineStyles(scopeIds(panel.linesSvg, `${id}l`), line / scale, atlas ? 1.13 : phone ? 1.4 : 1), m, view);
-  const map = (view ? featherTerrain(id, m, terrain) : terrain) + lines;
+  const map = terrain + lines;
   if (phone) return map;
-  // Marks and the scale bar must use exactly the same origin and extent as the cropped layers.
+  // Marks and the scale bar stay in the route's frame.
   const frame = !view ? panel : {
     key: panel.key, w: view.w, h: view.h, mPerUnit: panel.mPerUnit,
     marks: (panel.marks ?? []).map(p => ({ ...p, x: p.x - view.x, y: p.y - view.y }))
       .filter(p => p.x >= 0 && p.y >= 0 && p.x <= view.w && p.y <= view.h),
   };
   const { svg, taken } = marksAndLabels(m, frame);
-  return map + svg + (frame.mPerUnit ? scaleBar(m, frame, taken, texts) : '') + (atlas ? '' : caption(cell, panel, texts));
+  return map + svg + (frame.mPerUnit ? scaleBar(m, frame, taken, texts) : '')
+    + (atlas ? '' : caption(cell, panel, texts, title ? STATS_WEIGHT.name : 500));
 }
 
 // ---- ridge band ----------------------------------------------------------------------------------------
@@ -463,7 +486,7 @@ function drawLegend(box, kind, texts, center = false) {
 
 function maps(layout, band, panels, texts) {
   return (layout.band && band ? drawBand(layout.band, band, texts) : '')
-    + layout.cells.map(c => drawPanel(c, panels[c.index], texts)).join('');
+    + layout.cells.map(c => drawPanel(c, panels[c.index], texts, layout)).join('');
 }
 
 // ---- Atlas plates and phone posters --------------------------------------------------------------------
@@ -498,7 +521,7 @@ function phoneTitle(b, title) {
   const { lines, size } = phoneName(title, b.w, 64, 46);
   const font = lines.length > 1 ? 46 : size;
   return lines.map((line, i) => text(b.x + b.w / 2, b.y + b.h / 2 + font * 0.34 + (i - (lines.length - 1) / 2) * 51,
-    esc(line), { ...centred, size: font, weight: 500, spacing: -1.7, edit: { key: 'title', value: title } })).join('');
+    esc(line), { ...centred, size: font, weight: STATS_WEIGHT.title, spacing: -1.7, edit: { key: 'title', value: title } })).join('');
 }
 
 function summary(b, stats, panels, skiDays, atlas, phone, texts) {
@@ -622,14 +645,14 @@ function phoneCaption(cell, panel, count, texts) {
     const info = phoneFit(country.value, 23, b.w - indent - country.value.length * 1.6, 18);
     return text(b.x, y - 44, esc(panel.numeral), { size: 32, family: FONDAMENTO, edit: numeralEdit(panel) })
       + text(b.x + indent, y - 46, esc(info.s), { size: info.size, spacing: 1.6, fill: GREY, edit: country })
-      + lines.map((line, i) => text(b.x, y + 14 + i * 52, esc(line), { size, weight: 500, spacing: -0.9, edit: nameEdit(panel) })).join('')
+      + lines.map((line, i) => text(b.x, y + 14 + i * 52, esc(line), { size, weight: STATS_WEIGHT.name, spacing: -0.9, edit: nameEdit(panel) })).join('')
       + (totals ? dayLine(b.x, y + 60 + (lines.length - 1) * 52, b.w, panel, texts, 29) : '');
   }
   const single = count === 1, small = count >= 7, x = b.x + b.w / 2;
   // A single resort already has its figures in the main summary.
   const sub = phoneFit(country.value, single ? 25 : 21, b.w, 18);
   const subtitleY = b.y + (single ? 102 : small ? 64 : 71);
-  const style = { ...centred, weight: 500 };
+  const style = { ...centred, weight: STATS_WEIGHT.name };
   return numberedLine(x, b.y + (single ? 60 : 34), b.w, single ? null : numeralEdit(panel), nameEdit(panel),
     single ? 47 : small ? 30 : 34, single ? 34 : 24, style, true)
     + (!single && totals ? dayLine(x, subtitleY, b.w, panel, texts, small ? 22 : 26, 'middle')
@@ -670,8 +693,9 @@ function illustratedBody({ layout, title, byline, stats, band, panels, legend, s
     + (!layout.band ? '' : atlas ? atlasRidge(layout.band, band, texts) : drawBand(layout.band, band, texts, true))
     + summary(layout.stats, stats, panels, skiDays, atlas, phone, texts)
     + layout.cells.map(c => (c.index === 0 || c.y !== layout.cells[c.index - 1].y ? divider(c.y) : '')
-      + drawPanel(c, panels[c.index], texts, layout)
-      + (atlas ? atlasCaption(c, panels[c.index], panels.length, phone, texts) : phoneCaption(c, panels[c.index], panels.length, texts))).join('')
+      + drawPanel(c, panels[c.index], texts, layout)).join('')
+    + layout.cells.map(c => atlas ? atlasCaption(c, panels[c.index], panels.length, phone, texts)
+      : phoneCaption(c, panels[c.index], panels.length, texts)).join('')
     + (phone ? divider(layout.legend.y - 10) + phoneLegend(layout.legend, legend, texts) + phoneCredits(layout.attribution)
       : drawLegend(layout.legend, legend, texts, true) + attribution(layout.attribution, true));
 }
@@ -688,7 +712,7 @@ export function composePoster({ layout, title, byline, stats, band, panels, font
   }
   const t = fit(title, 46, layout.title.w, 24, 0.5);
   return page(fonts,
-    text(layout.title.x, layout.title.y + layout.title.h - 14, esc(t.s), { size: r2(t.size), weight: 400, spacing: r2(-0.035 * t.size), edit: { key: 'title', value: title } })
+    text(layout.title.x, layout.title.y + layout.title.h - 14, esc(t.s), { size: r2(t.size), weight: STATS_WEIGHT.title, spacing: r2(-0.035 * t.size), edit: { key: 'title', value: title } })
     + resortStats(layout.stats, stats, texts)
     + maps(layout, band, panels, texts)
     + drawLegend(layout.legend, legend, texts) + attribution(layout.attribution), layout.page, editable);

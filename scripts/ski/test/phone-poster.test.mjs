@@ -79,6 +79,17 @@ test('Atlas opens with just the optional centred byline and the original Plex ti
   assert.ok(!previewSvg({ ...opts, page: phone, byline: 'Xinyang' }).includes('XINYANG'));
 });
 
+test('Stats keeps light titles and regular resort captions across phone and print layouts', () => {
+  for (const page of [phone, pageFor('A2'), pageFor('A2', 'landscape')]) {
+    for (const selected of [picks.slice(0, 1), picks]) for (const records of [[], days]) {
+      const args = { plan: planPoster(selected, records), page, days: records, title: 'Season', terrain: new Map(), pistes: new Map() };
+      const svg = previewSvg(args);
+      assert.match(svg, /<text [^>]*font-weight="350"[^>]*data-text="title"/);
+      assert.equal([...svg.matchAll(/<text [^>]*font-weight="400"[^>]*data-text="name:/g)].length, selected.length);
+    }
+  }
+});
+
 test('phone totals count selected dates once and round distance and descent only after summing', () => {
   const svg = draw(days);
   assert.match(svg, />SKI DAY<\/text><text [^>]+>1<\/text>/);
