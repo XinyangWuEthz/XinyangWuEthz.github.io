@@ -1,5 +1,5 @@
 ---
-// Download choices: paper size and orientation, Poster or Maps only (all panels or one), PDF, JPG or SVG. The button
+// Poster download choices: paper size and orientation, PDF, JPG or SVG. The button
 // stays disabled until at least one resort is picked (app.mjs never composes with zero picks). The sharpness line says
 // what the file will be at that size. The font note shows for SVG only: editors ignore the embedded fonts.
 import { PAPER_SIZES, DEFAULT_PAPER } from "../../../lib/atlas/paper.mjs";
@@ -22,22 +22,18 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["scr
       <label><input type="radio" name="orientation" value="portrait" checked /><span>Portrait</span></label>
       <label><input type="radio" name="orientation" value="landscape" /><span>Landscape</span></label>
     </div>
+    <div class="choice" role="group" aria-label="Poster style">
+      <label><input type="radio" name="design" value="atlas" checked /><span>Atlas</span></label>
+      <label><input type="radio" name="design" value="stats" /><span>Stats</span></label>
+    </div>
     <p id="cramped-note" class="small" hidden>Portrait gives these maps more room.</p>
   </fieldset>
   <fieldset>
     <legend class="field-label">Download</legend>
-    <div class="choice">
-      <label><input type="radio" name="dl-kind" value="poster" checked /><span>Poster</span></label>
-      <label><input type="radio" name="dl-kind" value="maps" /><span>Maps only</span></label>
-    </div>
     <div class="choice formats">
       <label id="format-pdf"><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span><span class="size" data-size="pdf"></span></label>
       <label><input type="radio" name="dl-format" value="jpg" /><span>JPG</span><span class="size" data-size="jpg"></span></label>
       <label><input type="radio" name="dl-format" value="svg" /><span>SVG</span><span class="size" data-size="svg"></span></label>
-    </div>
-    <div id="download-panel-field" class="panel-field" hidden>
-      <label class="field-label" for="download-panel">Maps</label>
-      <select id="download-panel"><option value="all">All</option></select>
     </div>
   </fieldset>
   <button id="download" type="button" disabled>Download</button>
@@ -105,9 +101,6 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["scr
   .formats {
     min-height: 50px;
   }
-  .panel-field {
-    margin-top: 14px;
-  }
   .paper {
     margin-bottom: 22px;
   }
@@ -121,9 +114,6 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["scr
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .panel-field[hidden] {
-    display: none;
   }
   select {
     display: block;

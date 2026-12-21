@@ -243,7 +243,8 @@ const oneCell = (w, extra) => composePoster({
   layout: { ...layoutPoster({ panels: [panels[0]] }), cells: [{ index: 0, x: 60, y: 300, w, h: 200, map: { x: 60, y: 340, w, h: 160 } }] },
   title, stats, panels: [{ ...panels[0], ...extra }], fonts,
 });
-const captionOf = svg => svg.match(/<text [^>]*letter-spacing="[^"]*"[^>]*fill="#6e6f6b">([^<]*)</)?.[1];
+const captionOf = svg => svg.split('</svg>').at(-2)
+  .match(/<text [^>]*letter-spacing="[^"]*"[^>]*fill="#6e6f6b">([^<]*)</)?.[1];
 
 test('the numbers follow the country in the caption', () =>
   assert.equal(captionOf(oneCell(400, { numbers: NUMBERS })), `SWITZERLAND · ${NUMBERS}`));

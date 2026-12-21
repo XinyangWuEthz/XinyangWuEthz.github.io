@@ -1,13 +1,10 @@
 // Dates, seasons, per-region figures, numerals.
+import { seasonOf } from '../../src/lib/atlas/days.mjs';
+export { seasonOf };
+
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 export const localDate = t => fmt.format(new Date(t * 1000));
-
-export function seasonOf(date) {
-  const [y, m] = date.split('-').map(Number);
-  const start = m >= 7 ? y : y - 1;
-  return `${start}/${String(start + 1).slice(2)}`;
-}
 
 export function summarise(days) {
   return {

@@ -13,6 +13,16 @@
     <p class="small">A Garmin activity CSV adds only its numbers, no runs on the map.</p>
   </div>
   <p id="days-note" class="small" aria-live="polite"></p>
+  <div id="days-order-field" hidden>
+    <label for="days-order">Day order</label>
+    <select id="days-order">
+      <option value="oldest">Oldest first</option>
+      <option value="newest">Newest first</option>
+      <option value="file">File order</option>
+      <option value="" disabled hidden>Sort by…</option>
+    </select>
+    <p class="small">Drag the dots to reorder days. Maps follow the first day listed for each resort.</p>
+  </div>
   <ul id="days-list" aria-label="Files read"></ul>
   <button id="days-clear" type="button" hidden>Clear all</button>
 </section>
@@ -71,7 +81,24 @@
   #days-note:not(:empty) {
     margin-top: 8px;
   }
+  #days-order-field {
+    margin-top: 14px;
+    font-size: 14px;
+  }
+  #days-order {
+    margin-left: 6px;
+    min-height: 32px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: #1237b0;
+    cursor: pointer;
+  }
+  #days-order-field .small {
+    margin: 0;
+  }
   #days-list {
+    position: relative;
     max-height: 264px;
     overflow-y: auto;
     margin: 8px 0 0;
@@ -89,19 +116,85 @@
   #days-list :global(li.out) {
     color: #6e6f6b;
   }
+  #days-list :global(.day-grip) {
+    display: none;
+  }
+  #days-list :global([data-day-id] .day-grip) {
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    min-height: 32px;
+    align-self: stretch;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    cursor: grab;
+    color: #95958f;
+  }
+  #days-list :global(.day-grip)::before {
+    content: "";
+    width: 12px;
+    height: 18px;
+    background: radial-gradient(circle, currentColor 1.3px, transparent 1.5px) 0 0 / 6px 6px;
+  }
+  #days-list :global(.day-grip:hover),
+  #days-list :global(.dragging .day-grip) {
+    color: #1237b0;
+  }
+  #days-list:global(.sorting) {
+    cursor: grabbing;
+    overflow-anchor: none;
+    user-select: none;
+  }
+  #days-list:global(.sorting) :global(li) {
+    pointer-events: none;
+  }
+  #days-list :global(li.dragging) {
+    position: relative;
+    z-index: 1;
+    background: #fbfaf7;
+    box-shadow: 0 3px 12px rgba(27, 29, 33, 0.12);
+    border-color: #1237b0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    #days-list :global(li[data-day-id]) {
+      cursor: grab;
+    }
+    #days-list :global(li[data-day-id] .what) {
+      user-select: none;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #days-list:global(.sorting) :global(li:not(.dragging)) {
+      transition: transform 140ms ease-out;
+    }
+  }
   #days-list :global(.what) {
     flex: 1 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  /* a CSV's numbers and its remove button, then its date and resort */
+  #days-list :global(.actions) {
+    display: flex;
+    flex: none;
+  }
+  #days-list :global(.place) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 6px;
+  }
+  /* A CSV's numbers and buttons, then its date and resort. */
   #days-list :global(li.csv) {
     flex-wrap: wrap;
     row-gap: 0;
     padding-bottom: 4px;
   }
   #days-list :global(.csv .what) {
-    flex-basis: calc(100% - 40px);
+    flex-basis: 0;
+  }
+  #days-list :global(.csv .place) {
+    flex-basis: 100%;
   }
   #days-list :global(.needs) {
     color: #6e6f6b;
@@ -117,20 +210,14 @@
   #days-list :global(input:focus-visible) {
     outline: 2px solid #1237b0;
   }
-  #days-list :global(.csv select) {
-    flex-basis: 8em; /* beside the date, a long name cut */
-    width: auto;
-    margin-left: 0;
-  }
   #days-list :global(.date) {
     flex: none;
     white-space: nowrap;
   }
   #days-list :global(select) {
-    flex: 1 1 auto;
+    flex: 1 1 8em;
     min-width: 0;
-    width: 100%;
-    margin-left: -8px; /* browsers indent a select's text themselves */
+    max-width: 100%;
     padding: 4px 0;
     border: 0;
     background: transparent;
@@ -138,6 +225,7 @@
     color: inherit;
     text-overflow: ellipsis;
   }
+  #days-order:focus-visible,
   #days-list :global(select:focus-visible) {
     outline: 2px solid #1237b0;
   }
@@ -145,6 +233,7 @@
     flex: none;
     min-width: 32px;
     min-height: 32px;
+    padding: 0;
     border: 0;
     background: none;
     font: inherit;
@@ -153,8 +242,16 @@
     color: #6e6f6b;
     cursor: pointer;
   }
-  #days-list :global(button:hover),
+  #days-list :global(button:disabled) {
+    color: #c9c8c3;
+    cursor: default;
+  }
+  #days-list :global(button:enabled:hover),
   #days-list :global(button:focus-visible) {
+    color: #1237b0;
+  }
+  #days-list :global(button.remove:hover),
+  #days-list :global(button.remove:focus-visible) {
     color: #b43521;
   }
   #days-clear {
@@ -174,9 +271,18 @@
     display: none;
   }
   @media (pointer: coarse) {
+    #days-list :global([data-day-id] .day-grip) {
+      flex-basis: 32px;
+      min-height: 40px;
+    }
     /* iOS zooms in on a select with smaller type */
-    #days-list {
+    #days-list,
+    #days-order {
       font-size: 16px;
+    }
+    #days-list :global(button) {
+      min-width: 36px;
+      min-height: 40px;
     }
   }
 </style>

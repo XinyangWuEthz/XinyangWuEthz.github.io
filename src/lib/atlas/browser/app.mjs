@@ -29,7 +29,7 @@
 import { searchResorts, largestResorts } from '../search.mjs';
 import { overpass, ENDPOINTS } from '../overpass.mjs';
 import { pisteQuery, parsePistes, pisteLineSets } from '../pistes.mjs';
-import { groupPicks, posterStats, panelScale } from '../poster.mjs';
+import { groupPicks, posterStats, panelScale, posterFrame } from '../poster.mjs';
 import { tilesFor } from '../terrain.mjs';
 import { makeProjection } from '../project.mjs';
 import { toPathD } from '../paths.mjs';
@@ -42,7 +42,9 @@ import { chooseSummit, boxZoom, seedFor } from '../ridge.mjs';
 import { autoPicks } from '../match.mjs';
 import { cached } from './cache.mjs';
 import { droppedFiles } from './files.mjs';
-import { dayList } from './dayList.mjs';
+import { seasonOf } from '../days.mjs';
+import { dayList, orderDayPicks } from './dayList.mjs';
+import { enableDayDrag } from './dayDrag.mjs';
 import { textEditor } from './textEdit.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
@@ -103,13 +105,36 @@ export function csvChoices(row, picks) {
 //   numeral:<panel key>   under the mountain and by the map      sub:<panel key>    the line under the caption
 //   dot:<resort id>       the label on the map                   summit:<panel key> the mountain in the band
 //   peak:<panel key>:…    a mountain on the map                  scale:<panel key>  the scale's label
-//   stats, legend:<label>
-// The title has its field (#poster-title) and is not in the Map; on the preview its key is 'title'.
+//   stats, legend:<label>, day:<panel key> for a resort's personal figures
+// Title and byline have their own fields and stay in sync with the preview.
 
 /** The picks under the names the visitor wrote; an empty one leaves the resort's own. */
 export const renamed = (picks, texts) => picks.map(p => ({ ...p, name: written(texts, `name:${p.id}`) || p.name }));
 
-export const defaultTitle = picks => picks.map(p => p.name).join(' · ');
+// A resort can have a long list of linked villages as its name. Leave that to the map.
+function atlasPlace(picks) {
+  const [first] = picks;
+  if (picks.length === 1 && first.name.length <= 30) return first.name;
+  const countries = [...new Set(picks.map(p => p.country))].sort();
+  if (countries.length === 1 && first.region && picks.every(p => p.region === first.region)) return first.region;
+  if (countries.length <= 2 && countries.every(Boolean)) return countries.join(' & ');
+  return 'Ski Atlas';
+}
+
+export function defaultTitle(picks, page, days = []) {
+  if (!picks.length || (page?.design !== 'atlas' && page?.id !== 'phone')) return picks.map(p => p.name).join(' · ');
+  const selected = days.filter(d => picks.some(p => d.resorts.includes(p.id)));
+  if (page.design !== 'atlas') return selected.length ? 'My Ski Season' : 'Ski Atlas';
+  const place = atlasPlace(picks);
+  const dates = selected.map(d => d.date).filter(Boolean).sort();
+  if (!dates.length) return place;
+  // Southern and mixed trips use calendar years, as do collections spanning several winters.
+  const first = dates[0], last = dates.at(-1);
+  const from = first.slice(0, 4), to = last.slice(0, 4);
+  const winter = picks.every(p => p.at?.[1] > 0) && seasonOf(first) === seasonOf(last);
+  const period = winter ? seasonOf(first) : from === to ? from : `${from}–${to}`;
+  return `${place} · ${period}`;
+}
 
 export function toRoman(n) {
   let s = '';
@@ -129,14 +154,19 @@ export function sizeFor(frame, mPerUnit, refLat) {
 const frameKey = f => `${f.w},${f.s},${f.e},${f.n}`;
 
 /** Picks → numbered panels (overlapping picks share one), the ridge band (one print per panel; none without
- *  panels) and the statistics. texts: the visitor's numerals and captions of shared maps. */
-export function planPoster(picks, texts) {
+ *  panels) and the statistics. The old two-argument form accepts a Map of custom texts. */
+export function planPoster(picks, days = [], texts) {
+  if (days instanceof Map) { texts = days; days = []; }
   const panels = groupPicks(picks).map((g, i) => {
-    const frame = { w: g.box.w, e: g.box.e, s: g.box.s, n: g.box.n }, refLat = frame.n;
-    const { mPerUnit, zoom, step } = panelScale(frame);
-    const key = `panel:${frameKey(frame)}`, nameKey = `name:${g.entries.length === 1 ? g.entries[0].id : key}`;
+    // Only the local drawing is cropped. Requests, the ridge and the chosen
+    // download keep the public resort box even when the visible days change.
+    const frame = posterFrame(g, days), refLat = frame.n;
+    const { mPerUnit, step } = panelScale(frame);
+    const { zoom } = panelScale(g.box);
+    const key = `panel:${frameKey(g.box)}`, nameKey = `name:${g.entries.length === 1 ? g.entries[0].id : key}`;
     return {
       key, nameKey, entries: g.entries, box: g.box, frame, mPerUnit, zoom, step, refLat,
+      hasDays: daysOn(g, days).length > 0,
       ...sizeFor(frame, mPerUnit, refLat),
       numeral: written(texts, `numeral:${key}`) || toRoman(i + 1),
       name: (g.entries.length > 1 && written(texts, nameKey)) || g.entries.map(e => e.name).join(' · '),
@@ -161,6 +191,10 @@ function mergeParsed(list) {
 /** The piste and lift layers of a panel, drawn exactly as renderMap draws its lineSets; with days (as posterSvg
  *  takes them), the pistes in grey under their runs and lifts, cut to the panel's frame. */
 export function panelLines(panel, parsedList, days = []) {
+  return panelDrawing(panel, parsedList, days).linesSvg;
+}
+
+function panelDrawing(panel, parsedList, days) {
   const proj = projFor(panel), xy = p => proj.toXY(p.lon, p.lat);
   const merged = parsedList.length ? mergeParsed(parsedList) : { pistes: [], lifts: [] };
   // day by day, so the points of a whole season are never all unpacked at once
@@ -168,9 +202,22 @@ export function panelLines(panel, parsedList, days = []) {
   const sets = days.length
     ? trackLineSets({ ...merged, runs: inFrame('runs'), rides: inFrame('lifts'), dayCount: days.length })
     : pisteLineSets(merged);
-  const layers = sets.map(({ lines, minStep, ...style }) =>
-    ({ ...style, paths: Array.from(lines, l => toPathD(l.map(xy), minStep)).filter(Boolean) }));
-  return linesSvg({ w: panel.w, h: panel.h, layers });
+  // Keep the bounds of the visible runs and rides for the small phone maps.
+  // Collect them on the existing projection pass, before path simplification.
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  function trackXY(p) {
+    const point = xy(p), [x, y] = point;
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = Math.max(bottom, y);
+    return point;
+  }
+  const layers = sets.map(({ lines, minStep, ...style }) => {
+    const project = style.name === 'runs' || style.name === 'rides' ? trackXY : xy;
+    return { ...style, paths: Array.from(lines, l => toPathD(l.map(project), minStep)).filter(Boolean) };
+  });
+  // A shared map must also show its other, possibly untracked, resorts.
+  const focus = Number.isFinite(left) && panel.entries.length === 1 ? { left, top, right, bottom } : undefined;
+  return { linesSvg: linesSvg({ w: panel.w, h: panel.h, layers }), focus };
 }
 
 /** Map label for a resort: the part before the first "/", cut at a word with "…" past max characters
@@ -222,17 +269,18 @@ function composePanels(plan, terrain, pistes, memo, days, texts) {
   const panels = plan.panels.map(p => {
     const own = daysOn(p, days);
     const parsed = p.entries.map(e => pistes.get(e.id)).filter(Boolean);
-    const key = `${p.key}|${JSON.stringify(p.entries.map(e => e.name))}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`
+    const key = `${p.key}|${frameKey(p.frame)}|${JSON.stringify(p.entries.map(e => e.name))}|${p.entries.map(e => (pistes.has(e.id) ? `${e.id}#${serialOf(pistes.get(e.id))}` : `-${e.id}`)).join(',')}`
       + (own.length ? `|days:${own.map(d => `${d.id}/${panelCountOf(d)}`).join(',')}` : '');
     const drawn = memo?.get(key) ?? {
-      linesSvg: panelLines(p, parsed, own.filter(d => d.drawn)), marks: panelMarks(p, parsed),
-      ...(own.length ? { numbers: numbersLine(panelNumbers(own, p, panelCountOf)) } : {}),
+      ...panelDrawing(p, parsed, own.filter(d => d.drawn)), marks: panelMarks(p, parsed),
+      totals: own.length ? panelNumbers(own, p, panelCountOf) : undefined,
     };
     used.set(key, drawn);
     return {
       key: p.key, nameKey: p.nameKey, numeral: p.numeral, name: p.name, country: p.country, w: p.w, h: p.h, mPerUnit: p.mPerUnit,
       terrainSvg: terrain.get(p.key) ?? blankSvg(p.w, p.h), tracked: own.some(d => d.drawn), ...drawn,
       marks: drawn.marks.map(m => rewrittenMark(m, texts)),   // after the memo, which keeps the poster's own
+      numbers: drawn.totals && numbersLine(drawn.totals),
     };
   });
   if (memo) { memo.clear(); for (const [k, v] of used) memo.set(k, v); }
@@ -249,20 +297,24 @@ function composePanels(plan, terrain, pistes, memo, days, texts) {
  * only adds to the numbers. texts: the visitor's wording by key (above); plan carries its names and numerals.
  * editable: mark the texts for the editor on the preview.
  */
-export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page, days = [], texts, editable }) {
+export function posterSvg({ plan, terrain, pistes, ridges, title, byline, fonts, kind = 'poster', only, memo, page, days = [], texts, editable }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');
   const panels = composePanels(plan, terrain, pistes, memo, days, texts);
   const band = plan.panels.map(p => ({ key: p.key, numeral: p.numeral, ...ridges?.get(ridgeKey(p)) }));
-  const layout = layoutFor(plan, { kind, only, page });
+  const noPrints = kind === 'poster' && (page?.id === 'phone' || page?.design === 'atlas') && !band.some(e => e.png);
+  const layout = layoutFor(noPrints ? { ...plan, band: undefined } : plan, { kind, only, page });
   if (kind === 'maps') return composeMaps({ layout, band, panels, fonts, texts, editable });
   const tracked = panels.filter(p => p.tracked).length;
   const legend = !tracked ? 'pistes' : tracked === panels.length ? 'tracks' : 'mixed';
-  return composePoster({ layout, title, stats: plan.stats, band, panels, fonts, legend, texts, editable });
+  // A single date can appear on several maps. Count it once, and only if still selected.
+  const skiDays = (layout.phone || layout.design === 'atlas') && panels.every(p => p.totals)
+    ? new Set(plan.panels.flatMap(p => daysOn(p, days).map(d => d.date))).size : undefined;
+  return composePoster({ layout, title, byline, stats: plan.stats, band, panels, fonts, legend, skiDays, texts, editable });
 }
 
 /** The layout posterSvg draws into, from the plan's panel sizes alone. page: pageFor(...) or undefined (A2 portrait). */
 export function layoutFor(plan, { kind = 'poster', only, page } = {}) {
-  const panels = plan.panels.map(p => ({ w: p.w, h: p.h }));
+  const panels = plan.panels.map(p => ({ w: p.w, h: p.h, hasDays: kind === 'poster' && p.hasDays }));
   return kind === 'maps' ? layoutMaps({ panels, band: plan.band, only, page }) : layoutPoster({ panels, band: plan.band, page });
 }
 
@@ -299,7 +351,7 @@ export function bandPrints({ scales, sharp, prints }) {
 export function downloadSpec(read, plan) {
   const v = read();
   const kind = v.kind === 'maps' ? 'maps' : 'poster';
-  const page = pageFor(v.paper, v.orientation), formats = formatsFor(page);
+  const page = pageFor(v.paper, v.orientation, v.design), formats = formatsFor(page);
   const format = formats.includes(v.format) ? v.format : formats[0];
   const i = plan.panels.findIndex(p => p.key === v.panelKey);
   return { kind, format, page, only: kind === 'maps' && i >= 0 ? i : undefined };
@@ -331,6 +383,11 @@ export function ridgeScales(plan, layout, page, fileDpi) {
  *  marked for the editor. */
 export function previewSvg(args) {
   return posterSvg({ ...args, editable: true, fonts: { plex: '', plexExt: '', fondamento: '' } }).replace(/<style>[\s\S]*?<\/style>/, '');
+}
+
+/** The preview uses page units. Only downloads depend on the physical size of the sheet. */
+export function samePreviewLayout(a, b) {
+  return a.w === b.w && a.h === b.h && a.design === b.design && (a.id === 'phone') === (b.id === 'phone');
 }
 
 /** The Overpass endpoint list for the dev hook: on a local host, `value` ("a,b" or an array of URLs) as a
@@ -668,12 +725,6 @@ export function ridgeWork({ plan, pistes, fetchTiles, run, cancel, onChange, war
 }
 
 // ---- browser -------------------------------------------------------------------------------------------
-export const FONT_FILES = {
-  plex: '/fonts/ibm-plex-sans-latin-wght-normal.woff2',
-  plexExt: '/fonts/ibm-plex-sans-latin-ext-wght-normal.woff2',
-  fondamento: '/fonts/fondamento-latin-400-normal.woff2',
-};
-
 function base64(bytes) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -683,22 +734,28 @@ function base64(bytes) {
 // Sizes the composed SVG's root to the image so the browser rasterises the vectors at full resolution.
 const sizedSvg = (svg, w, h) => svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${w}" height="${h}"`);
 
+export const FONT_FILES = {
+  plex: '/fonts/ibm-plex-sans-latin-wght-normal.woff2',
+  plexExt: '/fonts/ibm-plex-sans-latin-ext-wght-normal.woff2',
+  fondamento: '/fonts/fondamento-latin-400-normal.woff2',
+};
+
 export function start(doc = document) {
   const $ = id => doc.getElementById(id);
   const ui = {
+    byline: $('poster-byline'), bylineField: $('byline-field'),
     search: $('resort-search'), results: $('resort-results'), none: $('resort-none'), note: $('pick-note'), picks: $('picks'),
     title: $('poster-title'), editHint: $('edit-hint'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
-    download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
+    download: $('download'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
     days: $('days-list'), daysNote: $('days-note'), daysDrop: $('days-drop'), daysInput: $('days-input'), daysClear: $('days-clear'),
+    daysOrder: $('days-order'), daysOrderField: $('days-order-field'),
     sizes: doc.querySelectorAll('[data-size]'), orientation: $('orientation'), pdf: $('format-pdf'), paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
   };
   const checked = name => doc.querySelector(`input[name="${name}"]:checked`)?.value;
-  const currentPage = () => pageFor(ui.paper.value, checked('orientation'));
-  // the download controls: the preview and the download both read them, through downloadSpec
+  const currentPage = () => pageFor(ui.paper.value, checked('orientation'), checked('design'));
   const readControls = () => ({
-    kind: checked('dl-kind'), format: checked('dl-format'), paper: ui.paper.value, orientation: checked('orientation'),
-    panelKey: ui.panel.value,
+    format: checked('dl-format'), paper: ui.paper.value, orientation: checked('orientation'), design: checked('design'),
   });
   const params = new URLSearchParams(location.search);
   const host = location.hostname;
@@ -774,7 +831,7 @@ export function start(doc = document) {
   const terrainJobs = workerClient(() => new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }));
 
   async function drawTerrain(job) {
-    const tiles = await fetchTiles(tilesFor(job.frame, job.zoom));
+    const tiles = await fetchTiles(tilesFor(job.box, job.zoom));
     // The Map is not used again, so its buffers can be transferred (detached) rather than copied.
     const list = [...tiles].map(([k, a]) => [k, a.buffer]);
     const terrain = { step: job.step, phoneStep: PHONE_CONTOUR.panel, fade: PANEL_FADE };
@@ -799,8 +856,8 @@ export function start(doc = document) {
     terrainBusy = true;
     try {
       while (terrainQueue.length) {
-        const spec = terrainQueue.shift(), job = state.terrain.get(spec.key);
-        if (!job || job.status !== 'queued') continue;
+        const { spec, job } = terrainQueue.shift();
+        if (state.terrain.get(spec.key) !== job) continue;
         if (!neededKeys().has(spec.key)) { state.terrain.delete(spec.key); continue; }
         job.status = 'loading';
         renderStatus();
@@ -832,9 +889,12 @@ export function start(doc = document) {
       state.pistes.set(entry.id, { status: 'queued' });
       pistesQueue.push(entry);
     }
-    for (const spec of state.plan.panels) if (!state.terrain.has(spec.key)) {
-      state.terrain.set(spec.key, { status: 'queued' });
-      terrainQueue.push(spec);
+    for (const spec of state.plan.panels) {
+      const view = frameKey(spec.frame);
+      if (state.terrain.get(spec.key)?.view === view) continue;
+      const job = { status: 'queued', view };
+      state.terrain.set(spec.key, job);
+      terrainQueue.push({ spec, job });
     }
     pumpPistes();
     pumpTerrain();
@@ -843,16 +903,22 @@ export function start(doc = document) {
 
   const okMap = (m, pick) => new Map([...m].filter(([, v]) => v.status === 'ok').map(([k, v]) => [k, pick(v)]));
   const data = () => ({
+    byline: ui.byline.value.trim(),
     plan: state.plan, terrain: okMap(state.terrain, v => v.svg), pistes: okMap(state.pistes, v => v.data), ridges: ridges.prints(), memo, days: days.days(), texts: state.texts,
   });
-  const currentTitle = () => (state.titleEdited ? ui.title.value.trim() : defaultTitle(named()));
+  const currentTitle = page => (state.titleEdited ? ui.title.value.trim() : defaultTitle(state.plan.picks, page, days.days()));
 
   // ---- preview ----
   // A text changed on the preview; the title's wording is in its field, so both show the same.
   const editor = textEditor({
     preview: ui.preview, sheet: ui.sheet,
-    read: key => (key !== 'title' ? state.texts.get(key) ?? '' : state.titleEdited ? ui.title.value : ''),
+    read(key) {
+      if (key === 'byline') return ui.byline.value;
+      if (key === 'title') return state.titleEdited ? ui.title.value : '';
+      return state.texts.get(key) ?? '';
+    },
     write(key, value) {
+      if (key === 'byline') { ui.byline.value = value; return; }
       if (key !== 'title') { state.texts.set(key, value); return; }
       ui.title.value = value;
       state.titleEdited = value.trim() !== '';
@@ -864,28 +930,29 @@ export function start(doc = document) {
     },
   });
   let previewTimer = 0;
+  let lastPreview;
   function schedulePreview(delay = 150) {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(renderPreview, delay);
   }
-  // It shows what the download will contain: the poster, all the maps, or one map.
   function renderPreview() {
-    const has = state.picks.length > 0, { kind, only, page } = downloadSpec(readControls, state.plan);
+    const has = state.picks.length > 0, page = currentPage();
     ui.empty.hidden = has;
     ui.editHint.hidden = !has;
     ui.sheet?.style.setProperty('--sheet-ratio', `${page.w} / ${page.h}`);
     // compose escapes every name, so the markup is safe to insert
     // the preview's prints are object URLs (a few bytes each); downloads embed the data URLs
-    const svg = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle(), kind, only, page }) : '';
+    const svg = has ? previewSvg({ ...data(), ridges: ridges.prints({ preview: true }), title: currentTitle(page), page }) : '';
     editor.draw(svg);
-    renderSizes(svg.length, { kind, only, page });
+    lastPreview = { page, length: svg.length };
+    renderSizes(svg.length, page);
   }
 
   // The approximate size beside each format, for the file the controls describe; empty while there is nothing to download.
-  function renderSizes(previewLength, { kind, only, page }) {
+  function renderSizes(previewLength, page) {
     let hints = {};
     if (state.picks.length) {
-      const layout = layoutFor(state.plan, { kind, only, page });
+      const layout = layoutFor(state.plan, { page });
       const jpg = sizeHint(jpegBytes(pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page)));
       const svg = svgBytes({
         previewLength, prints: layout.band ? ridges.prints() : new Map(), scales: ridgeScales(state.plan, layout, page, 300),
@@ -895,7 +962,7 @@ export function start(doc = document) {
     for (const el of ui.sizes) el.textContent = hints[el.dataset.size] ?? '';
   }
 
-  // ---- status lines: one per resort, and one for the band of prints ----
+  // ---- one progress line, with individual retry actions only for failures ----
   // Rows are kept by key and updated in place, so a Retry button that stays keeps keyboard focus.
   const rows = new Map();
   function row(key, label) {
@@ -952,12 +1019,18 @@ export function start(doc = document) {
   function renderStatus() {
     const items = [], seen = new Set();
     const add = (key, ...args) => { seen.add(key); items.push(updateRow(key, ...args)); };
+    let pending = false;
     for (const panel of state.plan.panels) {
       const t = state.terrain.get(panel.key);
       for (const entry of panel.entries) {
         const p = state.pistes.get(entry.id);
-        // a panel's terrain failure shows on each of its resorts, with the same note and retry
-        add(`${panel.key}|${entry.id}`, `${panel.numeral} · ${entry.name}`, resortStatus(p, t), {
+        const status = resortStatus(p, t);
+        if (status === 'done') continue;
+        if (status !== 'error') { pending = true; continue; }
+        // A shared terrain failure has one retry even if the map has several resorts.
+        const key = failed(p) ? entry.id : panel.key;
+        if (seen.has(key)) continue;
+        add(key, `${panel.numeral} · ${failed(p) ? entry.name : panel.name}`, status, {
           text: statusText(p, t),
           run: () => {
             if (failed(state.pistes.get(entry.id))) state.pistes.delete(entry.id);
@@ -969,17 +1042,22 @@ export function start(doc = document) {
       }
     }
     const mountains = mountainsStatus(state.plan, state.ridges);
-    if (mountains) {
+    if (mountains === 'error') {
       add('mountains', 'Mountains', mountains, {
         text: RIDGE_FAILED,
         run: () => { ridges.retry(); renderStatus(); },
       });
     }
+    if (pending || mountains === 'loading' || mountains === 'waiting') {
+      add('progress', pending ? 'Maps' : 'Mountains', 'loading', {});
+    }
     for (const k of rows.keys()) if (!seen.has(k)) rows.delete(k);
-    // replaceChildren moves existing nodes without re-creating them, but a focused node keeps focus only if it
-    // stays attached; only touch the list when the row order or membership changed
     const now = [...ui.status.children];
-    if (now.length !== items.length || items.some((li, i) => li !== now[i])) ui.status.replaceChildren(...items);
+    if (now.length !== items.length || items.some((li, i) => li !== now[i])) {
+      const focused = ui.status.contains(doc.activeElement) && doc.activeElement;
+      ui.status.replaceChildren(...items);
+      if (focused) (focused.isConnected ? focused : ui.status.querySelector('.retry') ?? ui.download).focus({ preventScroll: true });
+    }
   }
 
   // ---- picks, chips, title, downloads ----
@@ -995,9 +1073,7 @@ export function start(doc = document) {
 
   // The same maps under other names: nothing is loaded again.
   function namesChanged() {
-    state.plan = planPoster(named(), state.texts);
-    ui.title.placeholder = defaultTitle(named()) || 'Pick a resort first';
-    if (!state.titleEdited) ui.title.value = defaultTitle(named());
+    state.plan = planPoster(named(), days.days(), state.texts);
     renderDownloads();
   }
 
@@ -1024,31 +1100,25 @@ export function start(doc = document) {
     }));
   }
 
+  const printFontNote = ui.fontNote.textContent;
   function renderDownloads() {
-    const kept = ui.panel.value;
-    // values are panel keys, so a kept choice still names the same map after the picks change
-    const options = [['all', 'All'], ...state.plan.panels.map(p => [p.key, `${p.numeral} · ${p.name}`])];
-    ui.panel.replaceChildren(...options.map(([value, label]) => {
-      const o = doc.createElement('option');
-      o.value = value;
-      o.textContent = label;
-      return o;
-    }));
-    ui.panel.value = options.some(([v]) => v === kept) ? kept : 'all';
     const page = currentPage(), screen = !!page.px;
+    ui.bylineField.hidden = !page.design;
+    const suggested = defaultTitle(state.plan.picks, page, days.days());
+    ui.title.placeholder = suggested || 'Pick a resort first';
+    if (!state.titleEdited) ui.title.value = suggested;
     ui.orientation.hidden = ui.pdf.hidden = screen;   // a screen is portrait, and never a PDF
     if (!formatsFor(page).includes(checked('dl-format'))) doc.querySelector(`input[name="dl-format"][value="${formatsFor(page)[0]}"]`).checked = true;
-    const kind = checked('dl-kind'), format = checked('dl-format');
-    ui.panelField.hidden = kind !== 'maps';
+    const format = checked('dl-format');
     // Illustrator and Inkscape ignore the embedded @font-face data, so SVG downloads say which fonts to install
     ui.fontNote.hidden = format !== 'svg';
-    ui.fontNote.textContent = ui.fontNote.textContent.replace(/(PDF|JPG)\.$/, screen ? 'JPG.' : 'PDF.');
+    ui.fontNote.textContent = screen ? printFontNote.replace(/PDF\.$/, 'JPG.') : printFontNote;
     ui.phoneNote.hidden = screen || maxPixels() >= PNG.w * PNG.h;   // a phone draws the phone size in full
     ui.sharpness.textContent = sharpnessLine(page, format === 'svg' ? null
       : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page));
-    const single = kind === 'maps' && ui.panel.value !== 'all';
-    ui.cramped.hidden = screen || single || !state.plan.panels.length || !layoutFor(state.plan, { kind, page }).cramped;
+    ui.cramped.hidden = screen || !state.plan.panels.length || !layoutFor(state.plan, { page }).cramped;
     ui.download.disabled = !state.picks.length || state.busy;
+    return page;
   }
 
   // Picks made by hand come before those the days add: a tenth resort is refused only when nine were picked by hand.
@@ -1069,16 +1139,18 @@ export function start(doc = document) {
   index.catch(() => {});   // reported where the index is fetched
   const days = dayList({
     resorts: () => index,
+    initialOrder: 'oldest',
     // resorts are added once every file is read: a season of files then plans the poster once
     onChange: () => (days.busy() ? renderDays() : syncPicks()),
   });
 
-  // The picks from the manual ones and the days; the poster is planned again only when they changed.
+  // A change of days can change a map's frame or its number even if the same resorts are selected.
   function syncPicks() {
-    const before = state.picks.map(p => p.id).join();
-    Object.assign(state, mergePicks({ ...state, days: days.days() }));
+    const selected = days.days();
+    Object.assign(state, mergePicks({ ...state, days: selected }));
+    state.picks = orderDayPicks(state.picks, selected);
     renderDays();
-    if (state.picks.map(p => p.id).join() !== before) picksChanged(); else schedulePreview();
+    picksChanged();
     // a dated CSV takes the only resort there is, which its menu shows as chosen
     const waiting = days.rows().find(r => r.totals && r.date && !r.resortIds.length);
     if (waiting && state.picks.length === 1) days.place(waiting.id, { date: waiting.date, resortId: state.picks[0].id });
@@ -1087,13 +1159,14 @@ export function start(doc = document) {
   let filesAdded = false;
   const addFiles = files => { filesAdded = true; days.add(files); };
 
-  const dayRows = new Map();   // row id → { li, update? }, made once, so a field or button keeps focus while files are read
+  const dayRows = new Map();   // Keep the inputs and buttons when their row moves or files are added.
+  const cancelDayDrag = enableDayDrag(ui.days, days.moveTo);
   const longDate = date => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const resortName = id => state.byId.get(id)?.name ?? '';
 
   function dayRow(row) {
     const li = doc.createElement('li'), what = doc.createElement('span');
-    const place = row.resortIds.map(resortName).join(' · '), label = row.reason ? row.file : `${longDate(row.date)}, ${place}`;
+    const place = row.resortIds.map(resortName).join(' · ');
     what.className = 'what';
     if (row.reason) {
       li.className = 'out';
@@ -1102,18 +1175,19 @@ export function start(doc = document) {
     } else if (row.options.length > 1) {
       const date = doc.createElement('span'), select = doc.createElement('select');
       date.className = 'date';
-      date.textContent = `${longDate(row.date)} ·`;
+      date.textContent = longDate(row.date);
       select.setAttribute('aria-label', `Resort on ${longDate(row.date)}`);
       select.append(...row.options.map(id => new Option(resortName(id), id, false, id === row.resortIds[0])));
       // choosing a resort asks for it, even if its chip was removed before
       select.addEventListener('change', () => { state.dismissed.delete(select.value); days.setResort(row.id, select.value); });
-      li.append(date, select);
+      what.classList.add('place');
+      what.append(date, select);
+      li.append(what);
     } else {
       what.textContent = `${longDate(row.date)} · ${place}`;
       li.append(what);
     }
-    addRemove(li, row, label);
-    return { li };
+    return { li, actions: addActions(li, row) };
   }
 
   // The numbers of a Garmin CSV, with a date field and a resort menu: the file names neither.
@@ -1133,8 +1207,10 @@ export function start(doc = document) {
     date.addEventListener('change', place);
     select.addEventListener('change', () => { state.dismissed.delete(select.value); place(); });
     li.append(what);
-    addRemove(li, row, `${row.file}, ${numbers}`);
-    li.append(date, select);
+    const actions = addActions(li, row), fields = doc.createElement('span');
+    fields.className = 'place';
+    fields.append(date, select);
+    li.append(fields);
     let shown;
     const update = now => {
       const { options, chosen, needs: text } = csvChoices(now, state.picks), key = JSON.stringify([options, chosen]);
@@ -1144,33 +1220,80 @@ export function start(doc = document) {
       select.replaceChildren(...(chosen ? [] : [new Option(options.length ? 'Choose resort' : 'Add its resort above', '')]),
         ...options.map(id => new Option(resortName(id), id, false, id === chosen)));
     };
-    return { li, update };
+    return { li, actions, update };
   }
 
-  function addRemove(li, row, label) {
-    const x = doc.createElement('button');
+  function addActions(li, row) {
+    const group = doc.createElement('span'), x = doc.createElement('button');
     li.title = row.file;
+    if (!row.reason) {
+      const grip = doc.createElement('span');
+      grip.className = 'day-grip';
+      grip.title = 'Drag to reorder';
+      grip.setAttribute('aria-hidden', 'true');  // The arrow buttons provide keyboard and single-click moves.
+      li.prepend(grip);
+    }
+    group.className = 'actions';
+    const move = (step, arrow) => {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.textContent = arrow;
+      button.addEventListener('click', () => {
+        days.move(row.id, step);
+        (button.disabled ? (step < 0 ? down : up) : button).focus({ preventScroll: true });
+        li.scrollIntoView({ block: 'nearest' });
+      });
+      group.append(button);
+      return button;
+    };
+    const up = !row.reason && move(-1, '↑'), down = !row.reason && move(1, '↓');
     x.type = 'button';
+    x.className = 'remove';
     x.textContent = '×';
-    x.setAttribute('aria-label', `Remove ${label}`);
     x.addEventListener('click', () => {
-      const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector('button') ?? ui.daysInput;
+      const next = (li.nextElementSibling ?? li.previousElementSibling)?.querySelector('.remove') ?? ui.daysInput;
       days.remove(row.id);
       next.focus();
     });
-    li.append(x);
+    group.append(x);
+    li.append(group);
+    let linked;
+    return (now, index, count) => {
+      if (linked !== now.resortIds) {
+        linked = now.resortIds;
+        const label = row.reason || row.totals ? row.file : `${longDate(now.date)}, ${linked.map(resortName).join(' · ')}`;
+        x.setAttribute('aria-label', `Remove ${label}`);
+        if (up) up.setAttribute('aria-label', `Move ${label} up`);
+        if (down) down.setAttribute('aria-label', `Move ${label} down`);
+      }
+      if (row.reason) return;
+      up.hidden = down.hidden = count < 2;
+      up.disabled = index === 0;
+      down.disabled = index === count - 1;
+    };
   }
 
   function renderDays() {
+    cancelDayDrag();
     const rows = days.rows(), ids = new Set(rows.map(r => r.id)), busy = days.busy(), ignored = days.ignored();
+    const count = rows.filter(r => !r.reason).length;
+    ui.daysOrderField.hidden = count < 2;
+    const order = days.order();
+    ui.daysOrder.value = order === 'custom' ? '' : order;
+    const focused = ui.days.contains(doc.activeElement) ? doc.activeElement : null;
     for (const [id, { li }] of dayRows) if (!ids.has(id)) { li.remove(); dayRows.delete(id); }
-    for (const row of rows) {
-      if (!dayRows.has(row.id)) {
-        dayRows.set(row.id, row.totals ? csvRow(row) : dayRow(row));
-        ui.days.append(dayRows.get(row.id).li);
-      }
-      dayRows.get(row.id).update?.(row);
+    let position = 0;
+    for (const [i, row] of rows.entries()) {
+      if (!dayRows.has(row.id)) dayRows.set(row.id, row.totals ? csvRow(row) : dayRow(row));
+      const { li, update, actions } = dayRows.get(row.id);
+      if (count > 1 && !busy && !row.reason) li.dataset.dayId = row.id;
+      else delete li.dataset.dayId;
+      if (ui.days.children[i] !== li) ui.days.insertBefore(li, ui.days.children[i] ?? null);
+      update?.(row);
+      actions(row, position, count);
+      if (!row.reason) position++;
     }
+    if (focused?.isConnected && focused !== doc.activeElement) focused.focus();
     ui.daysClear.hidden = !rows.length && !ignored && !busy;
     const notes = [];
     if (state.indexFailed && filesAdded) notes.push(INDEX_FAILED);
@@ -1186,6 +1309,7 @@ export function start(doc = document) {
     ui.daysInput.value = '';   // choosing the same file again counts
     addFiles(files);
   });
+  ui.daysOrder.addEventListener('change', () => { days.sortBy(ui.daysOrder.value); ui.days.scrollTop = 0; });
   ui.daysClear.addEventListener('click', () => { days.clear(); ui.daysInput.focus(); });
 
   // A drop beside the area must not make the browser open the file and leave the page, so all of it takes files.
@@ -1285,8 +1409,14 @@ export function start(doc = document) {
   });
 
   for (const r of doc.querySelectorAll('input[name="dl-format"]')) r.addEventListener('change', renderDownloads);
-  for (const el of [ui.paper, ui.panel, ...doc.querySelectorAll('input[name="orientation"], input[name="dl-kind"]')]) {
-    el.addEventListener('change', () => { renderDownloads(); schedulePreview(0); });
+  ui.byline.addEventListener('input', () => schedulePreview(200));
+  for (const el of [ui.paper, ...doc.querySelectorAll('input[name="orientation"], input[name="design"]')]) {
+    el.addEventListener('change', () => {
+      const page = renderDownloads();
+      // Keep the SVG in place for A1–A4, without cancelling pending edits or map updates.
+      if (lastPreview && samePreviewLayout(lastPreview.page, page)) renderSizes(lastPreview.length, page);
+      else schedulePreview(0);
+    });
   }
 
   // ---- downloads ----
@@ -1315,10 +1445,9 @@ export function start(doc = document) {
     ui.downloadNote.textContent = 'Preparing…';
     try {
       // the controls are read once, here: changing the paper while the file is made does not change this file
-      const { kind, format, page, only } = downloadSpec(readControls, state.plan);
-      const panelKey = only === undefined ? null : state.plan.panels[only].key;
+      const { format, page } = downloadSpec(readControls, state.plan);
       const px = format === 'svg' ? null : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page);
-      const layout = layoutFor(state.plan, { kind, only, page });
+      const layout = layoutFor(state.plan, { page });
       const scales = layout.band ? ridgeScales(state.plan, layout, page, px?.dpi ?? 300) : new Map();
       const fonts = await loadFonts();
       // Sharpen; a print that lands or is redrawn meanwhile gets another pass (at most three in all). The snapshot is
@@ -1329,16 +1458,13 @@ export function start(doc = document) {
         sharp = await ridges.sharp(scales);
         if (sharp.fellBack || !bandPrints({ scales, sharp: sharp.prints, prints: ridges.prints() }).soft) break;
       }
-      const d = data();   // one snapshot after the waits: plan, data and the chosen panel agree
-      const i = panelKey === null ? undefined : d.plan.panels.findIndex(p => p.key === panelKey);
-      if (i === -1) throw new Error('the chosen map was removed');
+      const d = data();   // snapshot the plan and its data together
       const band = bandPrints({ scales, sharp: sharp.prints, prints: d.ridges });
-      const svg = posterSvg({ ...d, ridges: band.ridges, title: currentTitle(), fonts, kind, only: i, page });
+      const svg = posterSvg({ ...d, ridges: band.ridges, title: currentTitle(page), fonts, page });
       // the same moment as the snapshot: whatever had not arrived is not in the file
-      const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges, only: i });
+      const notes = downloadNotes({ plan: d.plan, pistes: state.pistes, terrain: state.terrain, ridges: state.ridges });
       if (band.soft) notes.push(SHARP_NOTE);
-      const base = kind === 'poster' ? 'ski-poster' : i === undefined ? 'ski-maps' : `ski-map-${toRoman(i + 1)}`;
-      const name = base + fileSuffix(page);
+      const name = 'ski-poster' + fileSuffix(page);
       if (format === 'svg') save(new Blob([physicalSvg(svg, page)], { type: 'image/svg+xml' }), `${name}.svg`);
       else {
         const { width, height } = pngSizeFor(svg, maxPixels(), page);

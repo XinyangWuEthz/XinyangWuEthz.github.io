@@ -25,6 +25,8 @@ test('the input grows from the text\'s anchor and stays on the sheet', () => {
 
 test('a text has a length limit by kind, never below what it has', () => {
   assert.equal(maxLetters('title', 'x'), 120);
+  assert.equal(maxLetters('byline', 'x'), 48);
+  assert.equal(maxLetters('day:panel:1,2,3,4', 'x'), 80);
   assert.equal(maxLetters('numeral:panel:1,2,3,4', 'I'), 8);
   assert.equal(maxLetters('legend:Lift', 'Lift'), 40);
   assert.equal(maxLetters('name:abc', 'x'.repeat(95)), 95);

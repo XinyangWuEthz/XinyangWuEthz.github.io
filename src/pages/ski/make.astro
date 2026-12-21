@@ -28,6 +28,7 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
         <Days />
       </Picker>
       <Downloads />
+      <ul id="resort-status" class="status" aria-label="Map status" aria-live="polite"></ul>
       <p class="privacy">Your choices and files stay in this browser. The map data servers see which areas are drawn.</p>
     </div>
 
@@ -38,7 +39,6 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
       </div>
       <figcaption>
         <p id="edit-hint" class="hint" hidden>Click any text on the poster to change it.</p>
-        <ul id="resort-status" class="status" aria-label="Map status" aria-live="polite"></ul>
       </figcaption>
     </figure>
 
@@ -72,11 +72,12 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     padding: 0 72px;
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: max-content 1fr max-content;
     column-gap: 24px;
   }
   .masthead {
-    grid-column: 1 / -1;
-    padding: 26px 0 56px;
+    grid-column: 1 / 6;
+    padding: 26px 0 40px;
   }
   h1 {
     margin: 0;
@@ -104,8 +105,6 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     flex-direction: column;
     gap: 8px;
     align-self: start;
-    position: sticky;
-    top: 96px;
   }
   .privacy {
     margin: 32px 0 0;
@@ -115,11 +114,16 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
   }
   .stage {
     grid-column: 6 / -1;
-    margin: 0;
+    grid-row: 1 / 4;
+    position: sticky;
+    top: 90px;
+    align-self: start;
+    margin: 0 0 16px;
     min-width: 0;
   }
   .sheet {
     position: relative;
+    margin-inline: auto;
     aspect-ratio: var(--sheet-ratio, 1000 / 1414.2);
     background: #fbfaf7;
     box-shadow: 0 1px 2px rgba(27, 29, 33, 0.08), 0 18px 40px -28px rgba(27, 29, 33, 0.45);
@@ -140,7 +144,8 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
   .empty[hidden] {
     display: none;
   }
-  .preview :global(svg) {
+  /* Constrain the sheet only. Nested SVGs retain the map sizes in the export. */
+  .preview > :global(svg) {
     display: block;
     width: 100%;
     height: auto;
@@ -177,12 +182,14 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     outline: none;
   }
   .hint {
-    margin: 14px 0 0;
+    margin: 10px 0 0;
+    line-height: 18px;
+    text-align: center;
     font-size: 13px;
     color: #6e6f6b;
   }
   .status {
-    margin: 18px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
     font-size: 13px;
@@ -238,22 +245,26 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     color: #fbfaf7;
   }
   .credit {
-    grid-column: 6 / -1;
-    margin: 56px 0 96px;
+    grid-column: 1 / 5;
+    margin: 16px 0 64px;
     font-size: 12px;
     line-height: 1.6;
     color: #6e6f6b;
+  }
+  @media (min-width: 768px) {
+    .sheet {
+      /* Leave room for the header, the 28px editing hint and the footer at the end of the form. */
+      width: min(100%, (100vh - 224px) * var(--sheet-ratio, 1000 / 1414.2));
+      width: min(100%, (100dvh - 224px) * var(--sheet-ratio, 1000 / 1414.2));
+    }
   }
   @media (max-width: 1023px) {
     .maker {
       padding: 0 40px;
     }
-    .controls {
-      grid-column: 1 / 6;
-    }
-    .stage,
+    .controls,
     .credit {
-      grid-column: 6 / -1;
+      grid-column: 1 / 6;
     }
   }
   @media (max-width: 767px) {
@@ -267,11 +278,9 @@ import { ATTRIBUTION } from "../../lib/atlas/compose.mjs";
     h1 {
       font-size: 40px;
     }
-    .controls {
-      position: static;
-    }
     .stage {
-      margin-top: 40px;
+      position: static;
+      margin: 40px 0 0;
     }
     .credit {
       margin: 48px 0 64px;

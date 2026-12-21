@@ -27,6 +27,10 @@
 
   <label class="field-label" for="poster-title">Title</label>
   <input id="poster-title" type="text" maxlength="120" autocomplete="off" placeholder="Pick a resort first" disabled />
+  <div id="byline-field" class="byline" hidden>
+    <label class="field-label" for="poster-byline">Byline</label>
+    <input id="poster-byline" type="text" maxlength="48" autocomplete="off" placeholder="Your name (optional)" />
+  </div>
 </section>
 
 <style>
@@ -68,6 +72,9 @@
   }
   input::placeholder {
     color: #9a9a95;
+  }
+  .byline {
+    margin-top: 24px;
   }
   .search {
     position: relative;

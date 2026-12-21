@@ -7,7 +7,7 @@ import { PALETTE, PISTE_COLOURS } from './style.mjs';
 import { LIFT_LAYER } from './lines.mjs';
 import { labelBox, labelSide, letters, placeLabels } from './labels.mjs';
 import { PAGE } from './layout.mjs';
-import { TRACK_PISTES, RIDE_LAYER, TRACK_RUN_WIDTH } from './tracks.mjs';
+import { TRACK_PISTES, RIDE_LAYER, TRACK_RUN_WIDTH, amounts } from './tracks.mjs';
 
 // The Atlas colophon's terrain credit after the OSM / OpenSkiMap credit (src/pages/ski.astro).
 export const ATTRIBUTION = '© OpenStreetMap contributors (ODbL) · OpenSkiMap · Contours and mountain relief from AWS Terrain Tiles '
@@ -76,14 +76,17 @@ function declarations(css, f) {
     return [k, SCALED.has(k) ? scale(v, f) : v];
   }).filter(([k]) => k !== 'vector-effect');
 }
-function inlineLineStyles(svg, f) {
+function inlineLineStyles(svg, f, trackScale = 1) {
   let base = [];
   const layers = new Map();
   for (const [, css] of svg.matchAll(/<style>([\s\S]*?)<\/style>/g)) {
     for (const [, selector, decls] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
       const sel = selector.trim(), layer = sel.match(/^\.([\w-]+) path$/);
       if (sel === 'path') base = declarations(decls, f);
-      else if (layer) layers.set(layer[1], declarations(decls, f));
+      else if (layer) {
+        const isTrack = layer[1] === 'runs' || layer[1] === 'rides';
+        layers.set(layer[1], declarations(decls, isTrack ? f * trackScale : f));
+      }
       else throw new Error(`compose: cannot inline the line style "${sel}"`);
     }
   }
@@ -94,10 +97,10 @@ function inlineLineStyles(svg, f) {
     });
 }
 
-// Replaces a standalone SVG's root tag so it fills `box` on the page (keeping its own viewBox).
-function nest(svg, box) {
+// Replace the standalone SVG's root tag to fill the box, optionally using a closer view.
+function nest(svg, box, view) {
   const root = svg.match(/^<svg[^>]*>/)?.[0];
-  const viewBox = root?.match(/viewBox="([^"]+)"/)?.[1];
+  const viewBox = view ? [view.x, view.y, view.w, view.h].map(r3).join(' ') : root?.match(/viewBox="([^"]+)"/)?.[1];
   if (!viewBox) throw new Error('compose: a nested map has no viewBox');
   return `<svg x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" viewBox="${viewBox}" preserveAspectRatio="none">`
     + svg.slice(root.length).replace(/<image href=/g, '<image xlink:href=');
@@ -194,9 +197,75 @@ function marksAndLabels(m, panel) {
   return { svg: symbols + labels, taken };
 }
 
+// Like the Atlas region statistics: a tracked label above the figure and a quieter unit on its baseline.
+// Fit long distances and descents as a whole, including the gap before the unit.
+function metric(x, y, width, [label, value, unit], { size, labelSize, offset, anchor, edit }) {
+  const em = textW(value, 1, 0.6) + (unit ? 0.14 + textW(unit, 0.6, 0.9) : 0);
+  const font = Math.min(size, width / em);
+  const small = Math.min(labelSize, width / (label.length * 0.73));
+  const suffix = unit ? `<tspan dx="${r2(font * 0.14)}" font-size="${r2(font * 0.6)}" fill="${GREY}">${unit}</tspan>` : '';
+  return text(x, y, label, { size: small, fill: GREY, spacing: r2(small * 0.09), anchor, edit })
+    + text(x, y + offset, esc(value) + suffix, { size: font, weight: 400, anchor, edit });
+}
+
+const resortFigures = ({ resorts, pisteKm, top }) => [
+  [resorts === 1 ? 'RESORT' : 'RESORTS', fmt(resorts)], ['PISTES', fmt(pisteKm), 'km'], ['HIGHEST POINT', fmt(top), 'm'],
+];
+
+// A custom summary replaces the whole set of figures. Clearing it restores the live totals.
+function resortStats(b, stats, texts) {
+  const own = written(texts, 'stats'), edit = { key: 'stats', value: own || statsLine(stats) };
+  if (own) {
+    const line = fit(own, 14, b.w, 8);
+    return text(b.x, b.y + b.h / 2 + line.size * 0.35, esc(line.s), { size: line.size, fill: GREY_DARK, edit });
+  }
+  const w = Math.min(b.w, 440), y = b.y + 14;
+  const style = { size: 22, labelSize: 10.5, offset: 24, edit };
+  const [count, pistes, highest] = resortFigures(stats);
+  return `<g><desc>${esc(statsLine(stats))}</desc>`
+    + metric(b.x, y, w * 0.2, count, style)
+    + metric(b.x + w * 0.25, y, w * 0.3, pistes, style)
+    + metric(b.x + w * 0.59, y, w * 0.41, highest, style)
+    + '</g>';
+}
+
+// One quiet line below each resort. Preserve all digits when a narrow column
+// has to accommodate a full season or several thousand metres of descent.
+function dayLine(x, y, w, panel, texts, size, anchor) {
+  const key = `day:${panel.key}`, own = written(texts, key);
+  if (own) {
+    const fitted = phoneFit(own, size, w, size * 0.65);
+    return text(x, y, esc(fitted.s), { size: fitted.size, fill: GREY_DARK, anchor, edit: { key, value: own } });
+  }
+  const { totals } = panel;
+  const { km, m } = amounts(totals);
+  const compact = w / size < 14;
+  const days = compact ? `${totals.days}d` : `${totals.days} ${totals.days === 1 ? 'day' : 'days'}`;
+  const line = `${days} · ${km} km · ↓${compact ? '' : ' '}${m} m`;
+  const em = Array.from(line).reduce((sum, c) => sum + (/[ ·.\u2009]/.test(c) ? 0.3 : /[m↓]/.test(c) ? 0.9 : 0.6), 0);
+  return text(x, y, line, { size: Math.min(size, w / em), fill: GREY_DARK, anchor, edit: { key, value: line } });
+}
+
+const nameEdit = panel => ({ key: panel.nameKey, value: panel.name });
+const numeralWidth = (numeral, size) => textW(numeral, size, /^[IVX]+$/.test(numeral) ? 0.5 : 0.7);
+const subtitle = (panel, texts, country = (panel.country ?? '').toUpperCase()) => {
+  const key = `sub:${panel.key}`;
+  return { key, value: written(texts, key) || country };
+};
+
+function dayCaption({ x, y, w }, panel, texts) {
+  const indent = numeralWidth(panel.numeral, 26) + 8;
+  const name = fit(panel.name, 17, w - indent, 10), sub = subtitle(panel, texts);
+  const country = fit(sub.value, 10, w - indent, COUNTRY_MIN, 0.7);
+  return text(x, y + 26, esc(panel.numeral), { size: 26, family: FONDAMENTO, edit: numeralEdit(panel) })
+    + text(x + indent, y + 14, esc(name.s), { size: name.size, weight: 500, edit: nameEdit(panel) })
+    + text(x + indent, y + 28, esc(country.s), { size: country.size, fill: GREY, spacing: r2(country.size * 0.08), edit: sub })
+    + dayLine(x + indent, y + 49, w - indent, panel, texts, 14);
+}
+
 function caption(cell, panel, texts) {
-  const m = cell.map, gap = 8;
-  const numW = textW(panel.numeral, CAPTION.numeral, /^[IVX]+$/.test(panel.numeral) ? 0.5 : 0.7);   // other letters are wider
+  if (panel.totals && cell.caption) return dayCaption(cell.caption, panel, texts);
+  const m = cell.map, gap = 8, numW = numeralWidth(panel.numeral, CAPTION.numeral);
   const key = `sub:${panel.key}`, own = written(texts, key);
   const cEm = 0.68, numbers = own ? '' : panel.numbers ?? '';
   let country = own || (panel.country ?? '').toUpperCase();
@@ -213,16 +282,48 @@ function caption(cell, panel, texts) {
     ? { s: country, size: Math.min(CAPTION.country, avail / (country.length * cEm)) }   // never cut
     : fit(country, CAPTION.country, avail, COUNTRY_MIN, cEm);
   return text(x0, cell.y + 27, esc(panel.numeral), { size: CAPTION.numeral, family: FONDAMENTO, edit: numeralEdit(panel) })
-    + text(x0 + numW + gap, cell.y + 15, esc(name.s), { size: name.size, weight: 500, edit: { key: panel.nameKey, value: panel.name } })
+    + text(x0 + numW + gap, cell.y + 15, esc(name.s), { size: name.size, weight: 500, edit: nameEdit(panel) })
     + (country ? text(x0 + numW + gap, cell.y + 29.5, esc(ctry.s), { size: ctry.size, fill: GREY, spacing: r2(ctry.size * 0.08), edit: { key, value: country } }) : '');
 }
 
-function drawPanel(cell, panel, texts) {
-  const m = cell.map, f = LINE / (m.w / panel.w), id = `poster-p${cell.index}`;
-  const { svg, taken } = marksAndLabels(m, panel);
-  return nest(printTerrain(scopeIds(panel.terrainSvg, `${id}t`), f), m)
-    + nest(inlineLineStyles(scopeIds(panel.linesSvg, `${id}l`), f), m)
-    + svg + (panel.mPerUnit ? scaleBar(m, panel, taken, texts) : '') + caption(cell, panel, texts);
+// Crop both layers together so even a short track reads on a small map. Keep
+// all runs and rides in view and never look beyond the rendered terrain.
+function trackView({ w, h, focus }, fill) {
+  if (!focus) return;
+  const { left, right, top, bottom } = focus;
+  const share = Math.min(1, Math.max(0.5, (right - left) / w / fill, (bottom - top) / h / fill));
+  const start = (mid, length) => Math.max(0, Math.min(length * (1 - share), mid - length * share / 2));
+  return { x: start((left + right) / 2, w), y: start((top + bottom) / 2, h), w: w * share, h: h * share };
+}
+
+// A close view can cut away the terrain's original feathered border. Soften
+// just the relief at the new edges, keeping the routes sharp all the way out.
+function featherTerrain(id, m, terrain) {
+  return `<defs><radialGradient id="${id}-edge"><stop offset=".56" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>`
+    + `<mask id="${id}-relief" maskUnits="userSpaceOnUse" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}">`
+    + `<rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" fill="url(#${id}-edge)"/></mask></defs>`
+    + `<g mask="url(#${id}-relief)">${terrain}</g>`;
+}
+
+function drawPanel(cell, panel, texts, { phone, design } = {}) {
+  const atlas = design === 'atlas';
+  const m = cell.map, id = `poster-p${cell.index}`;
+  const view = (phone || atlas) && trackView(panel, phone && atlas ? 0.85 : 0.76);
+  const scale = m.w / (view?.w ?? panel.w);
+  const contour = phone ? (atlas ? 1.3 : 1.1) : atlas ? 0.83 : LINE;
+  const terrain = nest(printTerrain(scopeIds(panel.terrainSvg, `${id}t`), contour / scale), m, view);
+  const line = phone ? (panel.tracked ? 1.2 : 1.6) : atlas ? 0.85 : LINE;
+  const lines = nest(inlineLineStyles(scopeIds(panel.linesSvg, `${id}l`), line / scale, atlas ? 1.13 : phone ? 1.4 : 1), m, view);
+  const map = (view ? featherTerrain(id, m, terrain) : terrain) + lines;
+  if (phone) return map;
+  // Marks and the scale bar must use exactly the same origin and extent as the cropped layers.
+  const frame = !view ? panel : {
+    key: panel.key, w: view.w, h: view.h, mPerUnit: panel.mPerUnit,
+    marks: (panel.marks ?? []).map(p => ({ ...p, x: p.x - view.x, y: p.y - view.y }))
+      .filter(p => p.x >= 0 && p.y >= 0 && p.x <= view.w && p.y <= view.h),
+  };
+  const { svg, taken } = marksAndLabels(m, frame);
+  return map + svg + (frame.mPerUnit ? scaleBar(m, frame, taken, texts) : '') + (atlas ? '' : caption(cell, panel, texts));
 }
 
 // ---- ridge band ----------------------------------------------------------------------------------------
@@ -233,12 +334,17 @@ const numeralUnder = (x, y, entry) => text(x, y, esc(entry.numeral), { size: BAN
 const altText = alt => (alt === undefined || alt === null || alt === '' ? ''
   : Number.isFinite(Number(alt)) ? fmt(Math.round(Number(alt))) : String(alt));
 
-// The summit label above a print, centred on its summit column and kept inside the band; at most one slot pitch
-// wide (shrunk, then the name cut) so neighbours' labels do not run into each other.
-function bandLabel(band, slot, pitch, entry, texts) {
+function summit(entry, texts) {
   const key = `summit:${entry.key}`, own = written(texts, key);
   const label = own ? splitHeight(own) : entry;
   const name = label.name ? String(label.name) : '', alt = altText(label.alt);
+  return { name, alt, edit: { key, value: nameAndHeight(name, alt) } };
+}
+
+// The summit label above a print, centred on its summit column and kept inside the band; at most one slot pitch
+// wide (shrunk, then the name cut) so neighbours' labels do not run into each other.
+function bandLabel(band, slot, pitch, entry, texts) {
+  const { name, alt, edit } = summit(entry, texts);
   if (!name && !alt) return '';
   const maxW = Math.min(pitch, band.w);
   let size = LABEL, shown = name;
@@ -247,20 +353,36 @@ function bandLabel(band, slot, pitch, entry, texts) {
   const w = peakLabelW(shown, alt, size);
   const peakX = Number.isFinite(entry.peakX) ? entry.peakX : 0.5;
   const x = Math.min(Math.max(slot.x + peakX * slot.w, band.x + w / 2), band.x + band.w - w / 2);
-  return peakLabel(x, slot.y - 4, esc(shown), esc(alt), { size, anchor: 'middle', halo: 3, edit: { key, value: nameAndHeight(name, alt) } });
+  return peakLabel(x, slot.y - 4, esc(shown), esc(alt), { size, anchor: 'middle', halo: 3, edit });
+}
+
+function engraving(s, e) {
+  if (!e?.png) return '';
+  const image = href => `<image x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" xlink:href="${esc(href)}"/>`;
+  return (e.paper ? image(e.paper) : '') + image(e.png);
 }
 
 // Prints in panel order, each later one over the earlier (the PNGs are transparent, their sides faded); then the
 // labels and numerals over all of them. A slot without a print keeps its numeral.
-function drawBand(band, entries, texts) {
+function drawBand(band, entries, texts, phone = false) {
   const slots = band.slots, pitch = slots.length > 1 ? slots[1].x - slots[0].x : band.w;
   let prints = '', marks = '';
   slots.forEach((s, i) => {
     const e = entries?.[i];
     if (!e) return;
     // The paper first, so this mountain hides the slots before it where they overlap; then its ink.
-    const image = href => `<image x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" xlink:href="${esc(href)}"/>`;
-    if (e.png) prints += (e.paper ? image(e.paper) : '') + image(e.png);
+    prints += engraving(s, e);
+    if (phone) {
+      const x = s.x + s.w / 2;
+      if (slots.length <= 3 && e.png) {
+        const { name, alt, edit } = summit(e, texts);
+        const label = phoneFit(name, 24, pitch - (alt ? 85 : 0) - 14, 19);
+        marks += peakLabel(x, s.y - 10, esc(label.s), esc(alt), { size: label.size, anchor: 'middle', edit });
+      } else if (slots.length > 3 && e.numeral) {
+        marks += text(x, s.y + s.h + 29, esc(e.numeral), { size: 28, family: FONDAMENTO, anchor: 'middle', edit: numeralEdit(e) });
+      }
+      return;
+    }
     if (e.png) marks += bandLabel(band, s, pitch, e, texts);
     if (e.numeral) marks += numeralUnder(s.x + s.w / 2, s.y + s.h + BAND_NUMERAL, e);
   });
@@ -282,8 +404,8 @@ const GRAIN = '<filter id="poster-grain" x="0" y="0" width="100%" height="100%">
   + '<feMerge><feMergeNode in="ma"/><feMergeNode in="ga"/></feMerge></filter>';
 
 function page(fonts, body, size = PAGE, editable = false) {
-  // Plex ships as two subsets (latin, latin-ext) so names like Szczyrk-Białka, Kőszeg or Sinaia-Ștefan keep
-  // Plex glyphs; Fondamento only ever sets roman numerals, so latin is enough.
+  // Plex includes Latin Extended so names like Kőszeg keep their accents.
+  // Fondamento only sets roman numerals.
   const css = face('IBM Plex Sans', fonts.plex, '100 700', LATIN)
     + (fonts.plexExt ? face('IBM Plex Sans', fonts.plexExt, '100 700', LATIN_EXT) : '')
     + face('Fondamento', fonts.fondamento, 400);
@@ -296,9 +418,10 @@ function page(fonts, body, size = PAGE, editable = false) {
     + '</svg>';
 }
 
-function attribution(box) {
+function attribution(box, center = false) {
   const size = Math.min(9, box.w / (ATTRIBUTION.length * 0.53));
-  return text(box.x, box.y + box.h / 2 + 0.35 * size, esc(ATTRIBUTION), { size, fill: GREY });
+  return text(box.x + (center ? box.w / 2 : 0), box.y + box.h / 2 + 0.35 * size,
+    esc(ATTRIBUTION), { size, fill: GREY, anchor: center ? 'middle' : undefined });
 }
 
 const LEGEND = [
@@ -317,12 +440,18 @@ const LEGENDS = {
   pistes: LEGEND, mixed: [...LEGEND, ...YOURS],
   tracks: [{ label: 'Pistes', ...TRACK_PISTES }, LEGEND[LEGEND.length - 1], ...YOURS],
 };
-function drawLegend(box, kind, texts) {
-  const items = LEGENDS[kind].map(l => ({ ...l, key: `legend:${l.label}`, label: written(texts, `legend:${l.label}`) || l.label }));
+const legendItems = (kind, texts) => LEGENDS[kind].map(item => {
+  const key = `legend:${item.label}`;
+  return { ...item, key, label: written(texts, key) || item.label };
+});
+
+function drawLegend(box, kind, texts, center = false) {
+  const items = legendItems(kind, texts);
   // words written longer than the row shrink all of them alike
-  const marks = items.length * 52, words = items.reduce((sum, l) => sum + textW(l.label, 10.5, 0.52), 0);
-  const cy = box.y + box.h / 2, size = 10.5 * Math.min(1, Math.max(0.5, (box.w - marks) / words));
-  let x = box.x, out = '';
+  const max = center ? 12.5 : 10.5, marks = items.length * 52 - 22, words = items.reduce((sum, l) => sum + textW(l.label, max, 0.52), 0);
+  const cy = box.y + box.h / 2, size = max * Math.min(1, (box.w - marks) / words);
+  const width = marks + words * size / max;
+  let x = box.x + (center ? (box.w - width) / 2 : 0), out = '';
   for (const l of items) {
     out += `<path d="M${r2(x + 1)} ${r2(cy)}H${r2(x + 23)}" fill="none" stroke="${l.stroke}" stroke-width="${r2(l.width * LINE * 1.4)}"`
       + ` stroke-opacity="${l.opacity}" stroke-linecap="round"${l.dash ? ` stroke-dasharray="${scale(l.dash, LINE * 1.4)}"` : ''}/>`
@@ -337,18 +466,230 @@ function maps(layout, band, panels, texts) {
     + layout.cells.map(c => drawPanel(c, panels[c.index], texts)).join('');
 }
 
+// ---- Atlas plates and phone posters --------------------------------------------------------------------
+const rule = d => `<path d="${d}" fill="none" stroke="#C7C6BE" stroke-width="1.6"/>`;
+const centred = { anchor: 'middle' };
+
+// Approximate Plex advances in em. At phone sizes a flat character count often
+// cuts a name unnecessarily, or lets wide capitals run into the next column.
+const phoneEm = c => /[ijlI., ·\s]/.test(c) ? 0.3 : /[MWmw]/.test(c) ? 0.91
+  : /[A-Z]/.test(c) ? 0.69 : c.codePointAt(0) >= 0x2e80 ? 1 : 0.56;
+const phoneWidth = s => Array.from(s).reduce((sum, c) => sum + phoneEm(c), 0);
+function phoneFit(s, size, width, min) {
+  const letters = Array.from(s);
+  let length = phoneWidth(s);
+  if (length * min <= width) return { s, size: Math.min(size, width / length) };
+  while (letters.length && (length + 1) * min > width) length -= phoneEm(letters.pop());
+  return { s: letters.join('').trimEnd() + '…', size: min };
+}
+
+// Allow a second line for long place names and titles before abbreviating.
+function phoneName(name, width, size, min) {
+  const one = phoneFit(name, size, width, min);
+  const spaces = [...name.matchAll(/\s+/g)].map(m => m.index);
+  if (one.s === name || !spaces.length) return { lines: [one.s], size: one.size };
+  const mid = name.length / 2;
+  const split = spaces.reduce((a, b) => Math.abs(a - mid) < Math.abs(b - mid) ? a : b);
+  const lines = [name.slice(0, split), name.slice(split).trimStart()].map(s => phoneFit(s, size, width, min));
+  return { lines: lines.map(l => l.s), size: Math.min(...lines.map(l => l.size)) };
+}
+
+function phoneTitle(b, title) {
+  const { lines, size } = phoneName(title, b.w, 64, 46);
+  const font = lines.length > 1 ? 46 : size;
+  return lines.map((line, i) => text(b.x + b.w / 2, b.y + b.h / 2 + font * 0.34 + (i - (lines.length - 1) / 2) * 51,
+    esc(line), { ...centred, size: font, weight: 500, spacing: -1.7, edit: { key: 'title', value: title } })).join('');
+}
+
+function summary(b, stats, panels, skiDays, atlas, phone, texts) {
+  let items;
+  if (skiDays) {
+    const km = panels.reduce((sum, p) => sum + p.totals.km, 0);
+    const descent = panels.reduce((sum, p) => sum + p.totals.m, 0);
+    items = [[skiDays === 1 ? 'SKI DAY' : 'SKI DAYS', fmt(skiDays)],
+      ['DISTANCE', fmt(Math.round(km * 10) / 10), 'km'], ['DESCENT', fmt(Math.round(descent / 100) * 100), 'm']];
+  } else {
+    items = resortFigures(stats);
+  }
+  const [[, days], [, km], [, descent]] = items;
+  const own = written(texts, 'stats');
+  const line = own || (skiDays ? `${days} ski ${skiDays === 1 ? 'day' : 'days'} · ${km} km skied · ${descent} m descent` : statsLine(stats));
+  const edit = { key: 'stats', value: line };
+  if (atlas || own) {
+    const { size } = phoneFit(line, phone ? 29 : 18, b.w, 0);
+    return text(b.x + b.w / 2, b.y + (atlas && phone ? 40 : b.h / 2 + 0.3 * size), esc(line), { ...centred, size, fill: GREY_DARK, edit });
+  }
+  const w = b.w * 0.3, center = b.x + b.w / 2;
+  const style = { size: 42, labelSize: 22, offset: 46, anchor: 'middle', edit };
+  return items.map((item, i) => metric(center + w * (i - 1), b.y + 27, w - 16, item, style)).join('');
+}
+
+function atlasTitle(b, title, byline) {
+  const x = b.x + b.w / 2, k = b.h / 140;
+  let author = '';
+  if (byline) {
+    const name = byline.toUpperCase(), spacing = r2(Math.min(5 * k, b.w * 0.18 / name.length));
+    const { size } = phoneFit(name, 21 * k, b.w - spacing * name.length, 0);
+    author = text(x, b.y + 29 * k, esc(name), { ...centred, size, weight: 400, fill: GREY_DARK, spacing, edit: { key: 'byline', value: byline } });
+  }
+  const heading = phoneName(title, b.w, 60 * k, 42 * k);
+  const two = heading.lines.length > 1, font = two ? 42 * k : heading.size;
+  const centre = b.y + b.h / 2 + (byline ? 19 * k : 0);
+  // The season sits on the same baseline as the place and edits as one title.
+  const lineText = line => esc(line).replace(/ · \d{4}(?:\/\d{2}|–\d{4})?$/,
+    `<tspan font-size="${r2(font * 0.76)}" fill="${GREY}" letter-spacing="0">$&</tspan>`);
+  return author + heading.lines.map((line, i) => text(x, centre + 0.34 * font + (two ? (i - 0.5) * 46 * k : 0),
+    lineText(line), { ...centred, weight: 400, size: font, spacing: r2(-0.022 * font), edit: { key: 'title', value: title } })).join('');
+}
+
+function atlasRidge({ slots, pitch, scale: k }, entries, texts) {
+  // Paint from the back forward. Set the labels last, so no silhouette masks them.
+  const order = slots.map((_, i) => i).sort((a, b) => slots[b].h - slots[a].h);
+  const prints = order.map(i => engraving(slots[i], entries?.[i])).join('');
+  return prints + slots.map((s, i) => {
+    const e = entries?.[i];
+    if (!e?.png) return '';
+    const x = r2(s.x + s.w / 2), y = s.y;
+    if (slots.length > 3) {
+      const num = phoneFit(e.numeral, 26 * k, pitch - 10, 10 * k);
+      return text(x, y - 12 * k, esc(num.s), { ...centred, family: FONDAMENTO, size: num.size, edit: numeralEdit(e) });
+    }
+    const { name, alt, edit } = summit(e, texts);
+    const width = pitch - 24 * k;
+    const suffix = alt ? 0.85 * phoneWidth(alt) + 0.3 : 0;
+    const size = Math.min(23 * k, Math.max(16 * k, width / (phoneWidth(name) + suffix)), width / (1 + suffix));
+    const label = phoneFit(name, size, width - suffix * size, size);
+    return peakLabel(x, y - 13 * k, esc(label.s), esc(alt), { ...centred, size: label.size, edit });
+  }).join('');
+}
+
+// Keep the numeral and the wording independently editable on the same centred line.
+function numberedLine(x, y, width, numeral, wording, size, min, style, dot = false) {
+  const prefix = numeral ? numeral.value + (dot ? ' ·' : '') : '';
+  const gap = prefix && wording.value ? size * (dot ? 0.3 : 0.8) : 0;
+  const length = prefix.length + wording.value.length;
+  const spacing = Math.min(style.spacing || 0, width * 0.2 / Math.max(1, length));
+  const available = width - gap - spacing * length;
+  const font = Math.min(size, Math.max(min, available / (phoneWidth(prefix) + phoneWidth(wording.value))));
+  const numWidth = phoneWidth(prefix) * font + prefix.length * spacing;
+  const fitted = phoneFit(wording.value, font, available - phoneWidth(prefix) * font, font);
+  const wordWidth = phoneWidth(fitted.s) * font + fitted.s.length * spacing;
+  const attrs = { ...style, size: font, spacing: r2(spacing) };
+  return (prefix ? text(x - (wordWidth + gap) / 2, y, esc(prefix), { ...attrs, family: FONDAMENTO, edit: numeral }) : '')
+    + (wording.value ? text(x + (numWidth + gap) / 2, y, esc(fitted.s), { ...attrs, edit: wording }) : '');
+}
+
+// Scale the original atlas type together. The numeral sits to the left of the
+// caption, and the entire group is centred alongside or above its own drawing.
+function atlasCaption(cell, panel, count, phone, texts) {
+  const { caption: b, map } = cell;
+  const side = b.y + b.h > map.y + 0.02;
+  const showDay = count > 1 && panel.totals;
+  const k = phone ? (side || count === 1 ? 2.5 : count < 7 ? 1.95 : 1.75)
+    : side ? 1.45 : Math.min(1.35, b.h / 52);
+  const sub = subtitle(panel, texts);
+  const numSize = CAPTION.numeral * k;
+  const indent = count === 1 ? 0 : Math.min(b.w * 0.26, numeralWidth(panel.numeral, numSize) + 8 * k);
+  const width = b.w - indent - 6 * k;
+  const nameSize = CAPTION.name * k, infoSize = CAPTION.country * k;
+  const heading = side ? phoneName(panel.name, width, nameSize, 11 * k)
+    : phoneFit(panel.name, nameSize, width, 10 * k);
+  const lines = heading.lines ?? [heading.s];
+  const spacing = infoSize * 0.08;
+  const country = phoneFit(sub.value, infoSize, width - Math.min(width * 0.2, spacing * sub.value.length), COUNTRY_MIN * k);
+  const block = Math.max(...lines.map(s => phoneWidth(s) * heading.size),
+    phoneWidth(country.s) * country.size + spacing * country.s.length, showDay ? 134 * k : 0);
+  const x = b.x + (b.w + indent - Math.min(width, block)) / 2;
+  const y = b.y + b.h / 2 - (showDay ? 10 : 2.5) * k - (lines.length - 1) * 8 * k;
+  const last = y + (lines.length - 1) * 16 * k;
+  const number = indent ? text(x - 8 * k, y + 12 * k, esc(panel.numeral), {
+    size: Math.min(numSize, (indent - 8 * k) / phoneWidth(panel.numeral)), anchor: 'end',
+    family: FONDAMENTO, edit: numeralEdit(panel),
+  }) : '';
+  return number + lines.map((line, i) => text(x, y + i * 16 * k, esc(line),
+    { size: heading.size, weight: 500, edit: nameEdit(panel) })).join('')
+    + text(x, last + 14 * k, esc(country.s), { size: country.size, fill: GREY, spacing: r2(spacing), edit: sub })
+    + (showDay ? dayLine(x, last + 29 * k, Math.min(width, b.x + b.w - x), panel, texts, 10 * k) : '');
+}
+
+function phoneCaption(cell, panel, count, texts) {
+  const b = cell.caption, { totals } = panel;
+  const country = subtitle(panel, texts);
+  if (count === 2 || count === 3) {
+    const { lines, size } = phoneName(panel.name, b.w, 46, 36);
+    const y = b.y + b.h / 2 - (lines.length - 1) * 26 + (totals ? 0 : 26);
+    const indent = 23 + numeralWidth(panel.numeral, 32);
+    const info = phoneFit(country.value, 23, b.w - indent - country.value.length * 1.6, 18);
+    return text(b.x, y - 44, esc(panel.numeral), { size: 32, family: FONDAMENTO, edit: numeralEdit(panel) })
+      + text(b.x + indent, y - 46, esc(info.s), { size: info.size, spacing: 1.6, fill: GREY, edit: country })
+      + lines.map((line, i) => text(b.x, y + 14 + i * 52, esc(line), { size, weight: 500, spacing: -0.9, edit: nameEdit(panel) })).join('')
+      + (totals ? dayLine(b.x, y + 60 + (lines.length - 1) * 52, b.w, panel, texts, 29) : '');
+  }
+  const single = count === 1, small = count >= 7, x = b.x + b.w / 2;
+  // A single resort already has its figures in the main summary.
+  const sub = phoneFit(country.value, single ? 25 : 21, b.w, 18);
+  const subtitleY = b.y + (single ? 102 : small ? 64 : 71);
+  const style = { ...centred, weight: 500 };
+  return numberedLine(x, b.y + (single ? 60 : 34), b.w, single ? null : numeralEdit(panel), nameEdit(panel),
+    single ? 47 : small ? 30 : 34, single ? 34 : 24, style, true)
+    + (!single && totals ? dayLine(x, subtitleY, b.w, panel, texts, small ? 22 : 26, 'middle')
+      : text(x, subtitleY, esc(sub.s), { ...centred, size: sub.size, fill: GREY, edit: country }));
+}
+
+function phoneLegend(b, kind, texts) {
+  const entries = legendItems(kind, texts);
+  const rows = kind === 'mixed' ? [entries.slice(0, 3), entries.slice(3)] : [entries];
+  return rows.map((row, i) => {
+    const y = b.y + b.h * (i + 0.5) / rows.length;
+    const words = row.reduce((sum, l) => sum + textW(l.label, 1, 0.5), 0);
+    const size = Math.min(24, (b.w - row.length * 57 + 12) / words);
+    const widths = row.map(l => 45 + textW(l.label, size, 0.5));
+    const free = b.w - widths.reduce((s, v) => s + v, 0);
+    const gap = Math.min(48, free / (row.length - 1));
+    let x = b.x + (free - gap * (row.length - 1)) / 2;
+    return row.map((l, j) => {
+      const sample = `<path d="M${r2(x)} ${r2(y)}h32" stroke="${l.stroke}" stroke-width="${r2(l.width * 2.1)}" stroke-linecap="round"`
+        + (l.dash ? ' stroke-dasharray=".1 10"' : '') + '/>';
+      const label = text(x + 45, y + size * 0.34, esc(l.label), { size, fill: GREY_DARK, edit: { key: l.key, value: l.label } });
+      x += widths[j] + gap;
+      return sample + label;
+    }).join('');
+  }).join('');
+}
+
+function phoneCredits(b) {
+  const lines = ATTRIBUTION.split(/ · (?=Contours and)| (?=EU-DEM)/);
+  return lines.map((s, i) => text(b.x + b.w / 2, b.y + 17 + i * 22, esc(s), { ...centred, size: 18, fill: GREY })).join('');
+}
+
+function illustratedBody({ layout, title, byline, stats, band, panels, legend, skiDays, texts }) {
+  const atlas = layout.design === 'atlas', { phone } = layout;
+  const { x, w } = layout.stats;
+  const divider = y => atlas ? '' : rule(`M${x} ${r2(y)}h${w}`);
+  return (atlas ? atlasTitle(layout.title, title, byline) : phoneTitle(layout.title, title))
+    + (!layout.band ? '' : atlas ? atlasRidge(layout.band, band, texts) : drawBand(layout.band, band, texts, true))
+    + summary(layout.stats, stats, panels, skiDays, atlas, phone, texts)
+    + layout.cells.map(c => (c.index === 0 || c.y !== layout.cells[c.index - 1].y ? divider(c.y) : '')
+      + drawPanel(c, panels[c.index], texts, layout)
+      + (atlas ? atlasCaption(c, panels[c.index], panels.length, phone, texts) : phoneCaption(c, panels[c.index], panels.length, texts))).join('')
+    + (phone ? divider(layout.legend.y - 10) + phoneLegend(layout.legend, legend, texts) + phoneCredits(layout.attribution)
+      : drawLegend(layout.legend, legend, texts, true) + attribution(layout.attribution, true));
+}
+
 /** The full poster. stats: posterStats output { resorts, pisteKm, top }. band (with layout.band): one entry per
  *  slot, in panel order, { numeral, png?, paper?, name?, alt?, peakX? }; png (the ink) and paper (its silhouette,
  *  drawn under it) are image URLs, peakX the summit's column as a share of the print's width. panels: with your days
  *  on a map, numbers is its numbers line. legend: 'pistes', 'mixed' or 'tracks' (no, some or all maps have days).
  *  texts: the visitor's wording by key ('stats', 'legend:<label>', and per panel or band entry key 'summit:', 'sub:',
- *  'scale:'); names, numerals and map labels come rewritten in panels and band. editable: mark the texts for the editor. */
-export function composePoster({ layout, title, stats, band, panels, fonts, legend = 'pistes', texts, editable }) {
+ *  'day:', 'scale:'); names, numerals and map labels come rewritten in panels and band. editable: mark the texts for the editor. */
+export function composePoster({ layout, title, byline, stats, band, panels, fonts, legend = 'pistes', skiDays, texts, editable }) {
+  if (layout.phone || layout.design === 'atlas') {
+    return page(fonts, illustratedBody({ layout, title, byline, stats, band, panels, legend, skiDays, texts }), layout.page, editable);
+  }
   const t = fit(title, 46, layout.title.w, 24, 0.5);
-  const own = written(texts, 'stats'), line = own || statsLine(stats), st = own ? fit(line, 14, layout.stats.w, 8) : { s: line, size: 14 };
   return page(fonts,
     text(layout.title.x, layout.title.y + layout.title.h - 14, esc(t.s), { size: r2(t.size), weight: 400, spacing: r2(-0.035 * t.size), edit: { key: 'title', value: title } })
-    + text(layout.stats.x, layout.stats.y + 15, esc(st.s), { size: st.size, fill: GREY_DARK, edit: { key: 'stats', value: line } })
+    + resortStats(layout.stats, stats, texts)
     + maps(layout, band, panels, texts)
     + drawLegend(layout.legend, legend, texts) + attribution(layout.attribution), layout.page, editable);
 }

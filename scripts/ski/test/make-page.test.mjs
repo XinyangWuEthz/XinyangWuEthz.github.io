@@ -24,7 +24,8 @@ test('it has the resort search', () => {
 test('it has the editable title, the preview and the downloads', () => {
   assert.match(html, /<input[^>]*id="poster-title"/);
   assert.match(html, /id="poster-preview"/);
-  for (const label of ['Poster', 'Maps only', 'SVG', 'JPG']) assert.ok(text.includes(`>${label}<`), label);
+  for (const label of ['PDF', 'SVG', 'JPG']) assert.ok(text.includes(`>${label}<`), label);
+  assert.doesNotMatch(html, /Maps only|name="dl-kind"|id="download-panel/);
 });
 
 test('an empty search result has a place to say so, read out when it changes', () => {
@@ -132,6 +133,11 @@ test('your days: a drop area with a file picker, the list, Clear all and a note 
   assert.match(input, /accept="\.gpx,\.fit,\.csv,\.gz"/);
   assert.match(html, /<label[^>]*for="days-input"[^>]*>choose files<\/label>/);
   assert.match(html, /<ul[^>]*id="days-list"/);
+  assert.match(html, /<div[^>]*id="days-order-field"[^>]*\shidden/);
+  assert.match(html, /<label[^>]*for="days-order"[^>]*>Day order<\/label>/);
+  const sort = html.match(/<select[^>]*id="days-order"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';
+  assert.deepEqual([...sort.matchAll(/<option value="([^"]+)"/g)].map(m => m[1]), ['oldest', 'newest', 'file']);
+  assert.match(sort, /<option value="" disabled hidden[^>]*>Sort by…<\/option>/);
   assert.match(html.match(/<button[^>]*id="days-clear"[^>]*>/)?.[0] ?? '', /\shidden/);
   assert.match(html.match(/<p[^>]*id="days-note"[^>]*>/)?.[0] ?? '', /aria-live="polite"/);
   for (const t of ['Your days', 'Drop GPX, FIT or CSV files here, or', 'Export them from your watch or Strava. Folders work too.',

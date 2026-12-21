@@ -1,5 +1,7 @@
 // Poster model: which picks share a panel, the statistics row, per-map scale rules.
 import { mergeOverlapping } from './panels.mjs';
+import { boundsOf } from './overview.mjs';
+import { clipToFrame } from './tracks.mjs';
 
 const M_PER_DEG_LAT = 110574;
 const EQUATOR_M = 40075016.69;
@@ -13,6 +15,58 @@ function sizeM(b) {
   return { w: (b.e - b.w) * 111320 * Math.cos(lat * Math.PI / 180), h: (b.n - b.s) * M_PER_DEG_LAT };
 }
 const longSideM = b => { const { w, h } = sizeM(b); return Math.max(w, h); };
+
+// A short run still gets some surrounding terrain. Shift the crop at an edge
+// instead of cutting the run or extending the public resort box.
+function windowAround(mid, length, lo, hi) {
+  if (length >= hi - lo) return [lo, hi];
+  const start = Math.max(lo, Math.min(mid - length / 2, hi - length));
+  return [start, Math.min(hi, start + length)];
+}
+
+// Keep only extents between re-plans. Unpacking a whole season on every name
+// edit or day reordering would otherwise revisit every recorded point.
+const extents = new WeakMap();
+function trackBounds(drawn, box) {
+  const cached = extents.get(drawn);
+  if (cached && ['w', 'e', 's', 'n'].every(k => cached.box[k] === box[k])) return cached.bounds;
+  function* visible() {
+    for (const lines of [drawn.runs, drawn.lifts]) {
+      for (const segment of clipToFrame(lines, box)) yield* segment;
+    }
+  }
+  const bounds = boundsOf(visible());
+  extents.set(drawn, { box, bounds });
+  return bounds;
+}
+
+/** The local view of a panel. Fit all days' visible runs and rides to about half
+ *  the map's long dimension. Totals alone never zoom a map. */
+export function posterFrame({ box, entries }, days) {
+  const tracked = new Set();
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const day of days) {
+    if (!day.drawn || !entries.some(entry => day.resorts.includes(entry.id))) continue;
+    const b = trackBounds(day.drawn, box);
+    if (!Number.isFinite(b.w)) continue;
+    w = Math.min(w, b.w); e = Math.max(e, b.e);
+    s = Math.min(s, b.s); n = Math.max(n, b.n);
+    for (const id of day.resorts) tracked.add(id);
+  }
+  if (!tracked.size) return box;
+  const side = Math.max(4000, 2 * longSideM({ w, e, s, n }));
+  const lonM = 111320 * Math.cos((s + n) / 2 * Math.PI / 180);
+  [w, e] = windowAround((w + e) / 2, side / lonM, box.w, box.e);
+  [s, n] = windowAround((s + n) / 2, side / M_PER_DEG_LAT, box.s, box.n);
+  // Neighbouring resorts may share a panel. Keep the entire area of any
+  // untracked resort the visitor also chose, including a CSV-only resort.
+  for (const entry of entries) if (!tracked.has(entry.id)) {
+    const b = toBox(entry);
+    w = Math.min(w, b.w); e = Math.max(e, b.e);
+    s = Math.min(s, b.s); n = Math.max(n, b.n);
+  }
+  return { w, e, s, n };
+}
 
 /** Coarsest z ≤ 12 whose terrarium cell (at the box's middle latitude) is no larger than mPerUnit. */
 function zoomFor(box, mPerUnit) {

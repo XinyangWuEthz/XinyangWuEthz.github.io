@@ -77,7 +77,8 @@ function measure(runs) {
 export function panelNumbers(days, panel, panelCountOf) {
   let distance = 0, descent = 0;
   for (const day of days) {
-    const measured = part => measure(clipToFrame(part.runs, panel.frame));
+    // Zooming the view must not change totals or count travel outside the resort.
+    const measured = part => measure(clipToFrame(part.runs, panel.box ?? panel.frame));
     const t = panelCountOf(day) > 1 ? measured(day.drawn) : day.totals ?? measured(day.full);
     distance += t.distance;
     descent += t.descent;

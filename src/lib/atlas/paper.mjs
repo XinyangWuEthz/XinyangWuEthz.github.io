@@ -25,15 +25,16 @@ const sizeOf = id => {
 };
 
 /** { w, h } in units (A sizes are exactly PAGE, √2), mm: { w, h } (the phone screen: px: { w, h }), id, orientation. */
-export function pageFor(id, orientation = 'portrait') {
+export function pageFor(id, orientation = 'portrait', design) {
   const size = sizeOf(id), [s, l] = size.px ?? size.mm;
   const long = size.group === 'a' ? PAGE.h : Math.round(10000 * l / s) / 10;
-  if (size.px) return { w: 1000, h: long, px: { w: s, h: l }, id, orientation: 'portrait' };
+  const style = design === 'atlas' ? { design } : {};
+  if (size.px) return { w: 1000, h: long, px: { w: s, h: l }, id, orientation: 'portrait', ...style };
   const land = orientation === 'landscape';
   return {
     w: land ? long : 1000, h: land ? 1000 : long,
     mm: land ? { w: l, h: s } : { w: s, h: l },
-    id, orientation: land ? 'landscape' : 'portrait',
+    id, orientation: land ? 'landscape' : 'portrait', ...style,
   };
 }
 

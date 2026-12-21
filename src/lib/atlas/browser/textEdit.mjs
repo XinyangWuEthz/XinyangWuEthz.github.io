@@ -4,7 +4,7 @@
 // Enter or leaving the input keeps the text, Escape brings the previous one back. compose.mjs marks each text with
 // data-text (its key; a numeral's stands on the page twice) and data-value (its full wording, before it is cut to fit).
 
-const LIMITS = { title: 120, stats: 120, name: 80, sub: 80, numeral: 8 };
+const LIMITS = { title: 120, byline: 48, stats: 120, name: 80, sub: 80, day: 80, numeral: 8 };
 /** The most letters a text may have; never fewer than it has already. */
 export const maxLetters = (key, value) => Math.max(LIMITS[key.split(':')[0]] ?? 40, value.length);
 
@@ -38,7 +38,12 @@ export function textEditor({ preview, sheet, read, write, done }) {
   let focusNext = null;   // the text that gets the focus back at the next draw
   const all = () => [...preview.querySelectorAll('[data-text]')];
   const idOf = el => ({ key: el.dataset.text, n: all().filter(e => e.dataset.text === el.dataset.text).indexOf(el) });
-  const find = id => id && all().filter(e => e.dataset.text === id.key)[id.n];
+  const find = id => {
+    if (!id) return;
+    const matches = all().filter(e => e.dataset.text === id.key);
+    // A wrapped title or a row of figures can become a single line after editing.
+    return matches[id.n] ?? matches[0];
+  };
 
   // The text under the input is out of sight, and so is its paper outline (the same text just before it).
   function hide(el) {

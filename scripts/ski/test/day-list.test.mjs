@@ -1,7 +1,7 @@
 // The list of dropped files behind the page's "Your days", without a DOM; synthetic tracks only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayList } from '../../../src/lib/atlas/browser/dayList.mjs';
+import { dayList, orderDayPicks } from '../../../src/lib/atlas/browser/dayList.mjs';
 import { mergePicks } from '../../../src/lib/atlas/browser/app.mjs';
 import { REASONS } from '../../../src/lib/atlas/days.mjs';
 import { skiPoints, gpx } from './ski-day.mjs';
@@ -129,6 +129,76 @@ test('without a resort index the files are not read, and the list is not stuck',
 // ---- a Garmin CSV: numbers only, placed by hand ---------------------------------------------------------------
 const csvFile = (name = 'activity_12345678901.csv') => new File([csv()], name);
 
+test('day order tracks dates, file order and manual moves across rejected rows', async () => {
+  const l = dayList({ resorts: async () => INDEX, initialOrder: 'oldest', onChange() {} });
+  await l.add([file('late.gpx', { t0: at(16) }), hike(), file('early.gpx', { lon: 10, lat: 47, t0: at(3) }), csvFile('stats.csv')]);
+  const names = () => l.rows().map(r => r.file);
+  const resorts = () => orderDayPicks([A, C], l.days()).map(r => r.id);
+  const [early, rejected, late, stats] = l.rows();
+  assert.deepEqual(names(), ['early.gpx', 'walk.gpx', 'late.gpx', 'stats.csv']);
+  assert.deepEqual(resorts(), ['c', 'a']);
+  l.move(early.id, -1);
+  l.move(rejected.id, 1);
+  l.move(stats.id, 1);
+  assert.equal(l.order(), 'oldest');
+  l.move(late.id, -1);
+  assert.equal(l.order(), 'custom');
+  assert.deepEqual(names(), ['late.gpx', 'walk.gpx', 'early.gpx', 'stats.csv']);
+  assert.deepEqual(resorts(), ['a', 'c']);
+  l.place(stats.id, { date: '2026-01-05', resortId: 'c' });
+  await l.add([file('another.gpx', { t0: at(8) })]);
+  assert.deepEqual(names(), ['late.gpx', 'walk.gpx', 'early.gpx', 'stats.csv', 'another.gpx']);
+  l.sortBy('newest');
+  assert.deepEqual(l.days().map(d => d.date), ['2026-01-16', '2026-01-08', '2026-01-05', '2026-01-03']);
+  l.place(stats.id, { date: '2026-01-19', resortId: 'c' });
+  assert.equal(l.rows()[0].id, stats.id);
+  assert.deepEqual(resorts(), ['c', 'a']);
+  l.sortBy('file');
+  assert.deepEqual(names(), ['late.gpx', 'walk.gpx', 'early.gpx', 'stats.csv', 'another.gpx']);
+  l.clear();
+  assert.equal(l.order(), 'oldest');
+});
+
+test('a drag inserts the day at the target slot in either direction, reporting just the final order', async () => {
+  const { l, seen } = list();
+  await l.add([file('one.gpx', { t0: at(1) }), hike(), file('two.gpx', { lon: 10, lat: 47, t0: at(2) }),
+    csvFile(), new File(['x'], 'bad.gpx'), file('four.gpx', { t0: at(4) })]);
+  const ids = () => l.rows().map(r => r.id);
+  const original = ids(), [one, walk, two, three, bad, four] = original;
+  l.place(three, { date: '2026-01-03', resortId: 'c' });
+  const before = seen.length;
+  l.moveTo(one, four);
+  assert.equal(l.order(), 'custom');
+  assert.equal(seen.length, before + 1);
+  assert.deepEqual(ids(), [two, walk, three, four, bad, one]);
+  assert.deepEqual(l.days().map(d => d.date), ['2026-01-02', '2026-01-03', '2026-01-04', '2026-01-01']);
+  assert.deepEqual(orderDayPicks([A, C], l.days()), [C, A]);
+  l.moveTo(one, two);
+  assert.equal(seen.length, before + 2);
+  assert.deepEqual(ids(), original);
+  l.moveTo(three, one);
+  assert.deepEqual(ids(), [three, walk, one, two, bad, four]);
+  l.sortBy('file');
+  assert.deepEqual(ids(), original);
+});
+
+test('dropping on the same row, a rejected file or a stale day id leaves automatic sorting intact', async () => {
+  const { l, seen } = list();
+  await l.add([file('one.gpx', { t0: at(1) }), hike(), file('two.gpx', { t0: at(2) }), csvFile()]);
+  const [one, walk, two, gone] = l.rows();
+  l.remove(gone.id);
+  l.sortBy('newest');
+  const before = seen.length, rows = l.rows();
+  l.moveTo(one.id, one.id);
+  l.moveTo(one.id, walk.id);
+  l.moveTo(walk.id, two.id);
+  l.moveTo(two.id, gone.id);
+  l.moveTo(gone.id, one.id);
+  assert.equal(seen.length, before);
+  assert.equal(l.order(), 'newest');
+  assert.deepEqual(l.rows(), rows);
+});
+
 test('a CSV is listed with its numbers and is a day once it has a date and a resort', async () => {
   const { l } = list();
   await l.add([csvFile()]);
@@ -179,6 +249,13 @@ test('a recording that is left out does not push out its CSV', async () => {
 const byId = new Map(INDEX.map(r => [r.id, r]));
 const day = (date, ...resorts) => ({ date, resorts });
 const merge = o => { const r = mergePicks({ picks: [], manual: new Set(), dismissed: new Set(), days: [], byId, ...o }); return { ...r, picks: r.picks.map(p => p.id) }; };
+
+test('the first listed day orders each resort once, preserving manual slots and omitted resorts', () => {
+  const days = [day('2026-01-05', 'c', 'omitted'), day('2026-01-01', 'c'), day('2026-01-04', 'a')];
+  assert.deepEqual(orderDayPicks([A, B, C], days), [C, B, A]);
+  assert.deepEqual(orderDayPicks([A, B], days), [A, B]);
+  assert.deepEqual(orderDayPicks([A, B, C], []), [A, B, C]);
+});
 
 test('days add their resorts after the picks already shown, in order of first date', () => {
   assert.deepEqual(merge({ days: [day('2026-01-03', 'a'), day('2026-01-01', 'c')] }).picks, ['c', 'a']);

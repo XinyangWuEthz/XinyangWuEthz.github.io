@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, sizeFor,
+  MAX_PICKS, LIMIT_NOTE, addPick, defaultTitle, toRoman, planPoster, panelLines, posterSvg, previewSvg, samePreviewLayout, sizeFor,
   shortName, devEndpoints, resortStatus, STATUS_TEXT, pngSizeFor, statusText, PISTES_FAILED, MAP_FAILED,
   resultsNote, NO_RESULTS, downloadNotes, focusTarget, LOADING_NOTE, FAILED_NOTE, workerClient, WORKER_TIMEOUT_MS, rotateTo,
   ridgeKey, summitOf, mountainsStatus, RIDGE_FAILED, ridgeWork, physicalSvg, layoutFor, ridgeScale, ridgeScales, SHARP_NOTE, downloadSpec, bandPrints, csvChoices, renamed,
@@ -43,6 +43,35 @@ test('picks: duplicates are ignored and a tenth pick is refused with a note', ()
 test('the default title joins the picked names', () => {
   assert.equal(defaultTitle([ZERMATT, TROIS]), 'Zermatt - Breuil-Cervinia · Les Trois Vallées');
   assert.equal(defaultTitle([]), '');
+});
+
+test('Atlas titles follow the places and dates on the poster, regardless of day order', () => {
+  const page = pageFor('A2', 'portrait', 'atlas'), phone = pageFor('phone', 'portrait', 'atlas');
+  const saas = byId('fc37a3084e');
+  const dates = [
+    { date: '2026-01-05', resorts: [saas.id] }, { date: '2025-12-07', resorts: [VERBIER.id] },
+    { date: '2023-01-05', resorts: [NISEKO.id] },
+  ];
+  assert.equal(defaultTitle([], page, dates), '');
+  assert.equal(defaultTitle([saas], page), 'Saas Fee');
+  assert.equal(defaultTitle([saas], phone, dates), 'Saas Fee · 2025/26');
+  assert.equal(defaultTitle([saas, VERBIER], page, dates), 'Valais · 2025/26');
+  assert.equal(defaultTitle([VERBIER, saas], phone, dates.toReversed()), 'Valais · 2025/26');
+  assert.equal(defaultTitle([TROIS, saas], page), 'France & Switzerland');
+  assert.equal(defaultTitle([saas, NISEKO], page, dates), 'Japan & Switzerland · 2023–2026');
+  assert.equal(defaultTitle([{ ...saas, at: [168, -45] }], page, dates), 'Saas Fee · 2026');
+});
+
+test('Atlas keeps the place and season editable together, with a smaller date in the file too', () => {
+  const args = { plan: planPoster([ZERMATT]), terrain: new Map(), pistes: new Map(), title: 'A & B · 2025/26' };
+  for (const page of [pageFor('A4', 'portrait', 'atlas'), pageFor('phone', 'portrait', 'atlas')]) {
+    const preview = previewSvg({ ...args, page });
+    assert.match(preview, /data-text="title" data-value="A &amp; B · 2025\/26"/);
+    for (const svg of [preview, posterSvg({ ...args, page, fonts })]) {
+      const sizes = svg.match(/<text [^>]*font-size="([\d.]+)"[^>]*>A &amp; B<tspan font-size="([\d.]+)"[^>]*> · 2025\/26<\/tspan>/);
+      assert.ok(sizes && +sizes[1] <= 60 && +sizes[2] < +sizes[1]);
+    }
+  }
 });
 
 test('roman numerals up to nine', () =>
@@ -793,6 +822,30 @@ const posterOn = page => posterSvg({ plan: planPoster(ALPS), terrain: new Map(),
 
 test('A2 portrait is byte-identical to the poster without a page', () => {
   assert.equal(posterOn(pageFor('A2')), posterOn(undefined));
+});
+
+test('A1 through A4 share a preview but keep their own print dimensions', () => {
+  const args = { plan: planPoster(ALPS), terrain: new Map(), pistes: new Map(), title: 'My season' };
+  for (const design of ['atlas', 'stats']) for (const orientation of ['portrait', 'landscape']) {
+    const a1 = pageFor('A1', orientation, design);
+    const preview = previewSvg({ ...args, page: a1 });
+    for (const id of ['A2', 'A3', 'A4']) {
+      const page = pageFor(id, orientation, design);
+      assert.ok(samePreviewLayout(a1, page));
+      assert.equal(previewSvg({ ...args, page }), preview);
+    }
+  }
+  const a1 = pageFor('A1'), a4 = pageFor('A4'), svg = posterOn(a1);
+  assert.match(physicalSvg(svg, a1), /^<svg[^>]*width="594mm" height="841mm"/);
+  assert.match(physicalSvg(svg, a4), /^<svg[^>]*width="210mm" height="297mm"/);
+  assert.ok(pngSizeFor(svg, 36_000_000, a1).height > pngSizeFor(svg, 36_000_000, a4).height);
+});
+
+test('a different aspect ratio, orientation, style or phone layout needs a new preview', () => {
+  const page = pageFor('A1');
+  for (const other of [pageFor('30x40cm'), pageFor('A4', 'landscape'), pageFor('A4', 'portrait', 'atlas'), pageFor('phone')]) {
+    assert.equal(samePreviewLayout(page, other), false);
+  }
 });
 
 test('a landscape sheet gives a landscape poster', () => {

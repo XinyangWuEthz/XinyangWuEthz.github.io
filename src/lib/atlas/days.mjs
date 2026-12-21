@@ -45,6 +45,13 @@ export function pointsFromFit(data) {
 /** The date where the day was skied, from the longitude alone (one hour per 15°): good enough to count days. */
 export const localDate = (t, lon) => new Date((t + Math.round(lon / 15) * 3600) * 1000).toISOString().slice(0, 10);
 
+/** Northern ski seasons run from July through June in the Atlas. */
+export function seasonOf(date) {
+  const [y, m] = date.split('-').map(Number);
+  const start = m >= 7 ? y : y - 1;
+  return `${start}/${String(start + 1).slice(2)}`;
+}
+
 /** At least one lift and one real run: what a hike, a drive or a flat ski tour does not have. */
 function skied(points) {
   const { runs, lifts } = splitRunsLifts(points);
