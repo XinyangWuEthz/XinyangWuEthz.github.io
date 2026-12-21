@@ -74,8 +74,8 @@ export function addPick(picks, entry) {
   return { picks: [...picks, entry] };
 }
 
-/** The picks once the visitor's days are counted: those shown that are still wanted, in their order, then the resorts the
- *  days add. manual / dismissed: Set<id> of resorts picked by hand and of chips removed; days: { date, resorts }[]; byId:
+/** The picks once the visitor's days are counted: those shown that are still wanted, in their order, then new ones
+ *  picked by hand, then the resorts the days add. manual / dismissed: Set<id> of resorts picked by hand and of chips removed; days: { date, resorts }[]; byId:
  *  Map<id, resort>. → { picks, left (resorts there was no place for), dismissed (only those that still have days, so a
  *  resort removed before any day was dropped there can still come with one) }. */
 export function mergePicks({ picks, manual, dismissed, days, byId }) {
@@ -83,7 +83,7 @@ export function mergePicks({ picks, manual, dismissed, days, byId }) {
   const { add, left } = autoPicks({ days, manualIds: [...manual], dismissedIds: [...kept], max: MAX_PICKS });
   const wanted = new Set([...manual, ...add]), shown = picks.filter(p => wanted.has(p.id)), have = new Set(shown.map(p => p.id));
   const entries = ids => ids.map(id => byId.get(id)).filter(Boolean);
-  return { picks: [...shown, ...entries(add.filter(id => !have.has(id)))], left: entries(left), dismissed: kept };
+  return { picks: [...shown, ...entries([...wanted].filter(id => !have.has(id)))], left: entries(left), dismissed: kept };
 }
 
 export const defaultTitle = picks => picks.map(p => p.name).join(' · ');
@@ -997,7 +997,6 @@ export function start(doc = document) {
     if (picks === byHand) return;
     state.manual.add(entry.id);
     state.dismissed.delete(entry.id);
-    if (!isPicked(entry.id)) state.picks = [...state.picks, entry];
     ui.search.value = '';
     closeResults();
     syncPicks();
