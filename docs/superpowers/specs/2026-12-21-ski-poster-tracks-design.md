@@ -50,8 +50,9 @@ The small features fix things the owner hit while testing:
 - **No track data leaves the browser.** The page's privacy line ("Your choices stay in this browser. The map data
   servers see which areas are drawn.") must stay true. Map data requests use resort boxes, as today, never track
   points.
-- **No lodging on the poster.** Every day's first and last 300 m are trimmed before drawing (`trimEnds`, `TRIM_M`),
-  as in the Atlas.
+- **No lodging on the poster.** Every day's start and end are trimmed before drawing, up to the first point 300 m
+  (`TRIM_M`) away in a straight line (`leaveEnds`). The Atlas's `trimEnds` measures along the track, and a watch left
+  on indoors wanders enough to use up those 300 m.
 - **No file is silently dropped.** A file that cannot be read, is not a ski activity, or matches no resort is listed
   with the reason.
 - **No regression for visitors without tracks.** A poster with no files dropped is byte-identical to today's for the
@@ -112,7 +113,7 @@ The PDF already embeds a 0.92 JPEG, and its engraving and text were checked cris
   `scripts/ski/fit.mjs`); GPX days have none.
 - A FIT file whose sessions are all a sport other than alpine skiing or snowboarding is skipped as "not a ski day".
 - A GPX file is a ski day only if (my call, so a summer hike inside a resort box is not drawn): its `<type>` (Strava
-  writes one), when present, names skiing or snowboarding; and, with or without a type, `splitRunsLifts` finds at
+  writes one), when present, names skiing or snowboarding (each track of a file by its own type); and, with or without a type, `splitRunsLifts` finds at
   least one lift segment and runs with at least `MIN_RUN_DROP_M` of drop. Otherwise "not a ski day".
 - In a dropped folder, files that are not `.gpx`, `.fit`, `.gpx.gz` or `.fit.gz` are ignored, with one summary row
   ("212 other files ignored") instead of a row each (my call).
@@ -157,7 +158,7 @@ The PDF already embeds a 0.92 JPEG, and its engraving and text were checked cris
   panel's projection.
 - Track points outside the panel's frame are dropped before drawing, not only hidden: a watch left running on the drive
   home would otherwise leave the lodging in the SVG file.
-- Each day: `trimEnds`, then `splitRunsLifts` (runs and lifts by climb rate, breaks on GPS gaps, as the Atlas).
+- Each day: `leaveEnds`, then `splitRunsLifts` (runs and lifts by climb rate, breaks on GPS gaps, as the Atlas).
 - On a panel with tracks, every piste set is drawn in pencil grey (`#C4C3BC` in the mockup; `PALETTE.pencil` is the
   likely constant) at a thin width; the resort's own lifts stay the light grey dotted line. Over them: your runs in
   `PALETTE.klein` through the existing ink filter, and the lifts you rode as a black (`PALETTE.ink`) dotted line.
@@ -176,7 +177,8 @@ The PDF already embeds a 0.92 JPEG, and its engraving and text were checked cris
   used on the poster.
 - Days: distinct dates among the panel's days.
 - Distance and descent: the sum of each FIT day's session totals; for a GPX day, the length of its runs and the sum of
-  each run's drop (start altitude minus end altitude, never negative), computed before trimming.
+  each run's drop (start altitude minus end altitude, never negative), computed before trimming
+  from the points inside the panel's frame, so a drive home is not counted as skied.
 - A day matched to resorts on two different panels (rare: overlapping resorts share a panel) counts as a day on each,
   and its distance and descent are split: each panel gets the run length and drop of the runs drawn on it, computed as
   for GPX, even for a FIT day (my call: the poster never counts the same kilometre twice).
