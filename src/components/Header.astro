@@ -8,8 +8,6 @@ const navItems = [
   { id: "research", label: "Research" },
   { id: "notes", label: "Notes" }
 ];
-// Phones get one extra entry: the recruiter block sits at the very bottom of a long page.
-const mobileItems = [...navItems, { id: "roles", label: "For recruiters" }];
 ---
 
 <header class="sticky top-0 z-40 border-b border-[#dadce0] bg-white/95 backdrop-blur" data-site-header>
@@ -55,7 +53,7 @@ const mobileItems = [...navItems, { id: "roles", label: "For recruiters" }];
 
   <div id="mobile-sections" class="hidden border-t border-[#dadce0] bg-white md:hidden" data-menu-panel>
     <ul class="page-shell py-2">
-      {mobileItems.map((item) => (
+      {navItems.map((item) => (
         <li>
           <a
             class="mobile-nav-link flex min-h-12 items-center justify-between text-base text-[#3c4043]"
