@@ -45,6 +45,27 @@ test('left-out files are listed with their reason and add no day', async () => {
   assert.equal(l.days().length, 1);
 });
 
+test('a folder that could not be read to the end gets a row, not a place among the ignored files', async () => {
+  const { l } = list();
+  await l.add([file('one.gpx'), { name: 'season', unfinished: true }, new File(['x'], 'a.jpg')]);
+  assert.deepEqual(l.rows().map(r => [r.file, r.reason]), [['one.gpx', undefined], ['season', REASONS.folder]]);
+  assert.deepEqual([l.ignored(), l.days().length, l.busy()], [1, 1, null]);
+});
+
+test('a listed day does not keep an object for every point', async () => {
+  const { l } = list();
+  await l.add([file('one.gpx', { laps: 20 })]);
+  const seen = new Set(), visit = o => {
+    if (!o || typeof o !== 'object' || seen.has(o)) return;
+    seen.add(o);
+    if (!ArrayBuffer.isView(o)) Object.values(o).forEach(visit);
+  };
+  visit(l.days());
+  assert.ok(seen.size < 300, `${seen.size} objects for ${skiPoints({ laps: 20 }).length} points`);
+  await l.add([file('copy.gpx', { laps: 20 })]);
+  assert.equal(l.rows()[1].reason, REASONS.duplicate, 'still known when it comes again');
+});
+
 test('files of other kinds are only counted', async () => {
   const { l } = list();
   await l.add(['a.jpg', 'b.jpg', 'c.jpg'].map(n => new File(['x'], n)));

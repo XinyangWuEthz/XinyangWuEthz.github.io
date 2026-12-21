@@ -11,8 +11,29 @@ export function prepareDay(day) {
   return { ...day, full: splitRunsLifts(day.points), trimmed, drawn: splitRunsLifts(trimmed) };
 }
 
+// A line's points as numbers in one array, 24 bytes each; as an object each takes over 100. Reads like a list of
+// points, made one at a time.
+class PackedLine {
+  constructor(points) { this.numbers = Float64Array.from(points.flatMap(p => [p.lon, p.lat, p.alt])); }
+  * [Symbol.iterator]() {
+    const n = this.numbers;
+    for (let k = 0; k < n.length; k += 3) yield { lon: n[k], lat: n[k + 1], alt: n[k + 2] };
+  }
+}
+
+/** A prepared day for keeping: only what drawing and counting still read, packed, so a season fits in a phone's
+ *  memory. points: the first and the last one (when it was, for isDuplicate). full: no runs where the watch's totals
+ *  are used instead. */
+export function compactDay({ points, trimmed, full, drawn, ...day }) {
+  const pack = lines => lines.map(l => new PackedLine(l));
+  return {
+    ...day, points: [points[0], points[points.length - 1]],
+    full: { runs: day.totals ? [] : pack(full.runs) }, drawn: { runs: pack(drawn.runs), lifts: pack(drawn.lifts) },
+  };
+}
+
 /** Only the points inside the frame { w, e, s, n }: what is outside is left out of the file, not just hidden (a watch
- *  left running on the drive home). A line that leaves and comes back becomes two. */
+ *  left running on the drive home). A line that leaves and comes back becomes two. segments: any iterables of points. */
 export function clipToFrame(segments, { w, e, s, n }) {
   const out = [];
   for (const seg of segments) {

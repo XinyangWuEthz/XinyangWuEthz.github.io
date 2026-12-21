@@ -132,17 +132,18 @@ function mergeParsed(list) {
   };
 }
 
-/** The piste and lift layers of a panel, drawn exactly as renderMap draws its lineSets; with days (prepareDay), the
- *  pistes in grey under their runs and lifts, cut to the panel's frame. */
+/** The piste and lift layers of a panel, drawn exactly as renderMap draws its lineSets; with days (as posterSvg
+ *  takes them), the pistes in grey under their runs and lifts, cut to the panel's frame. */
 export function panelLines(panel, parsedList, days = []) {
   const proj = projFor(panel), xy = p => proj.toXY(p.lon, p.lat);
   const merged = parsedList.length ? mergeParsed(parsedList) : { pistes: [], lifts: [] };
-  const inFrame = key => clipToFrame(days.flatMap(d => d.drawn[key]), panel.frame);
+  // day by day, so the points of a whole season are never all unpacked at once
+  function* inFrame(key) { for (const d of days) yield* clipToFrame(d.drawn[key], panel.frame); }
   const sets = days.length
     ? trackLineSets({ ...merged, runs: inFrame('runs'), rides: inFrame('lifts'), dayCount: days.length })
     : pisteLineSets(merged);
   const layers = sets.map(({ lines, minStep, ...style }) =>
-    ({ ...style, paths: lines.map(l => toPathD(l.map(xy), minStep)).filter(Boolean) }));
+    ({ ...style, paths: Array.from(lines, l => toPathD(l.map(xy), minStep)).filter(Boolean) }));
   return linesSvg({ w: panel.w, h: panel.h, layers });
 }
 
@@ -209,8 +210,8 @@ function composePanels(plan, terrain, pistes, memo, days) {
  * terrain: Map<panel key, svg>; pistes: Map<resort id, parsePistes output>; both may be partial.
  * ridges (optional): Map<ridge key, { png, paper, name, alt, peakX }>, the prints drawn so far; the band gets one slot
  * per panel, a panel without a print keeps its numeral. memo (optional Map) keeps each panel's lines and marks
- * between calls. days: your days, prepareDay output with id (one per content) and resorts (resort ids); each is drawn
- * on every panel with one of its resorts.
+ * between calls. days: your days, prepareDay or compactDay output with id (one per content) and resorts
+ * (resort ids); each is drawn on every panel with one of its resorts.
  */
 export function posterSvg({ plan, terrain, pistes, ridges, title, fonts, kind = 'poster', only, memo, page, days = [] }) {
   if (!plan.panels.length) throw new Error('posterSvg: no resorts picked');

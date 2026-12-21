@@ -3,7 +3,10 @@
 import { splitRunsLifts, countRuns } from './segments.mjs';
 
 export const SKI_SPORTS = ['alpine_skiing', 'snowboarding'];
-export const REASONS = { unreadable: 'could not read', notSki: 'not a ski day', noResort: 'no resort found', duplicate: 'already added' };
+export const REASONS = {
+  unreadable: 'could not read', notSki: 'not a ski day', noResort: 'no resort found', duplicate: 'already added',
+  folder: 'could not read the whole folder',
+};
 const none = reason => ({ days: [], reason });
 
 // A point without an altitude takes the one before it (the first ones the first known), so a gap never looks like
@@ -53,9 +56,11 @@ const usable = points => points.filter(p => Number.isFinite(p.t) && Math.abs(p.l
 /** Parsed FIT data → one day. totals only when the watch gave both numbers; otherwise the runs are measured. */
 export function daysFromFit(data) {
   const points = usable(pointsFromFit(data)), sessions = data.sessions ?? [];
-  if (!points.length) return none(REASONS.unreadable);
   const sports = sessions.map(s => s.sport).filter(Boolean);
-  if (sports.length ? !sports.some(s => SKI_SPORTS.includes(s)) : !skied(points)) return none(REASONS.notSki);
+  // the sport comes first: a run on a treadmill has no positions, but it was read
+  if (sports.length && !sports.some(s => SKI_SPORTS.includes(s))) return none(REASONS.notSki);
+  if (!points.length) return none(REASONS.unreadable);
+  if (!sports.length && !skied(points)) return none(REASONS.notSki);
   const totals = skiTotals(sessions, SKI_SPORTS);
   return {
     days: [{
@@ -95,8 +100,9 @@ function maySki(track) {
 /** GPX text → a day per local date, from its tracks whose <type>, when it names a sport, is skiing or snowboarding.
  *  A ski day holds a lift and a run. */
 export function daysFromGpx(text) {
-  const tracks = text.split(TRK).map(track => ({ track, points: trackPoints(track) })).filter(t => t.points.length);
-  if (!tracks.length) return none(REASONS.unreadable);
+  const parts = text.split(TRK);   // the first is what comes before any track
+  const tracks = parts.map(track => ({ track, points: trackPoints(track) })).filter(t => t.points.length);
+  if (!tracks.length) return none(parts.slice(1).some(t => !maySki(t)) ? REASONS.notSki : REASONS.unreadable);
   const points = usable(tracks.filter(t => maySki(t.track)).flatMap(t => t.points));
   const byDate = new Map();
   for (const p of fillAltitudes(points)) {
