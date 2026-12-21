@@ -39,7 +39,7 @@ import { cached } from './cache.mjs';
 import { fetchTiles } from './tiles.mjs';
 import { ridgeTiles, ridgeWidth } from './ridgeJob.mjs';
 import { pngSize, maxPixels, rasterise } from './raster.mjs';
-import { printDpi, pageFor, sharpnessLine, fileSuffix } from '../paper.mjs';
+import { printDpi, pageFor, formatsFor, sharpnessLine, fileSuffix } from '../paper.mjs';
 import { pdfFromJpeg } from '../pdf.mjs';
 
 export const MAX_PICKS = 9;
@@ -193,8 +193,9 @@ export function layoutFor(plan, { kind = 'poster', only, page } = {}) {
 
 /** Image pixels for a composed SVG: its page (the root viewBox) with the long side PNG_LONG, or with `page` (pageFor)
  *  the sheet's long side at 300 dpi, scaled down to the device's pixel budget. The poster page gives 4961 × 7016.
- *  With `page` the result also carries the dpi the sheet prints at. */
+ *  With `page` the result also carries the dpi the sheet prints at; a screen page gives exactly its own pixels. */
 export function pngSizeFor(svg, maxPixels, page) {
+  if (page?.px) return { width: page.px.w, height: page.px.h };
   const [, , w, h] = svg.match(/^<svg[^>]*viewBox="([^"]+)"/)[1].split(/[\s,]+/).map(Number);
   const long = page ? Math.round(Math.max(page.mm.w, page.mm.h) / 25.4 * 300) : PNG_LONG;
   const k = long / Math.max(w, h);
@@ -223,18 +224,24 @@ export function bandPrints({ scales, sharp, prints }) {
 export function downloadSpec(read, plan) {
   const v = read();
   const kind = v.kind === 'maps' ? 'maps' : 'poster';
-  const format = ['pdf', 'jpg', 'svg'].includes(v.format) ? v.format : 'pdf';
+  const page = pageFor(v.paper, v.orientation), formats = formatsFor(page);
+  const format = formats.includes(v.format) ? v.format : formats[0];
   const i = plan.panels.findIndex(p => p.key === v.panelKey);
-  return { kind, format, page: pageFor(v.paper, v.orientation), only: kind === 'maps' && i >= 0 ? i : undefined };
+  return { kind, format, page, only: kind === 'maps' && i >= 0 ? i : undefined };
 }
 
-/** The SVG's root sized in millimetres (the sheet), so editors open it at print size; the viewBox is kept. */
-export const physicalSvg = (svg, page) =>
-  svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${page.mm.w}mm" height="${page.mm.h}mm"`);
+/** The SVG's root sized in millimetres (the sheet) or in the screen's pixels, so editors open it at its real size;
+ *  the viewBox is kept. */
+export function physicalSvg(svg, page) {
+  const [w, h] = page.px ? [page.px.w, page.px.h] : [`${page.mm.w}mm`, `${page.mm.h}mm`];
+  return svg.replace(/^(<svg[^>]*?) width="[^"]*" height="[^"]*"/, `$1 width="${w}" height="${h}"`);
+}
 
 const RIDGE_PX = 760;   // a print's width at engraving scale 1
-/** The engraving scale (2..4) that gives a band slot `slotW` units wide at least min(200, fileDpi) dpi on `page`. */
+/** The engraving scale (2..4) that gives a band slot `slotW` units wide at least min(200, fileDpi) dpi on `page`;
+ *  a screen page keeps the preview's scale 2. */
 export function ridgeScale(slotW, page, fileDpi) {
+  if (page.px) return 2;
   const px = slotW * (page.mm.w / page.w) / 25.4 * Math.min(200, fileDpi);
   return Math.min(4, Math.max(2, Math.ceil(px / RIDGE_PX)));
 }
@@ -607,7 +614,7 @@ export function start(doc = document) {
     title: $('poster-title'), preview: $('poster-preview'), empty: $('preview-empty'), status: $('resort-status'),
     download: $('download'), panelField: $('download-panel-field'), panel: $('download-panel'),
     downloadNote: $('download-note'), phoneNote: $('phone-note'), fontNote: $('font-note'),
-    paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
+    orientation: $('orientation'), pdf: $('format-pdf'), paper: $('paper'), sharpness: $('sharpness'), cramped: $('cramped-note'), sheet: $('poster-preview').closest('.sheet'),
   };
   const checked = name => doc.querySelector(`input[name="${name}"]:checked`)?.value;
   const currentPage = () => pageFor(ui.paper.value, checked('orientation'));
@@ -902,14 +909,19 @@ export function start(doc = document) {
       return o;
     }));
     ui.panel.value = options.some(([v]) => v === kept) ? kept : 'all';
-    const kind = checked('dl-kind'), format = checked('dl-format'), page = currentPage();
+    const page = currentPage(), screen = !!page.px;
+    ui.orientation.hidden = ui.pdf.hidden = screen;   // a screen is portrait, and never a PDF
+    if (!formatsFor(page).includes(checked('dl-format'))) doc.querySelector(`input[name="dl-format"][value="${formatsFor(page)[0]}"]`).checked = true;
+    const kind = checked('dl-kind'), format = checked('dl-format');
     ui.panelField.hidden = kind !== 'maps';
     // Illustrator and Inkscape ignore the embedded @font-face data, so SVG downloads say which fonts to install
     ui.fontNote.hidden = format !== 'svg';
+    ui.fontNote.textContent = ui.fontNote.textContent.replace(/(PDF|JPG)\.$/, screen ? 'JPG.' : 'PDF.');
+    ui.phoneNote.hidden = screen || maxPixels() >= PNG.w * PNG.h;   // a phone draws the phone size in full
     ui.sharpness.textContent = sharpnessLine(page, format === 'svg' ? null
       : pngSizeFor(`<svg viewBox="0 0 ${page.w} ${page.h}">`, maxPixels(), page));
     const single = kind === 'maps' && ui.panel.value !== 'all';
-    ui.cramped.hidden = single || !state.plan.panels.length || !layoutFor(state.plan, { kind, page }).cramped;
+    ui.cramped.hidden = screen || single || !state.plan.panels.length || !layoutFor(state.plan, { kind, page }).cramped;
     ui.download.disabled = !state.picks.length || state.busy;
   }
 
@@ -1061,8 +1073,6 @@ export function start(doc = document) {
       renderDownloads();
     }
   });
-
-  ui.phoneNote.hidden = maxPixels() >= PNG.w * PNG.h;
 
   // ---- the resort index ----
   picksChanged();

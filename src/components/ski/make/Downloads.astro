@@ -3,7 +3,7 @@
 // stays disabled until at least one resort is picked (app.mjs never composes with zero picks). The sharpness line says
 // what the file will be at that size. The font note shows for SVG only: editors ignore the embedded fonts.
 import { PAPER_SIZES, DEFAULT_PAPER } from "../../../lib/atlas/paper.mjs";
-const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
+const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"], ["screen", "Screen"]];
 ---
 <section class="downloads" aria-label="Download">
   <fieldset class="paper">
@@ -18,7 +18,7 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
         </optgroup>
       ))}
     </select>
-    <div class="choice">
+    <div id="orientation" class="choice">
       <label><input type="radio" name="orientation" value="portrait" checked /><span>Portrait</span></label>
       <label><input type="radio" name="orientation" value="landscape" /><span>Landscape</span></label>
     </div>
@@ -31,7 +31,7 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
       <label><input type="radio" name="dl-kind" value="maps" /><span>Maps only</span></label>
     </div>
     <div class="choice">
-      <label><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span></label>
+      <label id="format-pdf"><input type="radio" name="dl-format" value="pdf" checked /><span>PDF</span></label>
       <label><input type="radio" name="dl-format" value="jpg" /><span>JPG</span></label>
       <label><input type="radio" name="dl-format" value="svg" /><span>SVG</span></label>
     </div>
@@ -65,6 +65,10 @@ const GROUPS = [["a", "A sizes"], ["cm", "Centimetres"], ["in", "Inches"]];
     display: flex;
     gap: 22px;
     margin-top: 10px;
+  }
+  .choice[hidden],
+  .choice label[hidden] {
+    display: none;
   }
   .choice label {
     position: relative;

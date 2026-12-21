@@ -325,6 +325,15 @@ test('every paper size and orientation lays out 1 to 9 panels inside the page wi
 
 const rowsIn = l => { const m = new Map(); for (const c of l.cells) m.set(c.y, (m.get(c.y) ?? 0) + 1); return [...m.values()]; };
 
+test('the phone screen keeps 1, 4 and 9 square maps inside the page', () => {
+  const page = pageFor('phone');
+  for (const n of [1, 4, 9]) {
+    const l = layoutPoster({ panels: Array.from({ length: n }, () => ({ w: 100, h: 100 })), band: { count: n }, page });
+    assert.equal(l.cells.length, n);
+    for (const c of l.cells) assert.ok(inPage(c, page) && inPage(c.map, page), `${n} maps: cell ${c.index}`);
+  }
+});
+
 test('nine square panels on A2 landscape are cramped', () => {
   const l = layoutPoster({ panels: Array.from({ length: 9 }, () => ({ w: 100, h: 100 })), band: { count: 9 }, page: pageFor('A2', 'landscape') });
   assert.equal(l.cramped, true);
