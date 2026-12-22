@@ -13,7 +13,7 @@
   "dependencies": {
     "@astrojs/mdx": "^4.3.4",
     "astro": "^5.13.0",
-    "piste-poster": "^0.1.1"
+    "piste-poster": "^0.1.2"
   },
   "devDependencies": {
     "autoprefixer": "^10.4.20",
