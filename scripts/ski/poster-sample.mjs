@@ -3,13 +3,13 @@
 // tmp/poster-sample-maps.svg.
 //   node scripts/ski/poster-sample.mjs [--tiles DIR]
 import fs from 'node:fs';
-import { renderMap } from '../../src/lib/atlas/render.mjs';
-import { parsePistes, pisteLineSets } from '../../src/lib/atlas/pistes.mjs';
-import { pickPeaks } from '../../src/lib/atlas/labels.mjs';
-import { posterStats, panelScale } from '../../src/lib/atlas/poster.mjs';
-import { layoutPoster, layoutMaps } from '../../src/lib/atlas/layout.mjs';
-import { composePoster, composeMaps } from '../../src/lib/atlas/compose.mjs';
-import { PANEL_FADE } from '../../src/lib/atlas/style.mjs';
+import { renderMap } from 'piste-poster/lib/render.mjs';
+import { parsePistes, pisteLineSets } from 'piste-poster/lib/pistes.mjs';
+import { pickPeaks } from 'piste-poster/lib/labels.mjs';
+import { posterStats, panelScale } from 'piste-poster/lib/poster.mjs';
+import { layoutPoster, layoutMaps } from 'piste-poster/lib/layout.mjs';
+import { composePoster, composeMaps } from 'piste-poster/lib/compose.mjs';
+import { PANEL_FADE } from 'piste-poster/lib/style.mjs';
 import { diskTiles, pngDataUrl } from './tiles.mjs';
 import { posterFonts } from './fonts.mjs';
 import { regions } from './config.mjs';
@@ -17,7 +17,7 @@ import { regions } from './config.mjs';
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
 const TILES = arg('--tiles', 'data-raw/ski/tiles');
 const read = f => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
-const index = read('../../public/ski/make/resorts.json').resorts;
+const index = read(import.meta.resolve('piste-poster/resorts.json')).resorts;
 const entry = id => index.find(e => e.id === id);
 const fixture = parsePistes(read('test/fixtures/overpass-small.json'));
 // Peak caches store their area padded by 0.03° (peaks.mjs); the panel frame is the area without it.

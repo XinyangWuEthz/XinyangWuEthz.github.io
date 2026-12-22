@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import FitParserMod from 'fit-file-parser';
-import { pointsFromFit, skiTotals } from '../../src/lib/atlas/days.mjs';
+import { pointsFromFit, skiTotals } from 'piste-poster/lib/days.mjs';
 
 export { skiTotals };
 

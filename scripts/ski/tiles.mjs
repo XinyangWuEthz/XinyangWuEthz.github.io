@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { tilesFor } from '../../src/lib/atlas/terrain.mjs';
+import { tilesFor } from 'piste-poster/lib/terrain.mjs';
 
 const tileUrl = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { drawnDay } from '../day.mjs';
-import { haversineM } from '../../../src/lib/atlas/segments.mjs';
+import { haversineM } from 'piste-poster/lib/segments.mjs';
 
 const M = 1 / 111195; // degrees of latitude per metre
 const DOOR = { lon: 7.7, lat: 46 };

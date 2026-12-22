@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { writeRidge } from '../ridges.mjs';
-import { VIEWS, project, engrave } from '../../../src/lib/atlas/ridge.mjs';
+import { VIEWS, project, engrave } from 'piste-poster/lib/ridge.mjs';
 
 // A single synthetic mountain, no recorded activities or elevation tiles.
 const w = 241, h = 201;
@@ -42,7 +42,7 @@ test('new regions and missing summit tiles produce stable black alpha masks from
 });
 
 // Hashes of scripts/ski/ridges.mjs's engraving of this view, taken before the
-// code moved to src/lib/atlas/ridge.mjs: scale 1 must stay byte for byte.
+// code moved to piste-poster/lib/ridge.mjs: scale 1 must stay byte for byte.
 const view = { ...project(panel, 201 * 0.18), width: 201 * 28 * 0.48, relief: 1500, seed: 3 };
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 

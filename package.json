@@ -8,16 +8,15 @@
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "ski:build": "node scripts/ski/build.mjs",
-    "ski:resorts": "node scripts/ski/build-resort-index.mjs",
     "test:ski": "node --test scripts/ski/test/*.test.mjs"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.4",
-    "astro": "^5.13.0"
+    "astro": "^5.13.0",
+    "piste-poster": "^0.1.1"
   },
   "devDependencies": {
     "autoprefixer": "^10.4.20",
-    "d3-contour": "^4.0.3",
     "fit-file-parser": "^7.1.0",
     "pngjs": "^7.0.0",
     "postcss": "^8.4.49",

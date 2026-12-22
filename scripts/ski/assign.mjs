@@ -2,7 +2,7 @@
 // RESORT_SHARE of the track lies within that resort's radius (a new resort nearby must not be
 // silently merged into a configured one).
 import { DEFAULT_RESORT_KM, RESORT_SHARE } from './config.mjs';
-import { haversineM } from '../../src/lib/atlas/segments.mjs';
+import { haversineM } from 'piste-poster/lib/segments.mjs';
 
 const median = xs => { const s = [...xs].sort((a, b) => a - b); return s[s.length >> 1]; };
 

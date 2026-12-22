@@ -1,10 +1,10 @@
 // Offline illustrations for the index: the Node side of the engraving in
-// src/lib/atlas/ridge.mjs. Summit tiles come from disk, the masks go to webp.
+// piste-poster/lib/ridge.mjs. Summit tiles come from disk, the masks go to webp.
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { summitGrid } from '../../src/lib/atlas/terrain.mjs';
-import { VIEWS, project, sampleFloor, engrave } from '../../src/lib/atlas/ridge.mjs';
+import { summitGrid } from 'piste-poster/lib/terrain.mjs';
+import { VIEWS, project, sampleFloor, engrave } from 'piste-poster/lib/ridge.mjs';
 import { diskTiles } from './tiles.mjs';
 
 function selectView(id, panel, tileDir) {

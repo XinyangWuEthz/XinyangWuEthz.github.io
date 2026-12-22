@@ -1,7 +1,7 @@
 // Named OSM peaks for a panel, cached with the area they cover (committed under scripts/ski/osm-peaks
-// so re-runs need no network). Label placement lives in src/lib/atlas/labels.mjs.
+// so re-runs need no network). Label placement lives in piste-poster/lib/labels.mjs.
 import fs from 'node:fs';
-import { overpass as libOverpass } from '../../src/lib/atlas/overpass.mjs';
+import { overpass as libOverpass } from 'piste-poster/lib/overpass.mjs';
 
 /** True when a cache file was fetched for an area containing the whole frame. */
 export function cacheCovers(cache, frame) {

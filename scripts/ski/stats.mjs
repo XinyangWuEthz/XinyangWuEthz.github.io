@@ -1,5 +1,5 @@
 // Dates, seasons, per-region figures, numerals.
-import { seasonOf } from '../../src/lib/atlas/days.mjs';
+import { seasonOf } from 'piste-poster/lib/days.mjs';
 export { seasonOf };
 
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' });

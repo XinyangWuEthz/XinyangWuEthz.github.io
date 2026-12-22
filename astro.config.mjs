@@ -8,6 +8,7 @@ export default defineConfig({
   vite: {
     // A build must not replace the optimized modules used by an open dev server.
     cacheDir: process.env.NODE_ENV === "development" ? "node_modules/.vite-dev" : "node_modules/.vite",
-    optimizeDeps: { include: ["d3-contour", "fit-file-parser"] },
+    // piste-poster finds its worker, fonts and resort list next to its own files, so the dev server must not bundle it.
+    optimizeDeps: { exclude: ["piste-poster"], include: ["piste-poster > d3-contour", "piste-poster > fit-file-parser"] },
   },
 });
